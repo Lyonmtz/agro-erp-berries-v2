@@ -117,6 +117,52 @@ async def db_session(verified_test_engine: AsyncEngine) -> AsyncGenerator[AsyncS
             await session.execute(text("DELETE FROM acuses_digitales"))
             await session.execute(text("DELETE FROM empleados WHERE numero_empleado LIKE 'TEST-%'"))
             await session.execute(text("DELETE FROM candidatos"))
+            # Restaurar estado base de configuracion operativa y contratos comerciales (sin borrar seeds v1)
+            await session.execute(text("DELETE FROM contratos_material_consignado_conciliacion"))
+            await session.execute(text("DELETE FROM contratos_adeudos_amortizaciones"))
+            await session.execute(text("DELETE FROM contratos_adeudos_diferidos WHERE codigo_partida LIKE 'TEST-%'"))
+            await session.execute(
+                text(
+                    """
+                    UPDATE contratos_adeudos_diferidos
+                       SET monto_amortizado = 0.00,
+                           saldo_pendiente = monto_original,
+                           estatus = 'ACTIVO',
+                           actualizado_en = NOW()
+                     WHERE codigo_partida = 'MPL-ADEUDO-HIST-2026'
+                    """
+                )
+            )
+            await session.execute(text("DELETE FROM presentaciones_empaque_config WHERE version_num > 1 OR codigo_presentacion LIKE 'TEST-%'"))
+            await session.execute(
+                text(
+                    """
+                    UPDATE presentaciones_empaque_config
+                       SET activo = TRUE, vigente_hasta = NULL
+                     WHERE version_num = 1
+                    """
+                )
+            )
+            await session.execute(text("DELETE FROM contratos_comerciales_config WHERE adendum_num > 0 OR codigo_contrato LIKE 'TEST-%'"))
+            await session.execute(
+                text(
+                    """
+                    UPDATE contratos_comerciales_config
+                       SET activo = TRUE, vigente_hasta = NULL
+                     WHERE adendum_num = 0
+                    """
+                )
+            )
+            await session.execute(text("DELETE FROM config_modulos_cultivo WHERE version_num > 1 OR modulo_codigo LIKE 'TEST-%'"))
+            await session.execute(
+                text(
+                    """
+                    UPDATE config_modulos_cultivo
+                       SET activo = TRUE, vigente_hasta = NULL
+                     WHERE version_num = 1
+                    """
+                )
+            )
             # Limpieza controlada de tablas de Fase 4 (finanzas y conciliacion)
             await session.execute(text("DELETE FROM fin_conciliaciones_operativas"))
             await session.execute(text("DELETE FROM fin_gastos_operativos"))

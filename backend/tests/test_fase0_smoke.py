@@ -75,7 +75,7 @@ async def test_seeds_cultivos_lotes_variedades_y_empleados(db_session: AsyncSess
     assert Decimal(str(cultivos["FRAMB"].peso_neto_caja_kg)) == Decimal("2.040")
     assert Decimal(str(cultivos["FRAMB"].peso_real_caja_kg)) == Decimal("2.140")
     assert Decimal(str(cultivos["FRAMB"].merma_maxima_permitida_pct)) == Decimal("10.00")
-    assert cultivos["FRAMB"].cajas_por_tarima == 200
+    assert cultivos["FRAMB"].cajas_por_tarima == 240
     assert cultivos["FRAMB"].permite_cosecha_domingo is True
 
     assert cultivos["ARAND"].empresa_clave == "BIO"

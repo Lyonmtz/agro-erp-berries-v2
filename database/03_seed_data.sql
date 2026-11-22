@@ -14,7 +14,7 @@ INSERT INTO cultivos (
     peso_neto_caja_kg, peso_real_caja_kg, merma_maxima_permitida_pct,
     cajas_por_tarima, permite_cosecha_domingo, activo
 ) VALUES
-    ('FRAMB', 'Frambuesa', 'NFA', 'CLAMSHELL_12X6OZ', 12, 2.040, 2.140, 10.00, 200, TRUE,  TRUE),
+    ('FRAMB', 'Frambuesa', 'NFA', 'CLAMSHELL_12X6OZ', 12, 2.040, 2.140, 10.00, 240, TRUE,  TRUE),
     ('ARAND', 'Arándano',  'BIO', 'CLAMSHELL_12X6OZ', 12, 2.040, 2.140,  8.00, 192, FALSE, TRUE),
     ('FRESA', 'Fresa',     'NFA', 'CAJA_8X1LB',        8, 3.630, 3.750, 10.00, 120, FALSE, TRUE)
 ON CONFLICT (codigo) DO UPDATE SET

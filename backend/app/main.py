@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.modules.auth_usuarios.router import router as auth_router
+from app.modules.config_operativa.router import router as config_operativa_router
 from app.modules.core_org.router import router as org_router
 from app.modules.cosecha_tablet.router import router as cosecha_router
 from app.modules.documentos.router import router as docs_router
@@ -51,6 +52,7 @@ app.include_router(trasplante_router)
 app.include_router(cosecha_router)
 app.include_router(prenomina_router)
 app.include_router(finanzas_router)
+app.include_router(config_operativa_router)
 
 
 class PostulacionIn(BaseModel):

@@ -15,7 +15,7 @@ ALTER TABLE cultivos
         CHECK (peso_real_caja_kg > 0),
     ADD COLUMN IF NOT EXISTS merma_maxima_permitida_pct NUMERIC(5,2) NOT NULL DEFAULT 10.00
         CHECK (merma_maxima_permitida_pct >= 0 AND merma_maxima_permitida_pct <= 100),
-    ADD COLUMN IF NOT EXISTS cajas_por_tarima INT NOT NULL DEFAULT 200
+    ADD COLUMN IF NOT EXISTS cajas_por_tarima INT NOT NULL DEFAULT 240
         CHECK (cajas_por_tarima > 0),
     ADD COLUMN IF NOT EXISTS permite_cosecha_domingo BOOLEAN NOT NULL DEFAULT FALSE;
 
