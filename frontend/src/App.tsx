@@ -16,6 +16,7 @@ import { apiRequest } from "./api/client";
 import { ConfiguracionCalidadView } from "./components/ConfiguracionCalidadView";
 import { CosechaLogisticaView } from "./components/CosechaLogisticaView";
 import { DireccionFinanzasView } from "./components/DireccionFinanzasView";
+import { ExecutiveAlertsBell } from "./components/ExecutiveAlertsBell";
 import { LoginView } from "./components/LoginView";
 import { ProduccionInvernaderosView } from "./components/ProduccionInvernaderosView";
 import { PublicRecruitmentPage } from "./components/PublicRecruitmentPage";
@@ -414,6 +415,13 @@ function AuthenticatedApp() {
                 <option value="ARAND">Arándano</option>
                 <option value="FRESA">Fresa</option>
               </select>
+
+              {/* Campana de Alertas Críticas y Reporte Diario PDF / WhatsApp */}
+              <ExecutiveAlertsBell
+                session={session}
+                online={effectiveOnline}
+                onNavigateDept={selectDept}
+              />
 
               {/* Estado de conexión / Modo campo offline */}
               <button

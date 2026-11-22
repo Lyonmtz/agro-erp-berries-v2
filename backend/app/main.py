@@ -15,6 +15,7 @@ from app.core.database import get_db
 from app.modules.agronomia_sanidad.router import router as agronomia_router
 from app.modules.almacen_mantenimiento.router import router as almacen_mant_router
 from app.modules.auth_usuarios.router import router as auth_router
+from app.modules.centro_ejecutivo.router import router as ejecutivo_router
 from app.modules.config_operativa.router import router as config_operativa_router
 from app.modules.core_org.router import router as org_router
 from app.modules.cosecha_tablet.router import router as cosecha_router
@@ -64,6 +65,7 @@ app.include_router(empaque_router)
 app.include_router(agronomia_router)
 app.include_router(liquidaciones_router)
 app.include_router(almacen_mant_router)
+app.include_router(ejecutivo_router)
 
 
 class PostulacionIn(BaseModel):
