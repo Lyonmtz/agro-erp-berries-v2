@@ -1,0 +1,373 @@
+"""
+Pruebas de integracion Fase 5:
+  - Catalogo de 18 puestos_perfiles en 4 areas funcionales
+  - Baterias exactas P1-A3 (12 pruebas) con bloqueo duro de pruebas obligatorias (C3 25/25)
+  - Reclutamiento publico QR (/api/v1/public/rh/*) con captura y sanitizacion de ?origen=
+  - Metricas de conversion por canal de reclutamiento
+  - Checklist digital de expediente, emision de paquete documental DOCX/PDF
+  - Motor de plantillas editables/versionadas preservando snapshot inmutable de v1
+  - Contratacion a personas + relaciones_laborales respetando circuitos IMSS_MERQRY vs ESPECIAL_CONTABILIDAD
+"""
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+
+async def _login_admin(client: AsyncClient) -> dict[str, str]:
+    resp = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "admin.dir", "password": "AdminBerries2026!"},
+    )
+    assert resp.status_code == 200, resp.text
+    token = resp.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.mark.asyncio
+async def test_fase5_seeds_puestos_baterias_y_plantillas_downloads(
+    async_client: AsyncClient,
+    db_session: AsyncSession,
+):
+    headers = await _login_admin(async_client)
+
+    # 1) 18 perfiles de puesto en 4 areas funcionales
+    r_puestos = await async_client.get("/api/v1/rh/puestos", headers=headers)
+    assert r_puestos.status_code == 200, r_puestos.text
+    puestos = r_puestos.json()["items"]
+    assert len(puestos) == 18
+    areas = {p["area_funcional"] for p in puestos}
+    assert areas == {"PRODUCCION", "COSECHA", "MANTENIMIENTO", "ADMINISTRATIVO"}
+
+    # 2) 12 pruebas exactas P1-A3 y regla critica C3 (25/25 obligatorio 100%)
+    r_bat = await async_client.get("/api/v1/rh/baterias", headers=headers)
+    assert r_bat.status_code == 200, r_bat.text
+    baterias = {b["codigo"]: b for b in r_bat.json()["items"]}
+    assert set(baterias.keys()) == {
+        "P1", "P2", "P3",
+        "C1", "C2", "C3",
+        "M1", "M2", "M3",
+        "A1", "A2", "A3",
+    }
+    assert baterias["C3"]["ponderacion_maxima"] == 25.0
+    assert baterias["C3"]["puntaje_minimo_aprobatorio"] == 25.0
+    assert baterias["C3"]["obligatorio"] is True
+    assert baterias["C3"]["puntaje_global_minimo_area"] == 85.0
+    assert baterias["P1"]["puntaje_global_minimo_area"] == 80.0
+    assert "pH 5.2-5.6" in baterias["P1"]["criterios_evaluacion"]
+    assert "MMDDAA+SS" in baterias["C2"]["criterios_evaluacion"]
+    assert "LOTO" in baterias["M2"]["criterios_evaluacion"]
+    assert "PrimusGFS/Módulo 9" in baterias["A1"]["criterios_evaluacion"]
+
+    # 3) 7 plantillas legales versionables precargadas desde Downloads / NFA-BIO
+    r_pl = await async_client.get("/api/v1/rh/plantillas", headers=headers)
+    assert r_pl.status_code == 200, r_pl.text
+    plantillas = {p["codigo_plantilla"]: p for p in r_pl.json()["items"]}
+    assert set(plantillas.keys()) == {
+        "DOC_CONTRATO_TEMP",
+        "DOC_CONTRATO_INDET",
+        "DOC_CARTA_COMPROMISO",
+        "DOC_RESP_INOCUIDAD",
+        "DOC_RESP_EPP_HERR",
+        "DOC_CONFIDENCIALIDAD",
+        "DOC_AVISO_PRIVACIDAD",
+    }
+    for cod, pl in plantillas.items():
+        assert pl["version_num"] == 1
+        assert pl["activo"] is True
+        assert "{{nombre_completo}}" in pl["contenido_texto"], f"Falta marcador en {cod}"
+
+
+@pytest.mark.asyncio
+async def test_fase5_flujo_publico_qr_origen_y_metricas_canales(
+    async_client: AsyncClient,
+):
+    # 1) Listar vacantes publicas sin JWT
+    r_vac = await async_client.get("/api/v1/public/rh/vacantes", params={"area_funcional": "COSECHA"})
+    assert r_vac.status_code == 200, r_vac.text
+    vacantes = r_vac.json()["vacantes"]
+    assert len(vacantes) >= 6
+    cosechador = next(v for v in vacantes if v["codigo"] == "COS-CORTADOR")
+
+    # 2) Postulacion con ?origen= sucio -> sanitizado a LONA_ACTOPAN_2026
+    r_sol1 = await async_client.post(
+        "/api/v1/public/rh/solicitud-empleo",
+        params={"origen": "lona actopan 2026!!"},
+        json={
+            "nombre_completo": "María Guadalupe Hernández",
+            "telefono": "7721002233",
+            "municipio": "Actopan",
+            "empresa_preferida": "NFA",
+            "area_interes": "COSECHA",
+            "puesto_id": cosechador["id"],
+        },
+    )
+    assert r_sol1.status_code == 201, r_sol1.text
+    s1 = r_sol1.json()
+    assert s1["folio"].startswith("SOL-")
+    assert s1["canal_origen"] == "LONA_ACTOPAN_2026"
+    assert s1["estado"] == "NUEVO"
+
+    # 3) Postulacion sin origen -> fallback DIRECTO
+    r_sol2 = await async_client.post(
+        "/api/v1/public/rh/solicitud-empleo",
+        json={
+            "nombre_completo": "José Luis Ramírez",
+            "telefono": "7721004455",
+            "municipio": "San Salvador",
+            "empresa_preferida": "BIO",
+            "area_interes": "COSECHA",
+            "puesto_id": cosechador["id"],
+        },
+    )
+    assert r_sol2.status_code == 201, r_sol2.text
+    s2 = r_sol2.json()
+    assert s2["canal_origen"] == "DIRECTO"
+
+    # 4) Consulta publica por folio
+    r_pub = await async_client.get(f"/api/v1/public/rh/solicitud-empleo/{s1['folio']}")
+    assert r_pub.status_code == 200, r_pub.text
+    assert r_pub.json()["canal_origen"] == "LONA_ACTOPAN_2026"
+    assert r_pub.json()["estado"] == "NUEVO"
+
+    # 5) Metricas por canal protegidas con JWT
+    headers = await _login_admin(async_client)
+    r_met = await async_client.get("/api/v1/rh/metricas-canales", headers=headers)
+    assert r_met.status_code == 200, r_met.text
+    canales = {c["canal_origen"]: c for c in r_met.json()["canales"]}
+    assert canales["LONA_ACTOPAN_2026"]["total_solicitudes"] == 1
+    assert canales["DIRECTO"]["total_solicitudes"] == 1
+
+
+@pytest.mark.asyncio
+async def test_fase5_bateria_cosecha_bloqueo_c3_plantillas_versionadas_y_contratacion(
+    async_client: AsyncClient,
+    db_session: AsyncSession,
+):
+    headers = await _login_admin(async_client)
+
+    # Obtener puesto COS-CORTADOR
+    r_vac = await async_client.get("/api/v1/public/rh/vacantes", params={"area_funcional": "COSECHA"})
+    cosechador = next(v for v in r_vac.json()["vacantes"] if v["codigo"] == "COS-CORTADOR")
+
+    # Crear 2 candidatos
+    r_c1 = await async_client.post(
+        "/api/v1/public/rh/solicitud-empleo",
+        params={"origen": "FACEBOOK_ADS"},
+        json={
+            "nombre_completo": "Pedro Antonio Cruz",
+            "telefono": "7721110001",
+            "curp": "F5RH900101HHGRZN01",
+            "domicilio": "Actopan, Hidalgo",
+            "empresa_preferida": "NFA",
+            "area_interes": "COSECHA",
+            "puesto_id": cosechador["id"],
+        },
+    )
+    assert r_c1.status_code == 201, r_c1.text
+    c1 = r_c1.json()
+
+    r_c2 = await async_client.post(
+        "/api/v1/public/rh/solicitud-empleo",
+        params={"origen": "REFERIDO"},
+        json={
+            "nombre_completo": "Ana Laura Morales",
+            "telefono": "7721110002",
+            "curp": "F5RH920202MHGRZN02",
+            "domicilio": "Ixmiquilpan, Hidalgo",
+            "empresa_preferida": "BIO",
+            "area_interes": "COSECHA",
+            "puesto_id": cosechador["id"],
+        },
+    )
+    assert r_c2.status_code == 201, r_c2.text
+    c2 = r_c2.json()
+
+    # 1) Evaluar C1 con puntaje total 88 (>=85) pero reprobando C3 (20/25 en lugar de 25/25)
+    r_eval_fail = await async_client.post(
+        f"/api/v1/rh/candidatos/{c1['id']}/evaluaciones",
+        headers=headers,
+        json={
+            "evaluaciones": [
+                {"prueba_codigo": "C1", "calificacion": 40},
+                {"prueba_codigo": "C2", "calificacion": 28},
+                {"prueba_codigo": "C3", "calificacion": 20, "observaciones": "Falto lavado manos"},
+            ]
+        },
+    )
+    assert r_eval_fail.status_code == 200, r_eval_fail.text
+    assert r_eval_fail.json()["bateria_aprobada"] is False
+    assert "C3" in r_eval_fail.json()["obligatorias_faltantes_o_reprobadas"]
+
+    # Intentar avanzar a PRUEBAS_APROBADAS -> BLOQUEO DURO 422
+    r_block = await async_client.patch(
+        f"/api/v1/rh/candidatos/{c1['id']}/estado",
+        headers=headers,
+        json={"nuevo_estado": "PRUEBAS_APROBADAS"},
+    )
+    assert r_block.status_code == 422
+    assert r_block.json()["detail"]["code"] == "PRUEBAS_OBLIGATORIAS_PENDIENTES"
+
+    # 2) Corregir C3 a 25/25 (total 93 >= 85) -> aprueba bateria y avanza estado
+    r_eval_ok = await async_client.post(
+        f"/api/v1/rh/candidatos/{c1['id']}/evaluaciones",
+        headers=headers,
+        json={"evaluaciones": [{"prueba_codigo": "C3", "calificacion": 25}]},
+    )
+    assert r_eval_ok.status_code == 200, r_eval_ok.text
+    assert r_eval_ok.json()["bateria_aprobada"] is True
+    assert r_eval_ok.json()["puntaje_total"] == 93.0
+
+    r_adv = await async_client.patch(
+        f"/api/v1/rh/candidatos/{c1['id']}/estado",
+        headers=headers,
+        json={"nuevo_estado": "DOCUMENTACION"},
+    )
+    assert r_adv.status_code == 200, r_adv.text
+
+    # 3) Actualizar checklist digital de documentos
+    r_doc_chk = await async_client.put(
+        f"/api/v1/rh/candidatos/{c1['id']}/documentos",
+        headers=headers,
+        json={"tipo_documento": "INE", "estatus": "VALIDADO", "ruta_archivo": "/uploads/ine_c1.pdf"},
+    )
+    assert r_doc_chk.status_code == 200, r_doc_chk.text
+    assert r_doc_chk.json()["estatus"] == "VALIDADO"
+
+    # 4) Generar paquete documental v1 para Candidato 1 y descargar DOCX y PDF
+    r_gen1 = await async_client.post(
+        f"/api/v1/rh/candidatos/{c1['id']}/generar-documentos",
+        headers=headers,
+        json={
+            "codigos_plantilla": [
+                "DOC_CARTA_COMPROMISO",
+                "DOC_RESP_INOCUIDAD",
+                "DOC_RESP_EPP_HERR",
+                "DOC_AVISO_PRIVACIDAD",
+            ],
+            "empresa_clave": "NFA",
+            "modulo_asignado": "Módulo 1.1",
+            "esquema_pago": "ESPECIAL_EFECTIVO",
+            "salario_o_tarifa": "$28.00 MXN/caja (mínimo semanal $2,350.00)",
+            "formato_descarga": "DOCX",
+        },
+    )
+    assert r_gen1.status_code == 201, r_gen1.text
+    docs_c1 = r_gen1.json()["documentos_emitidos"]
+    assert len(docs_c1) == 4
+    carta_c1 = next(d for d in docs_c1 if d["codigo_plantilla"] == "DOC_CARTA_COMPROMISO")
+    assert carta_c1["version_plantilla"] == 1
+    assert "Pedro Antonio Cruz" in carta_c1["contenido_renderizado"]
+    assert c1["folio"] in carta_c1["contenido_renderizado"]
+    assert "{{" not in carta_c1["contenido_renderizado"]
+    v1_snapshot_hash = carta_c1["sha256_snapshot"]
+
+    # Descargar DOCX (ZIP magic PK) y PDF (%PDF-1.4)
+    r_docx = await async_client.get(
+        f"/api/v1/rh/documentos-emitidos/{carta_c1['id']}/descargar",
+        params={"formato": "DOCX"},
+        headers=headers,
+    )
+    assert r_docx.status_code == 200
+    assert r_docx.content[:2] == b"PK"
+
+    r_pdf = await async_client.get(
+        f"/api/v1/rh/documentos-emitidos/{carta_c1['id']}/descargar",
+        params={"formato": "PDF"},
+        headers=headers,
+    )
+    assert r_pdf.status_code == 200
+    assert r_pdf.content.startswith(b"%PDF-1.4")
+
+    # 5) Crear nueva version (v2) de DOC_CARTA_COMPROMISO
+    r_pls = await async_client.get("/api/v1/rh/plantillas", headers=headers)
+    carta_tpl_v1 = next(
+        p for p in r_pls.json()["items"] if p["codigo_plantilla"] == "DOC_CARTA_COMPROMISO"
+    )
+    r_ver = await async_client.put(
+        f"/api/v1/rh/plantillas/{carta_tpl_v1['id']}/nueva-version",
+        headers=headers,
+        json={
+            "contenido_texto": carta_tpl_v1["contenido_texto"] + "\n\nCLAUSULA_ADENDUM_V2: Bono puntualidad 2026-2027.",
+            "motivo_cambio": "Adendum operativo temporada 2026-2027",
+        },
+    )
+    assert r_ver.status_code == 200, r_ver.text
+    assert r_ver.json()["nueva_version"]["version_num"] == 2
+
+    # Verificar que Candidato 1 CONSERVA intacto su snapshot v1 (sin CLAUSULA_ADENDUM_V2)
+    r_det1 = await async_client.get(f"/api/v1/rh/solicitudes/{c1['id']}", headers=headers)
+    assert r_det1.status_code == 200
+    carta_c1_after = next(
+        d for d in r_det1.json()["documentos_emitidos"] if d["id"] == carta_c1["id"]
+    )
+    assert carta_c1_after["version_plantilla"] == 1
+    assert carta_c1_after["sha256_snapshot"] == v1_snapshot_hash
+    assert "CLAUSULA_ADENDUM_V2" not in carta_c1_after["contenido_renderizado"]
+
+    # Emitir DOC_CARTA_COMPROMISO para Candidato 2 -> debe recibir v2 con CLAUSULA_ADENDUM_V2
+    r_gen2 = await async_client.post(
+        f"/api/v1/rh/candidatos/{c2['id']}/generar-documentos",
+        headers=headers,
+        json={
+            "codigos_plantilla": ["DOC_CARTA_COMPROMISO"],
+            "empresa_clave": "BIO",
+            "modulo_asignado": "Módulo 2.1",
+            "esquema_pago": "DESTAJO",
+            "salario_o_tarifa": "$30.00 MXN/caja",
+            "formato_descarga": "PDF",
+        },
+    )
+    assert r_gen2.status_code == 201, r_gen2.text
+    carta_c2 = r_gen2.json()["documentos_emitidos"][0]
+    assert carta_c2["version_plantilla"] == 2
+    assert "CLAUSULA_ADENDUM_V2" in carta_c2["contenido_renderizado"]
+    assert "Ana Laura Morales" in carta_c2["contenido_renderizado"]
+
+    # 6) Contratar Candidato 1 en esquema ESPECIAL_EFECTIVO -> circuito ESPECIAL_CONTABILIDAD
+    r_hire1 = await async_client.post(
+        f"/api/v1/rh/candidatos/{c1['id']}/contratar",
+        headers=headers,
+        json={
+            "empresa_clave": "NFA",
+            "numero_empleado": "RH5-ESP-001",
+            "esquema_pago": "ESPECIAL_EFECTIVO",
+        },
+    )
+    assert r_hire1.status_code == 201, r_hire1.text
+    h1 = r_hire1.json()
+    assert h1["estado"] == "CONTRATADO"
+    assert h1["circuito_pago"] == "ESPECIAL_CONTABILIDAD"
+
+    # Aprobar bateria a Candidato 2 y contratar en DESTAJO -> circuito IMSS_MERQRY
+    await async_client.post(
+        f"/api/v1/rh/candidatos/{c2['id']}/evaluaciones",
+        headers=headers,
+        json={
+            "evaluaciones": [
+                {"prueba_codigo": "C1", "calificacion": 40},
+                {"prueba_codigo": "C2", "calificacion": 28},
+                {"prueba_codigo": "C3", "calificacion": 25},
+            ]
+        },
+    )
+    r_hire2 = await async_client.post(
+        f"/api/v1/rh/candidatos/{c2['id']}/contratar",
+        headers=headers,
+        json={
+            "empresa_clave": "BIO",
+            "numero_empleado": "RH5-IMSS-002",
+            "esquema_pago": "DESTAJO",
+        },
+    )
+    assert r_hire2.status_code == 201, r_hire2.text
+    assert r_hire2.json()["circuito_pago"] == "IMSS_MERQRY"
+
+    # 7) Verificar rastro en auditoria_universal
+    aud_cnt = (
+        await db_session.execute(
+            text("SELECT COUNT(*) FROM auditoria_universal WHERE modulo = 'rh_reclutamiento'")
+        )
+    ).scalar()
+    assert int(aud_cnt) >= 5

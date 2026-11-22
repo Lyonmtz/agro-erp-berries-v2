@@ -117,6 +117,22 @@ async def db_session(verified_test_engine: AsyncEngine) -> AsyncGenerator[AsyncS
             await session.execute(text("DELETE FROM acuses_digitales"))
             await session.execute(text("DELETE FROM empleados WHERE numero_empleado LIKE 'TEST-%'"))
             await session.execute(text("DELETE FROM candidatos"))
+            # Limpieza controlada de tablas transaccionales/test de Fase 5 (RH, reclutamiento, plantillas)
+            await session.execute(text("DELETE FROM documentos_emitidos_rh"))
+            await session.execute(text("DELETE FROM expedientes_documentos"))
+            await session.execute(text("DELETE FROM evaluaciones_candidatos"))
+            await session.execute(text("DELETE FROM solicitudes_empleo"))
+            await session.execute(text("DELETE FROM plantillas_documentos_rh WHERE version_num > 1 OR codigo_plantilla LIKE 'TEST-%'"))
+            await session.execute(
+                text(
+                    """
+                    UPDATE plantillas_documentos_rh
+                       SET activo = TRUE, vigente_hasta = NULL
+                     WHERE version_num = 1
+                    """
+                )
+            )
+            await session.execute(text("DELETE FROM puestos_perfiles WHERE codigo LIKE 'TEST-%'"))
             # Restaurar estado base de configuracion operativa y contratos comerciales (sin borrar seeds v1)
             await session.execute(text("DELETE FROM contratos_material_consignado_conciliacion"))
             await session.execute(text("DELETE FROM contratos_adeudos_amortizaciones"))
@@ -220,8 +236,8 @@ async def db_session(verified_test_engine: AsyncEngine) -> AsyncGenerator[AsyncS
             await session.execute(text("DELETE FROM localizaciones_fisicas WHERE clave LIKE 'TEST-%'"))
             await session.execute(text("DELETE FROM unidades_operativas WHERE clave LIKE 'TEST-%'"))
             await session.execute(text("DELETE FROM sucursales WHERE clave LIKE 'TEST-%'"))
-            await session.execute(text("DELETE FROM relaciones_laborales WHERE numero_empleado LIKE 'TEST-%' OR numero_empleado LIKE 'ETL-%' OR numero_empleado LIKE 'RH2-%'"))
-            await session.execute(text("DELETE FROM personas WHERE curp LIKE 'TEST%' OR curp LIKE 'ETLP%' OR curp LIKE 'F2RH%'"))
+            await session.execute(text("DELETE FROM relaciones_laborales WHERE numero_empleado LIKE 'TEST-%' OR numero_empleado LIKE 'ETL-%' OR numero_empleado LIKE 'RH2-%' OR numero_empleado LIKE 'RH5-%'"))
+            await session.execute(text("DELETE FROM personas WHERE curp LIKE 'TEST%' OR curp LIKE 'ETLP%' OR curp LIKE 'F2RH%' OR curp LIKE 'F5RH%'"))
             await session.execute(text("DELETE FROM usuarios_roles WHERE usuario_id IN (SELECT id FROM usuarios WHERE username LIKE 'test.%')"))
             await session.execute(text("DELETE FROM usuarios WHERE username LIKE 'test.%'"))
             await session.execute(

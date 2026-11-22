@@ -1,0 +1,623 @@
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  ClipboardList,
+  Edit3,
+  History,
+  Landmark,
+  Save,
+  Settings,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+import { apiRequest } from "../api/client";
+import type { AuthSession } from "../types";
+
+interface Props {
+  session: AuthSession;
+  empresaFilter: "AMBAS" | "NFA" | "BIO";
+  cultivoFilter: string;
+}
+
+interface ModuloRow {
+  id: string;
+  empresa_clave: string;
+  cultivo_codigo: string;
+  modulo_codigo: string;
+  modulo_nombre: string;
+  ciclo_clave: string;
+  tuneles: number | null;
+  macetas_por_tramo: number | null;
+  macetas_totales: number | null;
+  plantas_totales: number | null;
+  merma_umbral_pct: number;
+  cajas_por_tarima: number;
+  orden_entrada_cosecha: number | null;
+  version_num: number;
+  vigente_desde: string;
+  motivo_ajuste: string;
+}
+
+interface ContratoRow {
+  id: string;
+  empresa_clave: string;
+  cultivo_codigo: string;
+  codigo_contrato: string;
+  comprador_nombre: string;
+  moneda: string;
+  precio_fijo_caja: number;
+  precio_referencia_kg: number | null;
+  cajas_por_tarima_estandar: number;
+  semanas_gracia_planta_nueva: number;
+  retencion_material_por_caja: number;
+  tarifa_preenfrio_por_caja: number;
+  adendum_num: number;
+  vigente_desde: string;
+}
+
+interface AuditItem {
+  id: string;
+  modulo: string;
+  accion: string;
+  actor_username: string;
+  tipo_entidad: string;
+  creado_en: string;
+}
+
+type SubTab = "modulos" | "contratos" | "calidad";
+
+const PRIMUS_CHECKLIST = [
+  "Lavado y desinfección de manos al ingreso de módulos y empaque (100% obligatorio C3)",
+  "Cero joyería, esmalte de uñas, vidrio o alimentos dentro de invernaderos y empaque",
+  "Validación de intervalos de seguridad fitosanitaria (PHI/REI) antes de liberar corte",
+  "Etiqueta 2 líneas generada por fecha real de cosecha (MMDDAA+SS / PPPP+H+VVV)",
+  "Despacho a cooler dentro de <= 3 días desde fecha de cosecha",
+  "Registro de limpieza de unidades de transporte (3.5 ton) y cadena de frío",
+];
+
+export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter }: Props) {
+  const [subTab, setSubTab] = useState<SubTab>("modulos");
+  const [modulos, setModulos] = useState<ModuloRow[]>([]);
+  const [contratos, setContratos] = useState<ContratoRow[]>([]);
+  const [auditoria, setAuditoria] = useState<AuditItem[]>([]);
+  const [primusChecked, setPrimusChecked] = useState<Record<number, boolean>>({ 0: true, 1: true });
+
+  // Editor de densidad de módulo
+  const [editMod, setEditMod] = useState<ModuloRow | null>(null);
+  const [modMacetasTramo, setModMacetasTramo] = useState("");
+  const [modPlantasTot, setModPlantasTot] = useState("");
+  const [modCajasTarima, setModCajasTarima] = useState("");
+  const [modMerma, setModMerma] = useState("");
+  const [modMotivo, setModMotivo] = useState("");
+
+  // Historial de módulo
+  const [histMod, setHistMod] = useState<ModuloRow[]>([]);
+
+  // Editor de contrato comercial (Adéndum)
+  const [editCon, setEditCon] = useState<ContratoRow | null>(null);
+  const [conPrecioCaja, setConPrecioCaja] = useState("");
+  const [conGracia, setConGracia] = useState("");
+  const [conTarima, setConTarima] = useState("");
+  const [conMotivo, setConMotivo] = useState("");
+
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadAll = useCallback(async () => {
+    try {
+      const [mRes, cRes] = await Promise.all([
+        apiRequest<{ items: ModuloRow[] }>("/api/v1/config-operativa/modulos", {
+          token: session.access_token,
+        }),
+        apiRequest<{ contratos: ContratoRow[] }>(
+          "/api/v1/config-operativa/contratos-comerciales",
+          { token: session.access_token }
+        ),
+      ]);
+      setModulos(mRes.items ?? []);
+      setContratos(cRes.contratos ?? []);
+    } catch {
+      // Silencioso en modo offline
+    }
+
+    try {
+      const aRes = await apiRequest<{ items?: AuditItem[]; eventos?: AuditItem[] }>(
+        "/api/v1/finanzas/auditoria?limit=25",
+        { token: session.access_token }
+      );
+      setAuditoria(aRes.items ?? aRes.eventos ?? []);
+    } catch {
+      // Sin permiso de auditoría financiera
+    }
+  }, [session.access_token]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const filteredModulos = modulos.filter((m) => {
+    if (empresaFilter !== "AMBAS" && m.empresa_clave !== empresaFilter) return false;
+    if (cultivoFilter && m.cultivo_codigo !== cultivoFilter) return false;
+    return true;
+  });
+
+  const filteredContratos = contratos.filter((c) => {
+    if (empresaFilter !== "AMBAS" && c.empresa_clave !== empresaFilter) return false;
+    if (cultivoFilter && c.cultivo_codigo !== cultivoFilter) return false;
+    return true;
+  });
+
+  const openEditModulo = (m: ModuloRow) => {
+    setEditMod(m);
+    setModMacetasTramo(m.macetas_por_tramo ? String(m.macetas_por_tramo) : "");
+    setModPlantasTot(m.plantas_totales ? String(m.plantas_totales) : "");
+    setModCajasTarima(String(m.cajas_por_tarima));
+    setModMerma(String(m.merma_umbral_pct));
+    setModMotivo("");
+    setError(null);
+    setFeedback(null);
+  };
+
+  const handleSaveModulo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editMod || modMotivo.trim().length < 4) {
+      setError("Indica el motivo del ajuste (mínimo 4 caracteres) para conservar trazabilidad.");
+      return;
+    }
+    setError(null);
+    try {
+      const body: Record<string, unknown> = {
+        cajas_por_tarima: Number(modCajasTarima),
+        merma_umbral_pct: Number(modMerma),
+        motivo_ajuste: modMotivo.trim(),
+      };
+      if (modMacetasTramo) body.macetas_por_tramo = Number(modMacetasTramo);
+      else if (modPlantasTot) body.plantas_totales = Number(modPlantasTot);
+
+      await apiRequest(`/api/v1/config-operativa/modulos/${editMod.id}/ajustar-densidad`, {
+        method: "PUT",
+        token: session.access_token,
+        body,
+      });
+      setFeedback(`Módulo ${editMod.modulo_nombre} actualizado a versión ${editMod.version_num + 1} con historial guardado.`);
+      setEditMod(null);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo guardar el ajuste.");
+    }
+  };
+
+  const handleVerHistorial = async (moduloCodigo: string) => {
+    try {
+      const res = await apiRequest<{ historial: ModuloRow[] }>(
+        `/api/v1/config-operativa/modulos/${encodeURIComponent(moduloCodigo)}/historial`,
+        { token: session.access_token }
+      );
+      setHistMod(res.historial ?? []);
+    } catch {
+      setHistMod([]);
+    }
+  };
+
+  const openEditContrato = (c: ContratoRow) => {
+    setEditCon(c);
+    setConPrecioCaja(String(c.precio_fijo_caja));
+    setConGracia(String(c.semanas_gracia_planta_nueva));
+    setConTarima(String(c.cajas_por_tarima_estandar));
+    setConMotivo("");
+    setError(null);
+    setFeedback(null);
+  };
+
+  const handleSaveContrato = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editCon || conMotivo.trim().length < 4) {
+      setError("Indica el motivo del adéndum (mínimo 4 caracteres).");
+      return;
+    }
+    setError(null);
+    try {
+      await apiRequest(`/api/v1/config-operativa/contratos-comerciales/${editCon.id}`, {
+        method: "PATCH",
+        token: session.access_token,
+        body: {
+          precio_fijo_caja: Number(conPrecioCaja),
+          semanas_gracia_planta_nueva: Number(conGracia),
+          cajas_por_tarima_estandar: Number(conTarima),
+          motivo_cambio: conMotivo.trim(),
+        },
+      });
+      setFeedback(`Adéndum #${editCon.adendum_num + 1} registrado para ${editCon.comprador_nombre}.`);
+      setEditCon(null);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error registrando adéndum.");
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-sm">
+        <button
+          onClick={() => setSubTab("modulos")}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "modulos"
+              ? "bg-emerald-900 text-white shadow-sm"
+              : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <Settings className="w-4 h-4" />
+          Parámetros de Módulos y Túneles
+        </button>
+        <button
+          onClick={() => setSubTab("contratos")}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "contratos"
+              ? "bg-emerald-900 text-white shadow-sm"
+              : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <Landmark className="w-4 h-4" />
+          Reglas Comerciales por Cliente
+        </button>
+        <button
+          onClick={() => setSubTab("calidad")}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "calidad"
+              ? "bg-emerald-900 text-white shadow-sm"
+              : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <ShieldCheck className="w-4 h-4" />
+          Calidad PrimusGFS y Bitácora
+        </button>
+      </div>
+
+      {feedback && (
+        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4" />
+          {feedback}
+        </div>
+      )}
+      {error && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold">
+          {error}
+        </div>
+      )}
+
+      {subTab === "modulos" && (
+        <div className="space-y-4">
+          {editMod && (
+            <form
+              onSubmit={handleSaveModulo}
+              className="bg-emerald-50 border-2 border-emerald-400 rounded-2xl p-4 space-y-3"
+            >
+              <div className="flex justify-between items-center">
+                <h4 className="text-xs font-extrabold text-emerald-950">
+                  Ajustar parámetros de {editMod.modulo_nombre} (generará v{editMod.version_num + 1})
+                </h4>
+                <button type="button" onClick={() => setEditMod(null)}>
+                  <X className="w-4 h-4 text-slate-600" />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                {editMod.macetas_por_tramo ? (
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Macetas / tramo</label>
+                    <input
+                      type="number"
+                      value={modMacetasTramo}
+                      onChange={(e) => setModMacetasTramo(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Plantas totales</label>
+                    <input
+                      type="number"
+                      value={modPlantasTot}
+                      onChange={(e) => setModPlantasTot(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                    />
+                  </div>
+                )}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Cajas / tarima CHEP</label>
+                  <input
+                    type="number"
+                    value={modCajasTarima}
+                    onChange={(e) => setModCajasTarima(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Umbral merma (%)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={modMerma}
+                    onChange={(e) => setModMerma(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Motivo del ajuste *</label>
+                  <input
+                    type="text"
+                    required
+                    value={modMotivo}
+                    onChange={(e) => setModMotivo(e.target.value)}
+                    placeholder="Ej. Ajuste arribo lote planta"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Guardar Nueva Versión
+              </button>
+            </form>
+          )}
+
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-slate-600 uppercase text-[10px]">
+                  <tr>
+                    <th className="px-4 py-2.5">Módulo</th>
+                    <th className="px-4 py-2.5">Empresa / Cultivo</th>
+                    <th className="px-4 py-2.5">Túneles</th>
+                    <th className="px-4 py-2.5">Macetas</th>
+                    <th className="px-4 py-2.5">Plantas</th>
+                    <th className="px-4 py-2.5">Tarima</th>
+                    <th className="px-4 py-2.5">Ver.</th>
+                    <th className="px-4 py-2.5 text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredModulos.map((m) => (
+                    <tr key={m.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-2.5 font-bold text-slate-900">{m.modulo_nombre}</td>
+                      <td className="px-4 py-2.5">
+                        {m.empresa_clave} · {m.cultivo_codigo}
+                      </td>
+                      <td className="px-4 py-2.5">{m.tuneles ?? "—"}</td>
+                      <td className="px-4 py-2.5 font-mono">
+                        {(m.macetas_totales ?? 0).toLocaleString("es-MX")}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono font-bold text-emerald-800">
+                        {(m.plantas_totales ?? 0).toLocaleString("es-MX")}
+                      </td>
+                      <td className="px-4 py-2.5">{m.cajas_por_tarima}</td>
+                      <td className="px-4 py-2.5">v{m.version_num}</td>
+                      <td className="px-4 py-2.5 text-right space-x-1.5 whitespace-nowrap">
+                        <button
+                          onClick={() => openEditModulo(m)}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold inline-flex items-center gap-1"
+                        >
+                          <Edit3 className="w-3 h-3" /> Ajustar
+                        </button>
+                        <button
+                          onClick={() => void handleVerHistorial(m.modulo_codigo)}
+                          className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold inline-flex items-center gap-1"
+                        >
+                          <History className="w-3 h-3" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {histMod.length > 0 && (
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
+              <div className="flex justify-between items-center">
+                <h4 className="text-xs font-extrabold text-slate-900">
+                  Historial de Versiones ({histMod[0].modulo_nombre})
+                </h4>
+                <button onClick={() => setHistMod([])} className="text-xs text-slate-500 underline">
+                  Cerrar
+                </button>
+              </div>
+              {histMod.map((h) => (
+                <div key={h.id} className="text-xs flex justify-between border-b border-slate-100 pb-1.5">
+                  <span>
+                    <strong>v{h.version_num}</strong> ({h.vigente_desde}) — {h.motivo_ajuste}
+                  </span>
+                  <span className="font-mono">
+                    {(h.plantas_totales ?? 0).toLocaleString("es-MX")} plantas
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {subTab === "contratos" && (
+        <div className="space-y-4">
+          {editCon && (
+            <form
+              onSubmit={handleSaveContrato}
+              className="bg-emerald-50 border-2 border-emerald-400 rounded-2xl p-4 space-y-3"
+            >
+              <div className="flex justify-between items-center">
+                <h4 className="text-xs font-extrabold text-emerald-950">
+                  Registrar Adéndum para {editCon.comprador_nombre} ({editCon.codigo_contrato})
+                </h4>
+                <button type="button" onClick={() => setEditCon(null)}>
+                  <X className="w-4 h-4 text-slate-600" />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Precio fijo/caja ({editCon.moneda})
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={conPrecioCaja}
+                    onChange={(e) => setConPrecioCaja(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Semanas gracia</label>
+                  <input
+                    type="number"
+                    value={conGracia}
+                    onChange={(e) => setConGracia(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Cajas / tarima</label>
+                  <input
+                    type="number"
+                    value={conTarima}
+                    onChange={(e) => setConTarima(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Motivo del adéndum *</label>
+                  <input
+                    type="text"
+                    required
+                    value={conMotivo}
+                    onChange={(e) => setConMotivo(e.target.value)}
+                    placeholder="Ej. Actualización tarifa temporada"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Guardar Adéndum
+              </button>
+            </form>
+          )}
+
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-slate-600 uppercase text-[10px]">
+                  <tr>
+                    <th className="px-4 py-2.5">Cliente / Comercializador</th>
+                    <th className="px-4 py-2.5">Empresa / Cultivo</th>
+                    <th className="px-4 py-2.5">Precio Base</th>
+                    <th className="px-4 py-2.5">Tarima</th>
+                    <th className="px-4 py-2.5">Gracia</th>
+                    <th className="px-4 py-2.5">Adéndum</th>
+                    <th className="px-4 py-2.5 text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredContratos.map((c) => (
+                    <tr key={c.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-2.5 font-bold text-slate-900">
+                        {c.comprador_nombre}
+                        <div className="text-[10px] font-mono text-slate-500">{c.codigo_contrato}</div>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        {c.empresa_clave} · {c.cultivo_codigo}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono">
+                        {c.precio_fijo_caja > 0
+                          ? `$${c.precio_fijo_caja.toFixed(2)} ${c.moneda}/caja`
+                          : c.precio_referencia_kg
+                          ? `$${c.precio_referencia_kg.toFixed(2)} ${c.moneda}/kg`
+                          : `Semanal (${c.moneda})`}
+                      </td>
+                      <td className="px-4 py-2.5">{c.cajas_por_tarima_estandar}</td>
+                      <td className="px-4 py-2.5">{c.semanas_gracia_planta_nueva} sem.</td>
+                      <td className="px-4 py-2.5">#{c.adendum_num}</td>
+                      <td className="px-4 py-2.5 text-right">
+                        <button
+                          onClick={() => openEditContrato(c)}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold inline-flex items-center gap-1"
+                        >
+                          <Edit3 className="w-3 h-3" /> Adéndum
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {subTab === "calidad" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* Checklist PrimusGFS */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-3">
+            <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-700" />
+              Checklist Diario de Inocuidad y Calidad (PrimusGFS)
+            </h3>
+            <div className="space-y-2">
+              {PRIMUS_CHECKLIST.map((item, idx) => (
+                <label
+                  key={idx}
+                  className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs cursor-pointer hover:bg-emerald-50/50"
+                >
+                  <input
+                    type="checkbox"
+                    checked={!!primusChecked[idx]}
+                    onChange={(e) =>
+                      setPrimusChecked((prev) => ({ ...prev, [idx]: e.target.checked }))
+                    }
+                    className="mt-0.5 rounded text-emerald-700"
+                  />
+                  <span className={primusChecked[idx] ? "line-through text-slate-400" : "text-slate-800"}>
+                    {item}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          {/* Bitácora de Auditoría */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-3">
+            <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+              <ClipboardList className="w-4 h-4 text-emerald-700" />
+              Bitácora Reciente de Cambios y Auditoría
+            </h3>
+            {auditoria.length === 0 ? (
+              <div className="text-xs text-slate-500 py-8 text-center">
+                Los cambios en módulos, contratos, evaluaciones y plantillas quedan registrados automáticamente con usuario y fecha.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
+                {auditoria.map((a) => (
+                  <div key={a.id} className="py-2 text-xs flex justify-between gap-2">
+                    <div>
+                      <span className="font-bold text-slate-900">{a.accion}</span>{" "}
+                      <span className="text-slate-500">({a.modulo})</span>
+                      <div className="text-[10px] text-slate-500">Por: {a.actor_username}</div>
+                    </div>
+                    <div className="text-[10px] text-slate-400 whitespace-nowrap">
+                      {a.creado_en?.slice(0, 16).replace("T", " ")}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

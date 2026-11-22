@@ -52,7 +52,7 @@ class CrearConfigModuloIn(BaseModel):
     espaciamiento_m: Optional[float] = Field(None, gt=0)
     criterio_calculo_densidad: str = Field(
         "DIRECTO",
-        pattern="^(FLOOR_BASE_327|GEOMETRIA_TRAMO|DIRECTO_MACETA_35L|RANGO_PLANTAS_SLAB|DIRECTO)$",
+        pattern="^(FLOOR_55CM|FLOOR_BASE_327|GEOMETRIA_TRAMO|DIRECTO_MACETA_35L|RANGO_PLANTAS_SLAB|DIRECTO)$",
     )
     macetas_por_tramo: Optional[int] = Field(None, gt=0)
     macetas_totales: Optional[int] = Field(None, ge=0)
@@ -83,7 +83,7 @@ class AjustarDensidadModuloIn(BaseModel):
     espaciamiento_m: Optional[float] = Field(None, gt=0)
     criterio_calculo_densidad: Optional[str] = Field(
         None,
-        pattern="^(FLOOR_BASE_327|GEOMETRIA_TRAMO|DIRECTO_MACETA_35L|RANGO_PLANTAS_SLAB|DIRECTO)$",
+        pattern="^(FLOOR_55CM|FLOOR_BASE_327|GEOMETRIA_TRAMO|DIRECTO_MACETA_35L|RANGO_PLANTAS_SLAB|DIRECTO)$",
     )
     macetas_por_tramo: Optional[int] = Field(None, gt=0)
     recalcular_macetas_por_espaciamiento: bool = False

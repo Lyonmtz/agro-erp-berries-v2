@@ -1,0 +1,1559 @@
+"""
+Router FastAPI Fase 5:
+  - Endpoints publicos sin JWT (/api/v1/public/rh/*) con rate-limit y sanitizacion de ?origen=
+  - Endpoints protegidos con JWT (/api/v1/rh/*) para puestos, baterias P1-A3,
+    pipeline de solicitudes, metricas por canal, expedientes digitales,
+    motor de plantillas legales editables/versionadas, generacion DOCX/PDF y contratacion.
+"""
+
+from datetime import date
+from decimal import Decimal
+import json
+from typing import Any, Dict, List, Optional
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.audit import registrar_auditoria
+from app.core.database import get_db
+from app.core.security import AuthenticatedActor, require_permission
+from app.modules.rh_reclutamiento.doc_engine import (
+    SUPPORTED_MARKERS,
+    build_docx_bytes,
+    build_pdf_bytes,
+    check_public_rate_limit,
+    compute_snapshot_sha256,
+    extract_markers,
+    render_template_text,
+    sanitize_canal_origen,
+)
+
+public_router = APIRouter(
+    prefix="/api/v1/public/rh",
+    tags=["Reclutamiento Público QR (Fase 5)"],
+)
+
+rh_router = APIRouter(
+    prefix="/api/v1/rh",
+    tags=["RH, Baterías P1–A3 y Plantillas Documentales (Fase 5)"],
+)
+
+AREAS_PATTERN = "^(PRODUCCION|COSECHA|MANTENIMIENTO|ADMINISTRATIVO)$"
+ESQUEMAS_PATTERN = "^(JORNAL|DESTAJO|SUELDO_FIJO|ESPECIAL_EFECTIVO)$"
+ESTADOS_SOLICITUD_PATTERN = "^(NUEVO|EN_SELECCION|PRUEBAS_APROBADAS|DOCUMENTACION|CONTRATADO|DESCARTADO)$"
+
+DEFAULT_CHECKLIST_DOCS = [
+    ("INE", True),
+    ("CURP", True),
+    ("CSF_RFC", True),
+    ("NSS_IMSS", True),
+    ("COMPROBANTE_DOMICILIO", True),
+    ("ACTA_NACIMIENTO", True),
+    ("CERTIFICADO_MEDICO", True),
+    ("LICENCIA_CONDUCIR", False),
+]
+
+
+# ============================================================================
+# SCHEMAS Pydantic
+# ============================================================================
+
+
+class PublicSolicitudIn(BaseModel):
+    nombre_completo: str = Field(..., min_length=3, max_length=180)
+    telefono: Optional[str] = Field(None, min_length=7, max_length=30)
+    telefono_whatsapp: Optional[str] = Field(None, min_length=7, max_length=30)
+    email: Optional[str] = Field(None, max_length=120)
+    curp: Optional[str] = Field(None, max_length=18)
+    rfc: Optional[str] = Field(None, max_length=13)
+    nss: Optional[str] = Field(None, max_length=15)
+    domicilio: Optional[str] = None
+    municipio: Optional[str] = Field(None, max_length=100)
+    localidad: Optional[str] = Field(None, max_length=120)
+    edad: Optional[int] = Field(None, ge=16, le=85)
+    experiencia_berries: Optional[str] = None
+    disponibilidad: Optional[str] = Field(None, max_length=80)
+    empresa_preferida: str = Field("AMBAS", pattern="^(NFA|BIO|AMBAS)$")
+    area_interes: str = Field(..., pattern=AREAS_PATTERN)
+    puesto_id: int
+    canal_origen: Optional[str] = Field(None, max_length=80)
+    observaciones: Optional[str] = None
+
+
+class BateriaPruebaIn(BaseModel):
+    codigo: str = Field(..., min_length=2, max_length=10)
+    area_funcional: str = Field(..., pattern=AREAS_PATTERN)
+    nombre: str = Field(..., min_length=3, max_length=140)
+    ponderacion_maxima: float = Field(..., gt=0, le=100)
+    puntaje_minimo_aprobatorio: float = Field(..., ge=0, le=100)
+    obligatorio: bool = True
+    puntaje_global_minimo_area: float = Field(80.0, gt=0, le=100)
+    criterios_evaluacion: str = Field(..., min_length=5)
+    orden: int = Field(1, ge=1, le=20)
+
+
+class PuestoPerfilIn(BaseModel):
+    codigo: str = Field(..., min_length=3, max_length=40)
+    nombre: str = Field(..., min_length=3, max_length=140)
+    area_funcional: str = Field(..., pattern=AREAS_PATTERN)
+    empresa_aplicable: str = Field("AMBAS", pattern="^(NFA|BIO|AMBAS)$")
+    esquema_pago_base: str = Field("JORNAL", pattern=ESQUEMAS_PATTERN)
+    responsabilidades: str = Field(..., min_length=5)
+    requisitos: str = Field(..., min_length=5)
+    vacante_publica_activa: bool = True
+
+
+class EvaluacionItemIn(BaseModel):
+    prueba_codigo: str = Field(..., min_length=2, max_length=10)
+    calificacion: float = Field(..., ge=0, le=100)
+    observaciones: Optional[str] = None
+
+
+class RegistrarEvaluacionesIn(BaseModel):
+    evaluaciones: List[EvaluacionItemIn] = Field(..., min_length=1)
+
+
+class ActualizarEstadoSolicitudIn(BaseModel):
+    nuevo_estado: str = Field(..., pattern=ESTADOS_SOLICITUD_PATTERN)
+    observaciones: Optional[str] = None
+
+
+class ActualizarDocumentoExpedienteIn(BaseModel):
+    tipo_documento: str = Field(
+        ...,
+        pattern="^(INE|CURP|CSF_RFC|NSS_IMSS|COMPROBANTE_DOMICILIO|ACTA_NACIMIENTO|CERTIFICADO_MEDICO|LICENCIA_CONDUCIR)$",
+    )
+    estatus: str = Field(..., pattern="^(PENDIENTE|RECIBIDO|VALIDADO|NO_APLICA)$")
+    ruta_archivo: Optional[str] = None
+    observaciones: Optional[str] = None
+    obligatorio_segun_esquema: Optional[bool] = None
+
+
+class CrearPlantillaIn(BaseModel):
+    codigo_plantilla: str = Field(..., min_length=3, max_length=40)
+    nombre: str = Field(..., min_length=3, max_length=160)
+    categoria: str = Field(..., pattern="^(CONTRATO|CARTA_COMPROMISO|RESPONSIVA|CONVENIO|PRIVACIDAD)$")
+    empresa_aplicable: str = Field("AMBAS", pattern="^(NFA|BIO|AMBAS)$")
+    esquema_aplicable: str = Field("TODOS", max_length=80)
+    contenido_texto: str = Field(..., min_length=10)
+    archivo_docx_base_ruta: Optional[str] = None
+    vigente_desde: date = Field(default_factory=date.today)
+    motivo_cambio: str = Field(..., min_length=4)
+
+
+class NuevaVersionPlantillaIn(BaseModel):
+    nombre: Optional[str] = Field(None, min_length=3, max_length=160)
+    contenido_texto: str = Field(..., min_length=10)
+    empresa_aplicable: Optional[str] = Field(None, pattern="^(NFA|BIO|AMBAS)$")
+    esquema_aplicable: Optional[str] = Field(None, max_length=80)
+    archivo_docx_base_ruta: Optional[str] = None
+    vigente_desde: date = Field(default_factory=date.today)
+    motivo_cambio: str = Field(..., min_length=4)
+
+
+class VistaPreviaPlantillaIn(BaseModel):
+    variables: Dict[str, Any] = Field(default_factory=dict)
+
+
+class GenerarDocumentosIn(BaseModel):
+    codigos_plantilla: List[str] = Field(..., min_length=1)
+    empresa_clave: str = Field("NFA", pattern="^(NFA|BIO)$")
+    modulo_asignado: str = Field("Módulo 1.1", max_length=80)
+    esquema_pago: str = Field("JORNAL", pattern=ESQUEMAS_PATTERN)
+    salario_o_tarifa: str = Field("$330.00 MXN diarios", max_length=100)
+    fecha_inicio: date = Field(default_factory=date.today)
+    fecha_fin: Optional[date] = None
+    equipo_entregado: Optional[str] = "Botas de hule, guantes, gafete QR, mandil inocuidad"
+    formato_descarga: str = Field("DOCX", pattern="^(DOCX|PDF|TXT)$")
+
+
+class ContratarCandidatoIn(BaseModel):
+    empresa_clave: str = Field("NFA", pattern="^(NFA|BIO)$")
+    unidad_operativa_clave: Optional[str] = None
+    numero_empleado: str = Field(..., min_length=3, max_length=30)
+    esquema_pago: str = Field("JORNAL", pattern=ESQUEMAS_PATTERN)
+    fecha_ingreso: date = Field(default_factory=date.today)
+    curp: Optional[str] = Field(None, min_length=18, max_length=18)
+
+
+def _uuid(raw: str, label: str) -> str:
+    try:
+        return str(uuid.UUID(raw))
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=404, detail=f"{label} inválido o no encontrado.") from exc
+
+
+async def _evaluar_cumplimiento_bateria(db: AsyncSession, solicitud_id: str, area_interes: str) -> Dict[str, Any]:
+    pruebas = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT
+                    b.id AS prueba_id, b.codigo, b.nombre,
+                    b.ponderacion_maxima::float AS ponderacion_maxima,
+                    b.puntaje_minimo_aprobatorio::float AS puntaje_minimo_aprobatorio,
+                    b.obligatorio,
+                    b.puntaje_global_minimo_area::float AS puntaje_global_minimo_area,
+                    e.calificacion::float AS calificacion,
+                    COALESCE(e.resultado, 'PENDIENTE') AS resultado,
+                    e.observaciones, e.fecha_evaluacion::text
+                FROM baterias_pruebas_area b
+                LEFT JOIN evaluaciones_candidatos e
+                  ON e.prueba_id = b.id AND e.solicitud_id = CAST(:sid AS UUID)
+                WHERE b.area_funcional = :area AND b.activo = TRUE
+                ORDER BY b.orden
+                """
+            ),
+            {"sid": solicitud_id, "area": area_interes},
+        )
+    ]
+
+    min_global = pruebas[0]["puntaje_global_minimo_area"] if pruebas else 80.0
+    puntaje_total = sum((p["calificacion"] or 0.0) for p in pruebas)
+    obligatorias_faltantes = [
+        p["codigo"] for p in pruebas if p["obligatorio"] and p["resultado"] != "APTO"
+    ]
+    aprobado = (len(obligatorias_faltantes) == 0) and (puntaje_total >= min_global)
+
+    return {
+        "area_funcional": area_interes,
+        "puntaje_total": round(puntaje_total, 2),
+        "puntaje_global_minimo_area": min_global,
+        "obligatorias_faltantes_o_reprobadas": obligatorias_faltantes,
+        "bateria_aprobada": aprobado,
+        "pruebas": pruebas,
+    }
+
+
+# ============================================================================
+# 1. ENDPOINTS PUBLICOS (SIN JWT, CON RATE-LIMIT Y SANITIZACION ?origen=)
+# ============================================================================
+
+
+@public_router.get("/vacantes")
+async def listar_vacantes_publicas(
+    request: Request,
+    area_funcional: Optional[str] = Query(None),
+    empresa_aplicable: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+):
+    client_ip = request.client.host if request.client else "unknown"
+    if not check_public_rate_limit(f"vacantes:{client_ip}", max_requests=60, window_seconds=60):
+        raise HTTPException(status_code=429, detail="Demasiadas solicitudes; intente en un minuto.")
+
+    clauses = ["activo = TRUE", "vacante_publica_activa = TRUE"]
+    params: Dict[str, Any] = {}
+    if area_funcional:
+        clauses.append("area_funcional = :area")
+        params["area"] = area_funcional.strip().upper()
+    if empresa_aplicable:
+        clauses.append("(empresa_aplicable = :emp OR empresa_aplicable = 'AMBAS')")
+        params["emp"] = empresa_aplicable.strip().upper()
+
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                f"""
+                SELECT id, codigo, nombre, area_funcional, empresa_aplicable,
+                       esquema_pago_base, responsabilidades, requisitos
+                FROM puestos_perfiles
+                WHERE {' AND '.join(clauses)}
+                ORDER BY area_funcional, id
+                """
+            ),
+            params,
+        )
+    ]
+    return {"count": len(rows), "vacantes": rows}
+
+
+@public_router.post("/solicitud-empleo", status_code=status.HTTP_201_CREATED)
+async def crear_solicitud_empleo_publica(
+    request: Request,
+    data: PublicSolicitudIn,
+    origen: Optional[str] = Query(None, description="Canal QR (?origen=LONA_ACTOPAN, FACEBOOK_ADS, etc.)"),
+    db: AsyncSession = Depends(get_db),
+):
+    client_ip = request.client.host if request.client else "unknown"
+    if not check_public_rate_limit(f"postular:{client_ip}", max_requests=25, window_seconds=60):
+        raise HTTPException(status_code=429, detail="Límite de envíos alcanzado; intente más tarde.")
+
+    puesto = (
+        await db.execute(
+            text(
+                "SELECT id, codigo, nombre, area_funcional, esquema_pago_base "
+                "FROM puestos_perfiles WHERE id = :pid AND activo = TRUE"
+            ),
+            {"pid": data.puesto_id},
+        )
+    ).mappings().first()
+    if not puesto:
+        raise HTTPException(status_code=404, detail="Puesto vacante no encontrado o inactivo.")
+
+    tel_final = (data.telefono_whatsapp or data.telefono or "").strip()
+    if len(tel_final) < 7:
+        raise HTTPException(status_code=422, detail="Debe proporcionar telefono o telefono_whatsapp (mínimo 7 dígitos).")
+    loc_final = (data.localidad or data.municipio or "").strip() or None
+
+    canal = sanitize_canal_origen(data.canal_origen or origen)
+    seq_val = (await db.execute(text("SELECT nextval('seq_solicitud_empleo_folio')"))).scalar()
+    folio = f"SOL-{date.today().year}-{int(seq_val):04d}"
+
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO solicitudes_empleo (
+                    folio, empresa_preferida, nombre_completo, telefono, telefono_whatsapp, email,
+                    curp, rfc, nss, domicilio, municipio, localidad, edad,
+                    experiencia_berries, disponibilidad,
+                    area_interes, puesto_id, canal_origen, esquema_pago_propuesto,
+                    estado, observaciones
+                ) VALUES (
+                    :folio, :emp, :nom, :tel, :tel, :email,
+                    :curp, :rfc, :nss, :dom, :mun, :loc, :edad,
+                    :exp, :disp,
+                    :area, :pid, :canal, :esq,
+                    'NUEVO', :obs
+                )
+                RETURNING
+                    id::text, folio, empresa_preferida, nombre_completo, telefono, telefono_whatsapp,
+                    localidad, edad, experiencia_berries, disponibilidad,
+                    area_interes, puesto_id, canal_origen, esquema_pago_propuesto,
+                    estado, creado_en::text
+                """
+            ),
+            {
+                "folio": folio,
+                "emp": data.empresa_preferida,
+                "nom": data.nombre_completo.strip(),
+                "tel": tel_final,
+                "email": data.email.strip() if data.email else None,
+                "curp": data.curp.strip().upper() if data.curp else None,
+                "rfc": data.rfc.strip().upper() if data.rfc else None,
+                "nss": data.nss.strip() if data.nss else None,
+                "dom": data.domicilio.strip() if data.domicilio else None,
+                "mun": data.municipio.strip() if data.municipio else loc_final,
+                "loc": loc_final,
+                "edad": data.edad,
+                "exp": data.experiencia_berries.strip() if data.experiencia_berries else None,
+                "disp": data.disponibilidad.strip() if data.disponibilidad else None,
+                "area": puesto["area_funcional"],
+                "pid": puesto["id"],
+                "canal": canal,
+                "esq": puesto["esquema_pago_base"],
+                "obs": data.observaciones,
+            },
+        )
+    ).mappings().first()
+    created = dict(row)
+
+    # Inicializar checklist digital de 8 documentos segun puesto/esquema
+    es_chofer = puesto["codigo"] == "MANT-CHOFER"
+    es_especial = puesto["esquema_pago_base"] == "ESPECIAL_EFECTIVO"
+    for tipo_doc, default_oblig in DEFAULT_CHECKLIST_DOCS:
+        oblig = True if (tipo_doc == "LICENCIA_CONDUCIR" and es_chofer) else default_oblig
+        if es_especial and tipo_doc in ("CSF_RFC", "NSS_IMSS"):
+            oblig = False
+        estatus_ini = "NO_APLICA" if (tipo_doc == "LICENCIA_CONDUCIR" and not es_chofer) else "PENDIENTE"
+        await db.execute(
+            text(
+                """
+                INSERT INTO expedientes_documentos (
+                    solicitud_id, tipo_documento, estatus, obligatorio_segun_esquema
+                ) VALUES (CAST(:sid AS UUID), :tdoc, :est, :oblig)
+                ON CONFLICT (solicitud_id, tipo_documento) DO NOTHING
+                """
+            ),
+            {"sid": created["id"], "tdoc": tipo_doc, "est": estatus_ini, "oblig": oblig},
+        )
+
+    await db.commit()
+    return {
+        **created,
+        "puesto_nombre": puesto["nombre"],
+        "mensaje": f"Solicitud registrada exitosamente con folio {folio}. Conserva este folio para seguimiento.",
+    }
+
+
+@public_router.get("/solicitud-empleo/{folio}")
+async def consultar_solicitud_publica_por_folio(
+    folio: str,
+    db: AsyncSession = Depends(get_db),
+):
+    row = (
+        await db.execute(
+            text(
+                """
+                SELECT s.folio, s.area_interes, p.nombre AS puesto_nombre,
+                       s.canal_origen, s.estado, s.creado_en::text
+                FROM solicitudes_empleo s
+                JOIN puestos_perfiles p ON p.id = s.puesto_id
+                WHERE UPPER(s.folio) = UPPER(:folio)
+                """
+            ),
+            {"folio": folio.strip()},
+        )
+    ).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Folio '{folio}' no encontrado.")
+    return dict(row)
+
+
+# ============================================================================
+# 2. ENDPOINTS PROTEGIDOS RH (/api/v1/rh/*)
+# ============================================================================
+
+
+@rh_router.get("/puestos")
+async def listar_puestos_rh(
+    area_funcional: Optional[str] = Query(None),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    clauses = ["activo = TRUE"]
+    params: Dict[str, Any] = {}
+    if area_funcional:
+        clauses.append("area_funcional = :area")
+        params["area"] = area_funcional.strip().upper()
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                f"""
+                SELECT id, codigo, nombre, area_funcional, empresa_aplicable,
+                       esquema_pago_base, responsabilidades, requisitos, vacante_publica_activa
+                FROM puestos_perfiles
+                WHERE {' AND '.join(clauses)}
+                ORDER BY area_funcional, id
+                """
+            ),
+            params,
+        )
+    ]
+    return {"count": len(rows), "items": rows}
+
+
+@rh_router.post("/puestos", status_code=status.HTTP_201_CREATED)
+async def crear_puesto_rh(
+    data: PuestoPerfilIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO puestos_perfiles (
+                    codigo, nombre, area_funcional, empresa_aplicable, esquema_pago_base,
+                    responsabilidades, requisitos, vacante_publica_activa
+                ) VALUES (:cod, :nom, :area, :emp, :esq, :resp, :req, :pub)
+                RETURNING id, codigo, nombre, area_funcional, empresa_aplicable, esquema_pago_base, vacante_publica_activa
+                """
+            ),
+            {
+                "cod": data.codigo.strip().upper(),
+                "nom": data.nombre.strip(),
+                "area": data.area_funcional,
+                "emp": data.empresa_aplicable,
+                "esq": data.esquema_pago_base,
+                "resp": data.responsabilidades.strip(),
+                "req": data.requisitos.strip(),
+                "pub": data.vacante_publica_activa,
+            },
+        )
+    ).mappings().first()
+    created = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="CREAR_PUESTO_PERFIL",
+        tipo_entidad="puestos_perfiles", id_entidad=str(created["id"]), datos_despues=created,
+    )
+    await db.commit()
+    return created
+
+
+@rh_router.put("/puestos/{puesto_id}")
+async def actualizar_puesto_rh(
+    puesto_id: int,
+    data: PuestoPerfilIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    row = (
+        await db.execute(
+            text(
+                """
+                UPDATE puestos_perfiles
+                   SET nombre = :nom,
+                       area_funcional = :area,
+                       empresa_aplicable = :emp,
+                       esquema_pago_base = :esq,
+                       responsabilidades = :resp,
+                       requisitos = :req,
+                       vacante_publica_activa = :pub,
+                       actualizado_en = NOW()
+                 WHERE id = :pid
+                RETURNING id, codigo, nombre, area_funcional, empresa_aplicable, esquema_pago_base, vacante_publica_activa
+                """
+            ),
+            {
+                "pid": puesto_id,
+                "nom": data.nombre.strip(),
+                "area": data.area_funcional,
+                "emp": data.empresa_aplicable,
+                "esq": data.esquema_pago_base,
+                "resp": data.responsabilidades.strip(),
+                "req": data.requisitos.strip(),
+                "pub": data.vacante_publica_activa,
+            },
+        )
+    ).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Puesto no encontrado.")
+    updated = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="ACTUALIZAR_PUESTO_PERFIL",
+        tipo_entidad="puestos_perfiles", id_entidad=str(puesto_id), datos_despues=updated,
+    )
+    await db.commit()
+    return updated
+
+
+@rh_router.get("/baterias")
+async def listar_baterias_pruebas(
+    area_funcional: Optional[str] = Query(None),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    clauses = ["activo = TRUE"]
+    params: Dict[str, Any] = {}
+    if area_funcional:
+        clauses.append("area_funcional = :area")
+        params["area"] = area_funcional.strip().upper()
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                f"""
+                SELECT id, codigo, area_funcional, nombre,
+                       ponderacion_maxima::float AS ponderacion_maxima,
+                       puntaje_minimo_aprobatorio::float AS puntaje_minimo_aprobatorio,
+                       obligatorio,
+                       puntaje_global_minimo_area::float AS puntaje_global_minimo_area,
+                       criterios_evaluacion, orden
+                FROM baterias_pruebas_area
+                WHERE {' AND '.join(clauses)}
+                ORDER BY area_funcional, orden
+                """
+            ),
+            params,
+        )
+    ]
+    return {"count": len(rows), "items": rows}
+
+
+@rh_router.post("/baterias", status_code=status.HTTP_201_CREATED)
+async def crear_bateria_prueba(
+    data: BateriaPruebaIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    if data.puntaje_minimo_aprobatorio > data.ponderacion_maxima:
+        raise HTTPException(status_code=422, detail="puntaje_minimo_aprobatorio no puede superar ponderacion_maxima.")
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO baterias_pruebas_area (
+                    codigo, area_funcional, nombre, ponderacion_maxima, puntaje_minimo_aprobatorio,
+                    obligatorio, puntaje_global_minimo_area, criterios_evaluacion, orden, activo
+                ) VALUES (:cod, :area, :nom, :pmax, :pmin, :obl, :gmin, :crit, :ord, TRUE)
+                RETURNING id, codigo, area_funcional, nombre, ponderacion_maxima::float,
+                          puntaje_minimo_aprobatorio::float, obligatorio, puntaje_global_minimo_area::float
+                """
+            ),
+            {
+                "cod": data.codigo.strip().upper(),
+                "area": data.area_funcional,
+                "nom": data.nombre.strip(),
+                "pmax": data.ponderacion_maxima,
+                "pmin": data.puntaje_minimo_aprobatorio,
+                "obl": data.obligatorio,
+                "gmin": data.puntaje_global_minimo_area,
+                "crit": data.criterios_evaluacion.strip(),
+                "ord": data.orden,
+            },
+        )
+    ).mappings().first()
+    created = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="CREAR_BATERIA_PRUEBA",
+        tipo_entidad="baterias_pruebas_area", id_entidad=str(created["id"]), datos_despues=created,
+    )
+    await db.commit()
+    return created
+
+
+@rh_router.put("/baterias/{prueba_id}")
+async def actualizar_bateria_prueba(
+    prueba_id: int,
+    data: BateriaPruebaIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    if data.puntaje_minimo_aprobatorio > data.ponderacion_maxima:
+        raise HTTPException(status_code=422, detail="puntaje_minimo_aprobatorio no puede superar ponderacion_maxima.")
+    row = (
+        await db.execute(
+            text(
+                """
+                UPDATE baterias_pruebas_area
+                   SET area_funcional = :area,
+                       nombre = :nom,
+                       ponderacion_maxima = :pmax,
+                       puntaje_minimo_aprobatorio = :pmin,
+                       obligatorio = :obl,
+                       puntaje_global_minimo_area = :gmin,
+                       criterios_evaluacion = :crit,
+                       orden = :ord
+                 WHERE id = :pid
+                RETURNING id, codigo, area_funcional, nombre, ponderacion_maxima::float,
+                          puntaje_minimo_aprobatorio::float, obligatorio, puntaje_global_minimo_area::float
+                """
+            ),
+            {
+                "pid": prueba_id,
+                "area": data.area_funcional,
+                "nom": data.nombre.strip(),
+                "pmax": data.ponderacion_maxima,
+                "pmin": data.puntaje_minimo_aprobatorio,
+                "obl": data.obligatorio,
+                "gmin": data.puntaje_global_minimo_area,
+                "crit": data.criterios_evaluacion.strip(),
+                "ord": data.orden,
+            },
+        )
+    ).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Prueba no encontrada.")
+    updated = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="ACTUALIZAR_BATERIA_PRUEBA",
+        tipo_entidad="baterias_pruebas_area", id_entidad=str(prueba_id), datos_despues=updated,
+    )
+    await db.commit()
+    return updated
+
+
+@rh_router.get("/metricas-canales")
+async def metricas_reclutamiento_por_canal(
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT
+                    canal_origen,
+                    COUNT(*) AS total_solicitudes,
+                    COUNT(*) FILTER (WHERE estado = 'NUEVO') AS nuevos,
+                    COUNT(*) FILTER (WHERE estado = 'EN_SELECCION') AS en_seleccion,
+                    COUNT(*) FILTER (WHERE estado IN ('PRUEBAS_APROBADAS', 'DOCUMENTACION')) AS aprobados_proceso,
+                    COUNT(*) FILTER (WHERE estado = 'CONTRATADO') AS contratados,
+                    COUNT(*) FILTER (WHERE estado = 'DESCARTADO') AS descartados
+                FROM solicitudes_empleo
+                GROUP BY canal_origen
+                ORDER BY total_solicitudes DESC, canal_origen
+                """
+            )
+        )
+    ]
+    for r in rows:
+        tot = r["total_solicitudes"] or 1
+        r["tasa_contratacion_pct"] = round((r["contratados"] / tot) * 100.0, 2)
+    return {"canales": rows}
+
+
+@rh_router.get("/solicitudes")
+async def listar_solicitudes_rh(
+    area: Optional[str] = Query(None),
+    puesto_id: Optional[int] = Query(None),
+    canal_origen: Optional[str] = Query(None),
+    estado: Optional[str] = Query(None),
+    q: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=200),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    clauses = ["1=1"]
+    params: Dict[str, Any] = {"lim": limit}
+    if area:
+        clauses.append("s.area_interes = :area")
+        params["area"] = area.strip().upper()
+    if puesto_id is not None:
+        clauses.append("s.puesto_id = :pid")
+        params["pid"] = puesto_id
+    if canal_origen:
+        clauses.append("s.canal_origen = :canal")
+        params["canal"] = sanitize_canal_origen(canal_origen)
+    if estado:
+        clauses.append("s.estado = :est")
+        params["est"] = estado.strip().upper()
+    if q:
+        clauses.append("(s.nombre_completo ILIKE :q OR s.folio ILIKE :q OR s.telefono ILIKE :q)")
+        params["q"] = f"%{q.strip()}%"
+
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                f"""
+                SELECT
+                    s.id::text, s.folio, s.empresa_preferida, s.nombre_completo,
+                    s.telefono, s.telefono_whatsapp, s.email, s.curp, s.rfc, s.nss, s.domicilio, s.municipio,
+                    s.localidad, s.edad, s.experiencia_berries, s.disponibilidad,
+                    s.area_interes, s.puesto_id, p.codigo AS puesto_codigo, p.nombre AS puesto_nombre,
+                    s.canal_origen, s.esquema_pago_propuesto, s.estado, s.observaciones,
+                    s.persona_id::text, s.relacion_laboral_id::text, s.creado_en::text
+                FROM solicitudes_empleo s
+                JOIN puestos_perfiles p ON p.id = s.puesto_id
+                WHERE {' AND '.join(clauses)}
+                ORDER BY s.creado_en DESC
+                LIMIT :lim
+                """
+            ),
+            params,
+        )
+    ]
+    return {"count": len(rows), "items": rows}
+
+
+@rh_router.get("/solicitudes/{solicitud_id}")
+async def detalle_solicitud_rh(
+    solicitud_id: str,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    sid = _uuid(solicitud_id, "solicitud_id")
+    sol = (
+        await db.execute(
+            text(
+                """
+                SELECT
+                    s.id::text, s.folio, s.empresa_preferida, s.nombre_completo,
+                    s.telefono, s.telefono_whatsapp, s.email, s.curp, s.rfc, s.nss, s.domicilio, s.municipio,
+                    s.localidad, s.edad, s.experiencia_berries, s.disponibilidad,
+                    s.area_interes, s.puesto_id, p.codigo AS puesto_codigo, p.nombre AS puesto_nombre,
+                    s.canal_origen, s.esquema_pago_propuesto, s.estado, s.observaciones,
+                    s.persona_id::text, s.relacion_laboral_id::text, s.creado_en::text
+                FROM solicitudes_empleo s
+                JOIN puestos_perfiles p ON p.id = s.puesto_id
+                WHERE s.id = CAST(:sid AS UUID)
+                """
+            ),
+            {"sid": sid},
+        )
+    ).mappings().first()
+    if not sol:
+        raise HTTPException(status_code=404, detail="Solicitud no encontrada.")
+
+    bateria = await _evaluar_cumplimiento_bateria(db, sid, sol["area_interes"])
+    docs_exp = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id::text, tipo_documento, estatus, obligatorio_segun_esquema,
+                       ruta_archivo, observaciones, actualizado_en::text
+                FROM expedientes_documentos
+                WHERE solicitud_id = CAST(:sid AS UUID)
+                ORDER BY tipo_documento
+                """
+            ),
+            {"sid": sid},
+        )
+    ]
+    emitidos = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id::text, plantilla_id::text, codigo_plantilla, version_plantilla,
+                       titulo_documento, contenido_renderizado, formato_descarga,
+                       sha256_snapshot, emitido_en::text
+                FROM documentos_emitidos_rh
+                WHERE solicitud_id = CAST(:sid AS UUID)
+                ORDER BY emitido_en DESC
+                """
+            ),
+            {"sid": sid},
+        )
+    ]
+    return {
+        "solicitud": dict(sol),
+        "bateria_evaluacion": bateria,
+        "expediente_documentos": docs_exp,
+        "documentos_emitidos": emitidos,
+    }
+
+
+@rh_router.post("/candidatos/{solicitud_id}/evaluaciones")
+async def registrar_evaluaciones_candidato(
+    solicitud_id: str,
+    data: RegistrarEvaluacionesIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    sid = _uuid(solicitud_id, "solicitud_id")
+    sol = (
+        await db.execute(
+            text("SELECT id::text, area_interes, estado FROM solicitudes_empleo WHERE id = CAST(:sid AS UUID)"),
+            {"sid": sid},
+        )
+    ).mappings().first()
+    if not sol:
+        raise HTTPException(status_code=404, detail="Solicitud no encontrada.")
+
+    for ev in data.evaluaciones:
+        prueba = (
+            await db.execute(
+                text(
+                    """
+                    SELECT id, codigo, area_funcional, ponderacion_maxima, puntaje_minimo_aprobatorio
+                    FROM baterias_pruebas_area
+                    WHERE codigo = :cod AND activo = TRUE
+                    """
+                ),
+                {"cod": ev.prueba_codigo.strip().upper()},
+            )
+        ).mappings().first()
+        if not prueba:
+            raise HTTPException(status_code=404, detail=f"Prueba '{ev.prueba_codigo}' no encontrada.")
+        if prueba["area_funcional"] != sol["area_interes"]:
+            raise HTTPException(
+                status_code=422,
+                detail=f"La prueba {prueba['codigo']} pertenece a {prueba['area_funcional']}, no a {sol['area_interes']}.",
+            )
+        if Decimal(str(ev.calificacion)) > Decimal(str(prueba["ponderacion_maxima"])):
+            raise HTTPException(
+                status_code=422,
+                detail=f"Calificación ({ev.calificacion}) excede ponderación máxima ({prueba['ponderacion_maxima']}) de {prueba['codigo']}.",
+            )
+
+        resultado = "APTO" if Decimal(str(ev.calificacion)) >= Decimal(str(prueba["puntaje_minimo_aprobatorio"])) else "NO_APTO"
+        await db.execute(
+            text(
+                """
+                INSERT INTO evaluaciones_candidatos (
+                    solicitud_id, prueba_id, evaluador_id, calificacion, resultado, observaciones, fecha_evaluacion
+                ) VALUES (
+                    CAST(:sid AS UUID), :pid, CAST(:uid AS UUID), :cal, :res, :obs, NOW()
+                )
+                ON CONFLICT (solicitud_id, prueba_id) DO UPDATE SET
+                    evaluador_id = EXCLUDED.evaluador_id,
+                    calificacion = EXCLUDED.calificacion,
+                    resultado = EXCLUDED.resultado,
+                    observaciones = EXCLUDED.observaciones,
+                    fecha_evaluacion = NOW()
+                """
+            ),
+            {
+                "sid": sid,
+                "pid": prueba["id"],
+                "uid": actor.usuario_id,
+                "cal": ev.calificacion,
+                "res": resultado,
+                "obs": ev.observaciones,
+            },
+        )
+
+    resumen = await _evaluar_cumplimiento_bateria(db, sid, sol["area_interes"])
+    if sol["estado"] == "NUEVO":
+        await db.execute(
+            text("UPDATE solicitudes_empleo SET estado = 'EN_SELECCION', actualizado_en = NOW() WHERE id = CAST(:sid AS UUID)"),
+            {"sid": sid},
+        )
+
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="EVALUAR_BATERIA_CANDIDATO",
+        tipo_entidad="solicitudes_empleo", id_entidad=sid, datos_despues=resumen,
+    )
+    await db.commit()
+    return resumen
+
+
+@rh_router.patch("/candidatos/{solicitud_id}/estado")
+async def actualizar_estado_solicitud(
+    solicitud_id: str,
+    data: ActualizarEstadoSolicitudIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    sid = _uuid(solicitud_id, "solicitud_id")
+    sol = (
+        await db.execute(
+            text("SELECT id::text, area_interes, estado FROM solicitudes_empleo WHERE id = CAST(:sid AS UUID)"),
+            {"sid": sid},
+        )
+    ).mappings().first()
+    if not sol:
+        raise HTTPException(status_code=404, detail="Solicitud no encontrada.")
+
+    # Bloqueo duro si intenta avanzar a PRUEBAS_APROBADAS / DOCUMENTACION / CONTRATADO sin aprobar pruebas obligatorias
+    if data.nuevo_estado in {"PRUEBAS_APROBADAS", "DOCUMENTACION", "CONTRATADO"}:
+        resumen = await _evaluar_cumplimiento_bateria(db, sid, sol["area_interes"])
+        if not resumen["bateria_aprobada"]:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": "PRUEBAS_OBLIGATORIAS_PENDIENTES",
+                    "message": "Bloqueado: el candidato no ha aprobado todas las pruebas obligatorias o el puntaje global mínimo del área.",
+                    "obligatorias_faltantes": resumen["obligatorias_faltantes_o_reprobadas"],
+                    "puntaje_total": resumen["puntaje_total"],
+                    "puntaje_global_minimo_area": resumen["puntaje_global_minimo_area"],
+                },
+            )
+
+    await db.execute(
+        text(
+            """
+            UPDATE solicitudes_empleo
+               SET estado = :est,
+                   observaciones = COALESCE(:obs, observaciones),
+                   actualizado_en = NOW()
+             WHERE id = CAST(:sid AS UUID)
+            """
+        ),
+        {"sid": sid, "est": data.nuevo_estado, "obs": data.observaciones},
+    )
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="CAMBIAR_ESTADO_SOLICITUD",
+        tipo_entidad="solicitudes_empleo", id_entidad=sid,
+        datos_antes={"estado": sol["estado"]}, datos_despues={"estado": data.nuevo_estado},
+    )
+    await db.commit()
+    return {"id": sid, "estado_anterior": sol["estado"], "estado": data.nuevo_estado}
+
+
+@rh_router.put("/candidatos/{solicitud_id}/documentos")
+async def actualizar_documento_expediente(
+    solicitud_id: str,
+    data: ActualizarDocumentoExpedienteIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    sid = _uuid(solicitud_id, "solicitud_id")
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO expedientes_documentos (
+                    solicitud_id, tipo_documento, estatus, obligatorio_segun_esquema,
+                    ruta_archivo, observaciones, validado_por_usuario_id, actualizado_en
+                ) VALUES (
+                    CAST(:sid AS UUID), :tdoc, :est, COALESCE(:oblig, TRUE),
+                    :ruta, :obs, CAST(:uid AS UUID), NOW()
+                )
+                ON CONFLICT (solicitud_id, tipo_documento) DO UPDATE SET
+                    estatus = EXCLUDED.estatus,
+                    obligatorio_segun_esquema = COALESCE(:oblig, expedientes_documentos.obligatorio_segun_esquema),
+                    ruta_archivo = COALESCE(EXCLUDED.ruta_archivo, expedientes_documentos.ruta_archivo),
+                    observaciones = COALESCE(EXCLUDED.observaciones, expedientes_documentos.observaciones),
+                    validado_por_usuario_id = CAST(:uid AS UUID),
+                    actualizado_en = NOW()
+                RETURNING id::text, tipo_documento, estatus, obligatorio_segun_esquema, ruta_archivo, observaciones
+                """
+            ),
+            {
+                "sid": sid,
+                "tdoc": data.tipo_documento,
+                "est": data.estatus,
+                "oblig": data.obligatorio_segun_esquema,
+                "ruta": data.ruta_archivo,
+                "obs": data.observaciones,
+                "uid": actor.usuario_id,
+            },
+        )
+    ).mappings().first()
+    updated = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="ACTUALIZAR_EXPEDIENTE_DOC",
+        tipo_entidad="expedientes_documentos", id_entidad=updated["id"], datos_despues=updated,
+    )
+    await db.commit()
+    return updated
+
+
+# ============================================================================
+# 3. MOTOR DE PLANTILLAS DOCUMENTALES EDITABLES Y VERSIONADAS
+# ============================================================================
+
+
+@rh_router.get("/plantillas")
+async def listar_plantillas_rh(
+    solo_activos: bool = Query(True),
+    categoria: Optional[str] = Query(None),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    clauses = ["1=1"]
+    params: Dict[str, Any] = {}
+    if solo_activos:
+        clauses.append("activo = TRUE")
+    if categoria:
+        clauses.append("categoria = :cat")
+        params["cat"] = categoria.strip().upper()
+
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                f"""
+                SELECT id::text, codigo_plantilla, nombre, categoria, empresa_aplicable,
+                       esquema_aplicable, contenido_texto, marcadores_usados,
+                       archivo_docx_base_ruta, version_num,
+                       vigente_desde::text, vigente_hasta::text, activo,
+                       motivo_cambio, fuente_documento, creado_en::text
+                FROM plantillas_documentos_rh
+                WHERE {' AND '.join(clauses)}
+                ORDER BY codigo_plantilla, version_num DESC
+                """
+            ),
+            params,
+        )
+    ]
+    return {"count": len(rows), "marcadores_soportados": SUPPORTED_MARKERS, "items": rows}
+
+
+@rh_router.get("/plantillas/{codigo_plantilla}/historial")
+async def historial_plantilla_rh(
+    codigo_plantilla: str,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id::text, codigo_plantilla, nombre, categoria, version_num,
+                       vigente_desde::text, vigente_hasta::text, activo,
+                       motivo_cambio, fuente_documento, contenido_texto, creado_en::text
+                FROM plantillas_documentos_rh
+                WHERE codigo_plantilla = :cod
+                ORDER BY version_num DESC
+                """
+            ),
+            {"cod": codigo_plantilla.strip().upper()},
+        )
+    ]
+    if not rows:
+        raise HTTPException(status_code=404, detail=f"Plantilla '{codigo_plantilla}' no encontrada.")
+    return {"codigo_plantilla": codigo_plantilla.strip().upper(), "versiones": len(rows), "historial": rows}
+
+
+@rh_router.post("/plantillas", status_code=status.HTTP_201_CREATED)
+async def crear_plantilla_rh(
+    data: CrearPlantillaIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.plantillas.editar", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    cod = data.codigo_plantilla.strip().upper()
+    dup = (
+        await db.execute(
+            text("SELECT id::text FROM plantillas_documentos_rh WHERE codigo_plantilla = :cod AND activo = TRUE"),
+            {"cod": cod},
+        )
+    ).first()
+    if dup:
+        raise HTTPException(status_code=409, detail="Ya existe una versión activa; usa PUT /plantillas/{id}/nueva-version.")
+
+    markers = extract_markers(data.contenido_texto)
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO plantillas_documentos_rh (
+                    codigo_plantilla, nombre, categoria, empresa_aplicable, esquema_aplicable,
+                    contenido_texto, marcadores_usados, archivo_docx_base_ruta,
+                    version_num, vigente_desde, activo, motivo_cambio, fuente_documento, creado_por_usuario_id
+                ) VALUES (
+                    :cod, :nom, :cat, :emp, :esq,
+                    :body, CAST(:vars AS JSONB), :docx,
+                    1, :vdesde, TRUE, :motivo, 'Creada desde UI/API RH', CAST(:uid AS UUID)
+                )
+                RETURNING id::text, codigo_plantilla, nombre, categoria, version_num,
+                          vigente_desde::text, activo, marcadores_usados, motivo_cambio
+                """
+            ),
+            {
+                "cod": cod,
+                "nom": data.nombre.strip(),
+                "cat": data.categoria,
+                "emp": data.empresa_aplicable,
+                "esq": data.esquema_aplicable,
+                "body": data.contenido_texto,
+                "vars": json.dumps(markers),
+                "docx": data.archivo_docx_base_ruta,
+                "vdesde": data.vigente_desde,
+                "motivo": data.motivo_cambio.strip(),
+                "uid": actor.usuario_id,
+            },
+        )
+    ).mappings().first()
+    created = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="CREAR_PLANTILLA_RH",
+        tipo_entidad="plantillas_documentos_rh", id_entidad=created["id"], datos_despues=created,
+    )
+    await db.commit()
+    return created
+
+
+@rh_router.put("/plantillas/{plantilla_id}/nueva-version")
+async def versionar_plantilla_rh(
+    plantilla_id: str,
+    data: NuevaVersionPlantillaIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.plantillas.editar", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Cierra la version actual (activo=FALSE, vigente_hasta) y crea version_num + 1
+    conservando intactos todos los documentos previamente emitidos.
+    """
+    pid = _uuid(plantilla_id, "plantilla_id")
+    prev = (
+        await db.execute(
+            text("SELECT * FROM plantillas_documentos_rh WHERE id = CAST(:pid AS UUID) FOR UPDATE"),
+            {"pid": pid},
+        )
+    ).mappings().first()
+    if not prev:
+        raise HTTPException(status_code=404, detail="Plantilla no encontrada.")
+    if not prev["activo"]:
+        raise HTTPException(status_code=409, detail="Solo se puede versionar una plantilla activa.")
+
+    cierre = max(data.vigente_desde, prev["vigente_desde"])
+    await db.execute(
+        text("UPDATE plantillas_documentos_rh SET activo = FALSE, vigente_hasta = :vh WHERE id = CAST(:pid AS UUID)"),
+        {"pid": pid, "vh": cierre},
+    )
+
+    markers = extract_markers(data.contenido_texto)
+    new_row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO plantillas_documentos_rh (
+                    codigo_plantilla, nombre, categoria, empresa_aplicable, esquema_aplicable,
+                    contenido_texto, marcadores_usados, archivo_docx_base_ruta,
+                    version_num, vigente_desde, activo, motivo_cambio, fuente_documento, creado_por_usuario_id
+                ) VALUES (
+                    :cod, :nom, :cat, :emp, :esq,
+                    :body, CAST(:vars AS JSONB), :docx,
+                    :vnum, :vdesde, TRUE, :motivo, :fuente, CAST(:uid AS UUID)
+                )
+                RETURNING id::text, codigo_plantilla, nombre, categoria, empresa_aplicable,
+                          esquema_aplicable, contenido_texto, marcadores_usados,
+                          version_num, vigente_desde::text, vigente_hasta::text, activo, motivo_cambio
+                """
+            ),
+            {
+                "cod": prev["codigo_plantilla"],
+                "nom": data.nombre.strip() if data.nombre else prev["nombre"],
+                "cat": prev["categoria"],
+                "emp": data.empresa_aplicable or prev["empresa_aplicable"],
+                "esq": data.esquema_aplicable or prev["esquema_aplicable"],
+                "body": data.contenido_texto,
+                "vars": json.dumps(markers),
+                "docx": data.archivo_docx_base_ruta if data.archivo_docx_base_ruta is not None else prev["archivo_docx_base_ruta"],
+                "vnum": int(prev["version_num"]) + 1,
+                "vdesde": cierre,
+                "motivo": data.motivo_cambio.strip(),
+                "fuente": prev["fuente_documento"],
+                "uid": actor.usuario_id,
+            },
+        )
+    ).mappings().first()
+    created = dict(new_row)
+
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="VERSIONAR_PLANTILLA_RH",
+        tipo_entidad="plantillas_documentos_rh", id_entidad=created["id"],
+        datos_antes={"id": str(prev["id"]), "version_num": prev["version_num"]},
+        datos_despues={"id": created["id"], "version_num": created["version_num"], "motivo_cambio": created["motivo_cambio"]},
+    )
+    await db.commit()
+    return {"version_anterior_cerrada_id": pid, "nueva_version": created}
+
+
+@rh_router.post("/plantillas/{plantilla_id}/vista-previa")
+async def vista_previa_plantilla_rh(
+    plantilla_id: str,
+    data: VistaPreviaPlantillaIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    pid = _uuid(plantilla_id, "plantilla_id")
+    pl = (
+        await db.execute(
+            text("SELECT codigo_plantilla, nombre, version_num, contenido_texto FROM plantillas_documentos_rh WHERE id = CAST(:pid AS UUID)"),
+            {"pid": pid},
+        )
+    ).mappings().first()
+    if not pl:
+        raise HTTPException(status_code=404, detail="Plantilla no encontrada.")
+
+    sample = {
+        "empresa_razon_social": "Natural Fruits of America, S.P.R. de R.L. de C.V.",
+        "empresa_rfc": "NFA1702024H2",
+        "nombre_completo": "Juan Pérez López",
+        "curp": "PELJ950510HHGRZN01",
+        "rfc": "PELJ950510AA1",
+        "nss": "11950512345",
+        "domicilio": "Actopan, Hidalgo, C.P. 42500",
+        "puesto": "Cosechador(a) / Cortador(a)",
+        "area": "COSECHA",
+        "modulo_asignado": "Módulo 1.1",
+        "esquema_pago": "DESTAJO",
+        "salario_o_tarifa": "$28.00 MXN/caja (mínimo semanal $2,350.00)",
+        "fecha_inicio": date.today().isoformat(),
+        "fecha_fin": "Fin de temporada 2026-2027",
+        "equipo_entregado": "Botas, guantes, mandil inocuidad, gafete QR",
+        "folio_solicitud": "SOL-2026-DEMO",
+        **data.variables,
+    }
+    rendered = render_template_text(pl["contenido_texto"], sample)
+    return {
+        "codigo_plantilla": pl["codigo_plantilla"],
+        "version_num": pl["version_num"],
+        "nombre": pl["nombre"],
+        "contenido_renderizado": rendered,
+    }
+
+
+@rh_router.post("/candidatos/{solicitud_id}/generar-documentos", status_code=status.HTTP_201_CREATED)
+async def generar_paquete_documental_candidato(
+    solicitud_id: str,
+    data: GenerarDocumentosIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    sid = _uuid(solicitud_id, "solicitud_id")
+    sol = (
+        await db.execute(
+            text(
+                """
+                SELECT s.*, p.nombre AS puesto_nombre
+                FROM solicitudes_empleo s
+                JOIN puestos_perfiles p ON p.id = s.puesto_id
+                WHERE s.id = CAST(:sid AS UUID)
+                """
+            ),
+            {"sid": sid},
+        )
+    ).mappings().first()
+    if not sol:
+        raise HTTPException(status_code=404, detail="Solicitud no encontrada.")
+
+    emp = (
+        await db.execute(
+            text("SELECT id, clave, razon_social FROM empresas WHERE clave = :cl"),
+            {"cl": data.empresa_clave},
+        )
+    ).mappings().first()
+    empresa_rfc = "NFA1702024H2" if data.empresa_clave == "NFA" else "BSA150508DY2"
+
+    contexto = {
+        "empresa_razon_social": emp["razon_social"] if emp else data.empresa_clave,
+        "empresa_rfc": empresa_rfc,
+        "nombre_completo": sol["nombre_completo"],
+        "curp": sol["curp"] or "PENDIENTE",
+        "rfc": sol["rfc"] or "PENDIENTE",
+        "nss": sol["nss"] or ("NO APLICA" if data.esquema_pago == "ESPECIAL_EFECTIVO" else "PENDIENTE"),
+        "domicilio": sol["domicilio"] or sol["municipio"] or "Actopan, Hidalgo",
+        "puesto": sol["puesto_nombre"],
+        "area": sol["area_interes"],
+        "modulo_asignado": data.modulo_asignado,
+        "esquema_pago": data.esquema_pago,
+        "salario_o_tarifa": data.salario_o_tarifa,
+        "fecha_inicio": data.fecha_inicio.isoformat(),
+        "fecha_fin": data.fecha_fin.isoformat() if data.fecha_fin else "Indeterminado / Fin de ciclo",
+        "equipo_entregado": data.equipo_entregado or "EPP básico de campo",
+        "folio_solicitud": sol["folio"],
+    }
+
+    emitidos: List[Dict[str, Any]] = []
+    for raw_cod in data.codigos_plantilla:
+        cod = raw_cod.strip().upper()
+        pl = (
+            await db.execute(
+                text("SELECT * FROM plantillas_documentos_rh WHERE codigo_plantilla = :cod AND activo = TRUE"),
+                {"cod": cod},
+            )
+        ).mappings().first()
+        if not pl:
+            raise HTTPException(status_code=404, detail=f"Plantilla activa '{cod}' no encontrada.")
+
+        rendered = render_template_text(pl["contenido_texto"], contexto)
+        sha = compute_snapshot_sha256(rendered)
+        em = (
+            await db.execute(
+                text(
+                    """
+                    INSERT INTO documentos_emitidos_rh (
+                        solicitud_id, plantilla_id, codigo_plantilla, version_plantilla,
+                        titulo_documento, contenido_renderizado, variables_snapshot,
+                        formato_descarga, sha256_snapshot, emitido_por_usuario_id
+                    ) VALUES (
+                        CAST(:sid AS UUID), CAST(:pid AS UUID), :cod, :vnum,
+                        :tit, :body, CAST(:vars AS JSONB),
+                        :fmt, :sha, CAST(:uid AS UUID)
+                    )
+                    RETURNING
+                        id::text, solicitud_id::text, plantilla_id::text, codigo_plantilla,
+                        version_plantilla, titulo_documento, contenido_renderizado,
+                        formato_descarga, sha256_snapshot, emitido_en::text
+                    """
+                ),
+                {
+                    "sid": sid,
+                    "pid": str(pl["id"]),
+                    "cod": cod,
+                    "vnum": pl["version_num"],
+                    "tit": pl["nombre"],
+                    "body": rendered,
+                    "vars": json.dumps(contexto, ensure_ascii=False),
+                    "fmt": data.formato_descarga,
+                    "sha": sha,
+                    "uid": actor.usuario_id,
+                },
+            )
+        ).mappings().first()
+        em_dict = dict(em)
+        em_dict["download_url"] = f"/api/v1/rh/documentos-emitidos/{em_dict['id']}/descargar?formato={data.formato_descarga}"
+        emitidos.append(em_dict)
+
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="GENERAR_PAQUETE_DOCUMENTAL",
+        tipo_entidad="solicitudes_empleo", id_entidad=sid,
+        empresa_id=emp["id"] if emp else None,
+        datos_despues={"codigos": [e["codigo_plantilla"] for e in emitidos], "versiones": [e["version_plantilla"] for e in emitidos]},
+    )
+    await db.commit()
+    return {"solicitud_id": sid, "folio": sol["folio"], "documentos_emitidos": emitidos}
+
+
+@rh_router.get("/documentos-emitidos/{doc_id}/descargar")
+async def descargar_documento_emitido(
+    doc_id: str,
+    formato: str = Query("DOCX", pattern="^(DOCX|PDF|TXT)$"),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    did = _uuid(doc_id, "doc_id")
+    doc = (
+        await db.execute(
+            text(
+                """
+                SELECT codigo_plantilla, version_plantilla, titulo_documento, contenido_renderizado
+                FROM documentos_emitidos_rh
+                WHERE id = CAST(:did AS UUID)
+                """
+            ),
+            {"did": did},
+        )
+    ).mappings().first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Documento emitido no encontrado.")
+
+    base_name = f"{doc['codigo_plantilla']}_v{doc['version_plantilla']}"
+    if formato == "DOCX":
+        payload = build_docx_bytes(doc["titulo_documento"], doc["contenido_renderizado"])
+        return Response(
+            content=payload,
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            headers={"Content-Disposition": f'attachment; filename="{base_name}.docx"'},
+        )
+    if formato == "PDF":
+        payload = build_pdf_bytes(doc["titulo_documento"], doc["contenido_renderizado"])
+        return Response(
+            content=payload,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{base_name}.pdf"'},
+        )
+    return Response(
+        content=doc["contenido_renderizado"].encode("utf-8"),
+        media_type="text/plain; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{base_name}.txt"'},
+    )
+
+
+@rh_router.post("/candidatos/{solicitud_id}/contratar", status_code=status.HTTP_201_CREATED)
+async def contratar_candidato_a_empleado_activo(
+    solicitud_id: str,
+    data: ContratarCandidatoIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Convierte candidato aprobado en persona + relacion_laboral ACTIVA lista para
+    asistencia y nomina, respetando separacion estricta IMSS_MERQRY vs ESPECIAL_CONTABILIDAD.
+    """
+    sid = _uuid(solicitud_id, "solicitud_id")
+    sol = (
+        await db.execute(
+            text("SELECT * FROM solicitudes_empleo WHERE id = CAST(:sid AS UUID) FOR UPDATE"),
+            {"sid": sid},
+        )
+    ).mappings().first()
+    if not sol:
+        raise HTTPException(status_code=404, detail="Solicitud no encontrada.")
+    if sol["estado"] == "CONTRATADO":
+        raise HTTPException(status_code=409, detail="El candidato ya fue contratado previamente.")
+
+    resumen = await _evaluar_cumplimiento_bateria(db, sid, sol["area_interes"])
+    if not resumen["bateria_aprobada"]:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "PRUEBAS_OBLIGATORIAS_PENDIENTES",
+                "message": "No se puede contratar sin aprobar todas las pruebas obligatorias y el puntaje global mínimo.",
+                "obligatorias_faltantes": resumen["obligatorias_faltantes_o_reprobadas"],
+            },
+        )
+
+    emp = (
+        await db.execute(
+            text(
+                """
+                SELECT e.id AS empresa_id, s.id AS sucursal_id
+                FROM empresas e
+                JOIN sucursales s ON s.empresa_id = e.id AND s.es_matriz = TRUE
+                WHERE e.clave = :cl
+                """
+            ),
+            {"cl": data.empresa_clave},
+        )
+    ).mappings().first()
+    if not emp:
+        raise HTTPException(status_code=404, detail=f"Empresa '{data.empresa_clave}' no encontrada.")
+
+    uo_row = (
+        await db.execute(
+            text(
+                """
+                SELECT id FROM unidades_operativas
+                WHERE empresa_id = :eid AND (CAST(:uclave AS VARCHAR) IS NULL OR clave = CAST(:uclave AS VARCHAR))
+                ORDER BY id LIMIT 1
+                """
+            ),
+            {"eid": emp["empresa_id"], "uclave": data.unidad_operativa_clave},
+        )
+    ).first()
+    puesto_nom_id = (
+        await db.execute(text("SELECT id FROM puestos ORDER BY id LIMIT 1"))
+    ).scalar()
+
+    # Separar nombre completo en nombre + apellido paterno
+    parts = sol["nombre_completo"].strip().split()
+    nombre_p = parts[0]
+    ap_pat = parts[1] if len(parts) > 1 else "SIN_APELLIDO"
+    ap_mat = " ".join(parts[2:]) if len(parts) > 2 else None
+    curp_final = (data.curp or sol["curp"] or f"F5{uuid.uuid4().hex[:16].upper()}").strip().upper()[:18]
+    qr_clave = f"QR-{data.numero_empleado.strip().upper()}"
+
+    persona_id = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO personas (
+                    curp, rfc, nss, nombre, apellido_paterno, apellido_materno, clave_interna_qr, activo
+                ) VALUES (
+                    :curp, :rfc, :nss, :nom, :apat, :amat, :qr, TRUE
+                )
+                ON CONFLICT (curp) DO UPDATE SET
+                    nombre = EXCLUDED.nombre,
+                    actualizado_en = NOW()
+                RETURNING id::text
+                """
+            ),
+            {
+                "curp": curp_final,
+                "rfc": sol["rfc"],
+                "nss": sol["nss"],
+                "nom": nombre_p,
+                "apat": ap_pat,
+                "amat": ap_mat,
+                "qr": qr_clave,
+            },
+        )
+    ).scalar()
+
+    circuito = "ESPECIAL_CONTABILIDAD" if data.esquema_pago == "ESPECIAL_EFECTIVO" else "IMSS_MERQRY"
+
+    rel_id = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO relaciones_laborales (
+                    persona_id, empresa_id, sucursal_id, unidad_operativa_id,
+                    numero_empleado, circuito_pago, puesto_nominal_id, fecha_ingreso, estatus
+                ) VALUES (
+                    CAST(:pid AS UUID), :eid, :sid_suc, :uoid,
+                    :num, :circ, :pnom, :fing, 'ACTIVO'
+                )
+                RETURNING id::text
+                """
+            ),
+            {
+                "pid": persona_id,
+                "eid": emp["empresa_id"],
+                "sid_suc": emp["sucursal_id"],
+                "uoid": uo_row.id if uo_row else None,
+                "num": data.numero_empleado.strip().upper(),
+                "circ": circuito,
+                "pnom": puesto_nom_id,
+                "fing": data.fecha_ingreso,
+            },
+        )
+    ).scalar()
+
+    await db.execute(
+        text(
+            """
+            UPDATE solicitudes_empleo
+               SET estado = 'CONTRATADO',
+                   persona_id = CAST(:pid AS UUID),
+                   relacion_laboral_id = CAST(:rid AS UUID),
+                   actualizado_en = NOW()
+             WHERE id = CAST(:sid AS UUID)
+            """
+        ),
+        {"sid": sid, "pid": persona_id, "rid": rel_id},
+    )
+
+    out = {
+        "solicitud_id": sid,
+        "folio": sol["folio"],
+        "estado": "CONTRATADO",
+        "persona_id": persona_id,
+        "relacion_laboral_id": rel_id,
+        "numero_empleado": data.numero_empleado.strip().upper(),
+        "circuito_pago": circuito,
+        "clave_interna_qr": qr_clave,
+    }
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="CONTRATAR_CANDIDATO",
+        tipo_entidad="relaciones_laborales", id_entidad=rel_id,
+        empresa_id=emp["empresa_id"], datos_despues=out,
+    )
+    await db.commit()
+    return out

@@ -25,7 +25,17 @@ async def test_modulo_1_1_calculo_base_y_recalculo_dinamico_con_historial_y_audi
     admin = await _login(async_client, "admin.dir", "AdminBerries2026!")
     h = _auth(admin["access_token"])
 
-    # 1) Consultar Modulo 1.1 Frambuesa Diamond Jubilee (base 34,008 macetas y 68,016 plantas)
+    # 1) Verificar gran total Frambuesa (M1-M8 + M9-M11 + M1.1 = 12 modulos, 92,644 macetas y 185,288 plantas)
+    r_all_framb = await async_client.get(
+        "/api/v1/config-operativa/modulos?cultivo_codigo=FRAMB&ciclo_clave=2026-2027",
+        headers=h,
+    )
+    assert r_all_framb.status_code == 200, r_all_framb.text
+    assert r_all_framb.json()["count"] == 12
+    assert r_all_framb.json()["resumen_totales"]["total_macetas"] == 92644
+    assert r_all_framb.json()["resumen_totales"]["total_plantas"] == 185288
+
+    # 2) Consultar Modulo 1.1 Frambuesa Diamond Jubilee (base 34,008 macetas y 68,016 plantas)
     r_m11 = await async_client.get(
         "/api/v1/config-operativa/modulos?modulo_codigo=NFA-FRAMB-M1.1&ciclo_clave=2026-2027",
         headers=h,

@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS config_modulos_cultivo (
     espaciamiento_m NUMERIC(6,3) CHECK (espaciamiento_m IS NULL OR espaciamiento_m > 0),
     criterio_calculo_densidad VARCHAR(40) NOT NULL DEFAULT 'DIRECTO' CHECK (
         criterio_calculo_densidad IN (
+            'FLOOR_55CM',
             'FLOOR_BASE_327',
             'GEOMETRIA_TRAMO',
             'DIRECTO_MACETA_35L',
@@ -365,7 +366,86 @@ JOIN permisos p ON (
 ON CONFLICT DO NOTHING;
 
 -- 9. Seeds idempotentes de configuracion operativa por modulo (ciclo 2026-2027)
--- 9A. Frambuesa NFA — Diamond Jubilee — Modulo 1.1
+-- 9A-1. Frambuesa NFA — Modulos 1 al 8 (10 tuneles x 4 lineas x 137 macetas [65 N + 72 S] = 5,480 macetas / 10,960 plantas c/u -> 43,840 macetas / 87,680 plantas)
+INSERT INTO config_modulos_cultivo (
+    empresa_id, cultivo_id, lote_id, modulo_codigo, modulo_nombre, ciclo_clave,
+    variedad_nombre, porcentaje_variedad, sistema_cultivo, contenedor_especificacion,
+    orden_entrada_cosecha,
+    tuneles, lineas_por_tunel, lados_por_linea, tramos_por_tunel, largo_tramo_m,
+    espaciamiento_m, criterio_calculo_densidad, macetas_por_tramo, macetas_por_tunel,
+    macetas_totales, plantas_por_maceta, plantas_totales,
+    merma_recepcion_min_pct, merma_recepcion_max_pct, merma_umbral_pct,
+    merma_ajustable_por_embarque, cajas_por_tarima, tipo_tarima,
+    version_num, vigente_desde, activo, motivo_ajuste, metadata_json
+)
+SELECT
+    e.id, c.id, l.id, v.mod_cod, v.mod_nom, '2026-2027',
+    'Diamond Jubilee', 100.00, 'MACETA_LINEA_TUNEL', 'Maceta 7L fibra de coco',
+    v.ord,
+    10, 4, 2, 4, 76.00,
+    0.550, 'FLOOR_55CM', 137, 548,
+    5480, 2.00, 10960,
+    3.00, 5.00, 5.00,
+    TRUE, 240, 'CHEP',
+    1, DATE '2026-11-01', TRUE,
+    'Base tecnica M1-M8: 10 tuneles (9.60m, 7,296 m2) x 4 lineas x (Norte 36m=65 + Sur 40m=72 = 137 macetas/linea a 0.55m FLOOR_55CM) = 548/tunel = 5,480 macetas / 10,960 plantas.',
+    '{"ancho_tunel_m": 9.60, "superficie_m2": 7296.0, "largo_norte_m": 36, "macetas_norte_linea": 65, "largo_sur_m": 40, "macetas_sur_linea": 72}'::jsonb
+FROM (VALUES
+    ('NFA-FRAMB-M01', 'Módulo 1', 2),
+    ('NFA-FRAMB-M02', 'Módulo 2', 3),
+    ('NFA-FRAMB-M03', 'Módulo 3', 4),
+    ('NFA-FRAMB-M04', 'Módulo 4', 5),
+    ('NFA-FRAMB-M05', 'Módulo 5', 6),
+    ('NFA-FRAMB-M06', 'Módulo 6', 7),
+    ('NFA-FRAMB-M07', 'Módulo 7', 8),
+    ('NFA-FRAMB-M08', 'Módulo 8', 9)
+) AS v(mod_cod, mod_nom, ord)
+JOIN empresas e ON e.clave = 'NFA'
+JOIN cultivos c ON c.codigo = 'FRAMB'
+LEFT JOIN lotes_produccion l ON l.codigo_lote = v.mod_cod
+WHERE NOT EXISTS (
+    SELECT 1 FROM config_modulos_cultivo x
+    WHERE x.empresa_id = e.id AND x.modulo_codigo = v.mod_cod AND x.ciclo_clave = '2026-2027'
+);
+
+-- 9A-2. Frambuesa NFA — Modulos 9, 10 y 11 (9 tuneles x 4 lineas x 137 macetas = 4,932 macetas / 9,864 plantas c/u -> 14,796 macetas / 29,592 plantas)
+INSERT INTO config_modulos_cultivo (
+    empresa_id, cultivo_id, lote_id, modulo_codigo, modulo_nombre, ciclo_clave,
+    variedad_nombre, porcentaje_variedad, sistema_cultivo, contenedor_especificacion,
+    orden_entrada_cosecha,
+    tuneles, lineas_por_tunel, lados_por_linea, tramos_por_tunel, largo_tramo_m,
+    espaciamiento_m, criterio_calculo_densidad, macetas_por_tramo, macetas_por_tunel,
+    macetas_totales, plantas_por_maceta, plantas_totales,
+    merma_recepcion_min_pct, merma_recepcion_max_pct, merma_umbral_pct,
+    merma_ajustable_por_embarque, cajas_por_tarima, tipo_tarima,
+    version_num, vigente_desde, activo, motivo_ajuste, metadata_json
+)
+SELECT
+    e.id, c.id, l.id, v.mod_cod, v.mod_nom, '2026-2027',
+    'Diamond Jubilee', 100.00, 'MACETA_LINEA_TUNEL', 'Maceta 7L fibra de coco',
+    v.ord,
+    9, 4, 2, 4, 76.00,
+    0.550, 'FLOOR_55CM', 137, 548,
+    4932, 2.00, 9864,
+    3.00, 5.00, 5.00,
+    TRUE, 240, 'CHEP',
+    1, DATE '2026-11-01', TRUE,
+    'Base tecnica M9-M11: 9 tuneles (9.60m, 6,566.4 m2) x 4 lineas x (Norte 36m=65 + Sur 40m=72 = 137 macetas/linea a 0.55m FLOOR_55CM) = 548/tunel = 4,932 macetas / 9,864 plantas.',
+    '{"ancho_tunel_m": 9.60, "superficie_m2": 6566.4, "largo_norte_m": 36, "macetas_norte_linea": 65, "largo_sur_m": 40, "macetas_sur_linea": 72}'::jsonb
+FROM (VALUES
+    ('NFA-FRAMB-M09', 'Módulo 9',  10),
+    ('NFA-FRAMB-M10', 'Módulo 10', 11),
+    ('NFA-FRAMB-M11', 'Módulo 11', 12)
+) AS v(mod_cod, mod_nom, ord)
+JOIN empresas e ON e.clave = 'NFA'
+JOIN cultivos c ON c.codigo = 'FRAMB'
+LEFT JOIN lotes_produccion l ON l.codigo_lote = v.mod_cod
+WHERE NOT EXISTS (
+    SELECT 1 FROM config_modulos_cultivo x
+    WHERE x.empresa_id = e.id AND x.modulo_codigo = v.mod_cod AND x.ciclo_clave = '2026-2027'
+);
+
+-- 9A-3. Frambuesa NFA — Diamond Jubilee — Modulo 1.1 (Gran total Frambuesa: 92,644 macetas / 185,288 plantas)
 INSERT INTO config_modulos_cultivo (
     empresa_id, cultivo_id, lote_id, modulo_codigo, modulo_nombre, ciclo_clave,
     variedad_nombre, porcentaje_variedad, sistema_cultivo, contenedor_especificacion,
@@ -577,6 +657,28 @@ WHERE e.clave = 'NFA'
   AND NOT EXISTS (
       SELECT 1 FROM contratos_comerciales_config x
       WHERE x.empresa_id = e.id AND x.codigo_contrato = 'NAC-FRESA-2026-2027'
+  );
+
+-- 10D. Venta Nacional Directa (Frambuesa NFA)
+INSERT INTO contratos_comerciales_config (
+    empresa_id, cultivo_id, codigo_contrato, comprador_nombre, canal_tipo,
+    exclusivo, participacion_objetivo_pct, punto_entrega, temporada, adendum_num,
+    moneda, precio_fijo_caja, cajas_por_tarima_estandar, tipo_tarima,
+    vigente_desde, activo, motivo_cambio, notas
+)
+SELECT
+    e.id, c.id, 'NAC-FRAMB-2026-2027', 'Mercado Nacional Directo Frambuesa', 'VENTA_NACIONAL_DIRECTA',
+    FALSE, 10.00, 'Empaque / Distribución Nacional NFA', '2026-2027', 0,
+    'MXN', 0.0000, 240, 'CHEP',
+    DATE '2026-11-01', TRUE,
+    'Canal complementario de venta nacional directa por caja para Frambuesa NFA.',
+    'Complementario al contrato de exportación Mastronardi.'
+FROM empresas e
+JOIN cultivos c ON c.codigo = 'FRAMB'
+WHERE e.clave = 'NFA'
+  AND NOT EXISTS (
+      SELECT 1 FROM contratos_comerciales_config x
+      WHERE x.empresa_id = e.id AND x.codigo_contrato = 'NAC-FRAMB-2026-2027'
   );
 
 -- 11. Seeds de Presentaciones de Empaque (Hortifrut Arandano + Nacional Fresa)

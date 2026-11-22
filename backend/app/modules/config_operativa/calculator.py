@@ -44,8 +44,8 @@ def calcular_densidad_modulo(params: Dict[str, Any]) -> Dict[str, Any]:
     plantas_slab_max = params.get("plantas_por_slab_max")
     plantas_slab_obj = params.get("plantas_por_slab_objetivo")
 
-    if criterio in {"FLOOR_BASE_327", "GEOMETRIA_TRAMO"}:
-        if lineas is not None and lados is not None:
+    if criterio in {"FLOOR_55CM", "FLOOR_BASE_327", "GEOMETRIA_TRAMO"}:
+        if tramos is None and lineas is not None and lados is not None:
             tramos = int(lineas) * int(lados)
         if tramos is None or tuneles is None:
             raise ValueError(

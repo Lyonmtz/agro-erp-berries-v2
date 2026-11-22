@@ -25,6 +25,7 @@ from app.modules.operacion_campo.router import router as campo_router
 from app.modules.personal.router import router as personal_router
 from app.modules.prenomina.router import router as prenomina_router
 from app.modules.reclutamiento.router import router as reclutamiento_router
+from app.modules.rh_reclutamiento.router import public_router as rh_public_router, rh_router
 from app.modules.sync_offline.router import router as sync_router
 from app.modules.trasplante_recepcion.router import router as trasplante_router
 from app.services.pagos_service import MotorPagosCampo
@@ -53,6 +54,8 @@ app.include_router(cosecha_router)
 app.include_router(prenomina_router)
 app.include_router(finanzas_router)
 app.include_router(config_operativa_router)
+app.include_router(rh_public_router)
+app.include_router(rh_router)
 
 
 class PostulacionIn(BaseModel):

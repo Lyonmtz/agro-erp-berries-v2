@@ -44,6 +44,7 @@ services:
       - ./database/10_schema_merqry_writer_outbox.sql:/docker-entrypoint-initdb.d/10_schema_merqry_writer_outbox.sql:ro
       - ./database/11_schema_fase4_finanzas_auditoria.sql:/docker-entrypoint-initdb.d/11_schema_fase4_finanzas_auditoria.sql:ro
       - ./database/12_schema_config_operativa_comercial.sql:/docker-entrypoint-initdb.d/12_schema_config_operativa_comercial.sql:ro
+      - ./database/13_schema_fase5_rh_reclutamiento.sql:/docker-entrypoint-initdb.d/13_schema_fase5_rh_reclutamiento.sql:ro
       - ./database_test_init/99_mark_disposable_test.sql:/docker-entrypoint-initdb.d/99_mark_disposable_test.sql:ro
     ports:
       - "${TEST_POSTGRES_HOST_PORT:-5436}:5432"

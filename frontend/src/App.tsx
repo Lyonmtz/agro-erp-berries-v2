@@ -1,21 +1,25 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   BarChart3,
-  Building2,
   CloudOff,
-  Database,
   LogOut,
-  Smartphone,
+  Menu,
+  Settings,
   Sprout,
+  Truck,
+  Users,
   Wifi,
   WifiOff,
+  X,
 } from "lucide-react";
 import { apiRequest } from "./api/client";
-import { ExecutiveFinanceView } from "./components/ExecutiveFinanceView";
-import { FieldTabletView } from "./components/FieldTabletView";
+import { ConfiguracionCalidadView } from "./components/ConfiguracionCalidadView";
+import { CosechaLogisticaView } from "./components/CosechaLogisticaView";
+import { DireccionFinanzasView } from "./components/DireccionFinanzasView";
 import { LoginView } from "./components/LoginView";
-import { OfficePanelView } from "./components/OfficePanelView";
-import { OutboxMonitorView } from "./components/OutboxMonitorView";
+import { ProduccionInvernaderosView } from "./components/ProduccionInvernaderosView";
+import { PublicRecruitmentPage } from "./components/PublicRecruitmentPage";
+import { RhRecruitmentView } from "./components/RhRecruitmentView";
 import {
   listOutboxCommands,
   loadCachedCatalogs,
@@ -37,9 +41,67 @@ import type {
 
 const SESSION_KEY = "agro_erp_berries_session_v2";
 
-type MainTab = "tablet" | "outbox" | "office" | "finance";
+type DepartmentId = "direccion" | "produccion" | "cosecha" | "rh" | "config";
+
+interface DeptMeta {
+  id: DepartmentId;
+  label: string;
+  shortLabel: string;
+  subtitle: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const DEPARTMENTS: DeptMeta[] = [
+  {
+    id: "direccion",
+    label: "Dirección y Finanzas",
+    shortLabel: "Dirección",
+    subtitle: "KPIs por circuito (NFA / BIO), liquidaciones, retención y conciliación financiera",
+    icon: BarChart3,
+  },
+  {
+    id: "produccion",
+    label: "Producción e Invernaderos",
+    shortLabel: "Producción",
+    subtitle: "Módulos, densidades por cultivo, secuencia de cosecha y parámetros agronómicos",
+    icon: Sprout,
+  },
+  {
+    id: "cosecha",
+    label: "Cosecha, Empaque y Logística",
+    shortLabel: "Cosecha",
+    subtitle: "Captura táctil en campo (offline), etiqueta 2 líneas, días folio y tarimas",
+    icon: Truck,
+  },
+  {
+    id: "rh",
+    label: "Recursos Humanos",
+    shortLabel: "RH",
+    subtitle: "Reclutamiento QR, pruebas P1–A3, expedientes, contratos y plantillas legales",
+    icon: Users,
+  },
+  {
+    id: "config",
+    label: "Configuración y Calidad",
+    shortLabel: "Config.",
+    subtitle: "Administración de módulos, reglas comerciales, PrimusGFS y bitácora de auditoría",
+    icon: Settings,
+  },
+];
 
 export function App() {
+  const isPublicRecruitmentRoute =
+    typeof window !== "undefined" &&
+    window.location.pathname.toLowerCase().startsWith("/reclutamiento");
+
+  if (isPublicRecruitmentRoute) {
+    return <PublicRecruitmentPage />;
+  }
+
+  return <AuthenticatedApp />;
+}
+
+function AuthenticatedApp() {
   const [session, setSession] = useState<AuthSession | null>(() => {
     try {
       const raw = localStorage.getItem(SESSION_KEY);
@@ -53,7 +115,12 @@ export function App() {
     typeof navigator !== "undefined" ? navigator.onLine : true
   );
   const [simulatedOffline, setSimulatedOffline] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<MainTab>("tablet");
+  const [activeDept, setActiveDept] = useState<DepartmentId>("direccion");
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // Filtros globales rápidos por Empresa y Cultivo
+  const [empresaFilter, setEmpresaFilter] = useState<"AMBAS" | "NFA" | "BIO">("AMBAS");
+  const [cultivoFilter, setCultivoFilter] = useState<string>("");
 
   const [snapshot, setSnapshot] = useState<EligibilitySnapshot | null>(null);
   const [catalogs, setCatalogs] = useState<CachedCatalogs | null>(null);
@@ -93,7 +160,7 @@ export function App() {
       await saveEligibilitySnapshot(savedSnap);
       setSnapshot(savedSnap);
     } catch {
-      // Usuario sin permiso campo.elegibilidad.leer mantiene snapshot previo si existía
+      // Mantiene snapshot previo si existe
     }
 
     try {
@@ -128,7 +195,7 @@ export function App() {
       await saveCachedCatalogs(cached);
       setCatalogs(cached);
     } catch {
-      // Mantiene cache previo en IndexedDB si hay fallo de red
+      // Mantiene cache local en IndexedDB si hay fallo de red
     }
   }, [session, simulatedOffline]);
 
@@ -174,145 +241,277 @@ export function App() {
     (c) => c.status === "QUEUED" || c.status === "RETRY_WAIT"
   ).length;
 
+  const currentMeta = DEPARTMENTS.find((d) => d.id === activeDept) ?? DEPARTMENTS[0];
+
+  const selectDept = (id: DepartmentId) => {
+    setActiveDept(id);
+    setDrawerOpen(false);
+  };
+
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col">
-      <header className="bg-emerald-950 text-white shadow-md sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-rose-600 flex items-center justify-center shadow">
-              <Sprout className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <div className="font-bold text-sm sm:text-base leading-tight">
-                AGRO-ERP Berries v2
-              </div>
-              <div className="text-[11px] text-emerald-200">
-                {session.usuario.nombre_completo} (<code>{session.usuario.username}</code>)
-              </div>
-            </div>
+    <div className="min-h-screen bg-slate-100 flex">
+      {/* Sidebar Escritorio */}
+      <aside className="hidden lg:flex lg:flex-col w-64 bg-emerald-950 text-white shrink-0 sticky top-0 h-screen">
+        <div className="p-5 border-b border-emerald-900 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-rose-600 flex items-center justify-center shadow">
+            <Sprout className="w-5 h-5 text-white" />
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Simulador de Modo Offline para pruebas reales de campo */}
-            <button
-              onClick={() => setSimulatedOffline((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition border ${
-                simulatedOffline
-                  ? "bg-amber-400 text-slate-950 border-amber-300"
-                  : effectiveOnline
-                  ? "bg-emerald-900 text-emerald-100 border-emerald-700 hover:bg-emerald-800"
-                  : "bg-rose-600 text-white border-rose-500"
-              }`}
-              title="Alternar simulación de modo sin señal"
-            >
-              {simulatedOffline ? (
-                <>
-                  <CloudOff className="w-3.5 h-3.5" />
-                  Offline Simulado
-                </>
-              ) : effectiveOnline ? (
-                <>
-                  <Wifi className="w-3.5 h-3.5" />
-                  En Línea
-                </>
-              ) : (
-                <>
-                  <WifiOff className="w-3.5 h-3.5" />
-                  Sin Señal
-                </>
-              )}
-            </button>
-
-            <button
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-900 hover:bg-emerald-800 text-xs font-semibold"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Salir
-            </button>
+          <div>
+            <div className="font-extrabold text-sm tracking-tight">NFA &amp; BIO Berries</div>
+            <div className="text-[11px] text-emerald-300">Plataforma Operativa</div>
           </div>
         </div>
 
-        {/* Barra de navegación principal */}
-        <div className="bg-emerald-900/90 border-t border-emerald-800">
-          <div className="max-w-6xl mx-auto px-4 flex gap-1 overflow-x-auto">
+        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+          {DEPARTMENTS.map((dept) => {
+            const Icon = dept.icon;
+            const active = activeDept === dept.id;
+            return (
+              <button
+                key={dept.id}
+                onClick={() => selectDept(dept.id)}
+                className={`w-full flex items-center justify-between gap-2 px-3.5 py-3 rounded-xl text-left text-xs font-bold transition ${
+                  active
+                    ? "bg-emerald-800 text-white shadow-sm ring-1 ring-emerald-600"
+                    : "text-emerald-200 hover:bg-emerald-900/70 hover:text-white"
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{dept.label}</span>
+                </span>
+                {dept.id === "cosecha" && pendingOutbox > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold">
+                    {pendingOutbox}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="p-4 border-t border-emerald-900 space-y-2.5">
+          <div className="text-xs">
+            <div className="font-bold text-white truncate">{session.usuario.nombre_completo}</div>
+            <div className="text-[11px] text-emerald-300 truncate">{session.usuario.username}</div>
+          </div>
+          <button
+            onClick={handleLogout}
+            className="w-full py-2 px-3 rounded-xl bg-emerald-900 hover:bg-emerald-800 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Cerrar Sesión
+          </button>
+        </div>
+      </aside>
+
+      {/* Drawer Móvil / Tablet */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+            onClick={() => setDrawerOpen(false)}
+          />
+          <div className="relative w-72 max-w-[85vw] bg-emerald-950 text-white flex flex-col h-full shadow-2xl z-10">
+            <div className="p-4 border-b border-emerald-900 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-rose-600 flex items-center justify-center">
+                  <Sprout className="w-4 h-4 text-white" />
+                </div>
+                <span className="font-extrabold text-sm">NFA &amp; BIO Berries</span>
+              </div>
+              <button onClick={() => setDrawerOpen(false)} className="p-1.5 rounded-lg hover:bg-emerald-900">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <nav className="flex-1 p-3 space-y-1">
+              {DEPARTMENTS.map((dept) => {
+                const Icon = dept.icon;
+                const active = activeDept === dept.id;
+                return (
+                  <button
+                    key={dept.id}
+                    onClick={() => selectDept(dept.id)}
+                    className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-left text-xs font-bold ${
+                      active ? "bg-emerald-800 text-white" : "text-emerald-200 hover:bg-emerald-900"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Icon className="w-4 h-4" />
+                      {dept.label}
+                    </span>
+                    {dept.id === "cosecha" && pendingOutbox > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold">
+                        {pendingOutbox}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+            <div className="p-4 border-t border-emerald-900">
+              <button
+                onClick={handleLogout}
+                className="w-full py-2.5 rounded-xl bg-emerald-900 text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <LogOut className="w-4 h-4" />
+                Cerrar Sesión ({session.usuario.username})
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Contenido Principal */}
+      <div className="flex-1 flex flex-col min-w-0 pb-16 lg:pb-0">
+        {/* Encabezado Contextual y Filtros Rápidos */}
+        <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
+          <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                onClick={() => setDrawerOpen(true)}
+                className="lg:hidden p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700"
+                aria-label="Abrir menú"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <div className="min-w-0">
+                <h1 className="text-base sm:text-lg font-extrabold text-slate-900 truncate">
+                  {currentMeta.label}
+                </h1>
+                <p className="text-[11px] text-slate-500 hidden sm:block truncate">
+                  {currentMeta.subtitle}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Filtro rápido Empresa */}
+              <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200 text-[11px] font-bold">
+                {(["AMBAS", "NFA", "BIO"] as const).map((emp) => (
+                  <button
+                    key={emp}
+                    onClick={() => setEmpresaFilter(emp)}
+                    className={`px-2.5 py-1 rounded-lg transition ${
+                      empresaFilter === emp
+                        ? "bg-white text-emerald-900 shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {emp === "AMBAS" ? "Ambas" : emp}
+                  </button>
+                ))}
+              </div>
+
+              {/* Filtro rápido Cultivo */}
+              <select
+                value={cultivoFilter}
+                onChange={(e) => setCultivoFilter(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700"
+              >
+                <option value="">Todos los cultivos</option>
+                <option value="FRAMB">Frambuesa</option>
+                <option value="ARAND">Arándano</option>
+                <option value="FRESA">Fresa</option>
+              </select>
+
+              {/* Estado de conexión / Modo campo offline */}
+              <button
+                onClick={() => setSimulatedOffline((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold border transition ${
+                  simulatedOffline
+                    ? "bg-amber-100 text-amber-950 border-amber-300"
+                    : effectiveOnline
+                    ? "bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100"
+                    : "bg-rose-100 text-rose-900 border-rose-300"
+                }`}
+                title="Alternar modo campo sin conexión"
+              >
+                {simulatedOffline ? (
+                  <>
+                    <CloudOff className="w-3.5 h-3.5" />
+                    Modo Offline
+                  </>
+                ) : effectiveOnline ? (
+                  <>
+                    <Wifi className="w-3.5 h-3.5 text-emerald-700" />
+                    En Línea
+                  </>
+                ) : (
+                  <>
+                    <WifiOff className="w-3.5 h-3.5" />
+                    Sin Señal
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="max-w-6xl w-full mx-auto px-4 py-5 flex-1">
+          {activeDept === "direccion" && (
+            <DireccionFinanzasView
+              session={session}
+              catalogs={catalogs}
+              empresaFilter={empresaFilter}
+              cultivoFilter={cultivoFilter}
+            />
+          )}
+          {activeDept === "produccion" && (
+            <ProduccionInvernaderosView
+              session={session}
+              empresaFilter={empresaFilter}
+              cultivoFilter={cultivoFilter}
+            />
+          )}
+          {activeDept === "cosecha" && (
+            <CosechaLogisticaView
+              session={session}
+              snapshot={snapshot}
+              catalogs={catalogs}
+              outbox={outbox}
+              simulatedOffline={simulatedOffline}
+              onRefreshSnapshot={syncSnapshotAndCatalogs}
+              onOutboxUpdated={reloadLocalState}
+              empresaFilter={empresaFilter}
+              cultivoFilter={cultivoFilter}
+            />
+          )}
+          {activeDept === "rh" && <RhRecruitmentView session={session} />}
+          {activeDept === "config" && (
+            <ConfiguracionCalidadView
+              session={session}
+              empresaFilter={empresaFilter}
+              cultivoFilter={cultivoFilter}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Navegación Inferior Móvil / Tablet */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-40 grid grid-cols-5">
+        {DEPARTMENTS.map((dept) => {
+          const Icon = dept.icon;
+          const active = activeDept === dept.id;
+          return (
             <button
-              onClick={() => setActiveTab("tablet")}
-              className={`flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 transition whitespace-nowrap ${
-                activeTab === "tablet"
-                  ? "border-amber-400 text-white"
-                  : "border-transparent text-emerald-200 hover:text-white"
+              key={dept.id}
+              onClick={() => selectDept(dept.id)}
+              className={`py-2 px-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold relative ${
+                active ? "text-emerald-800 bg-emerald-50/70" : "text-slate-500"
               }`}
             >
-              <Smartphone className="w-4 h-4" />
-              Tablet Campo
-            </button>
-            <button
-              onClick={() => setActiveTab("outbox")}
-              className={`flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 transition whitespace-nowrap ${
-                activeTab === "outbox"
-                  ? "border-amber-400 text-white"
-                  : "border-transparent text-emerald-200 hover:text-white"
-              }`}
-            >
-              <Database className="w-4 h-4" />
-              Cola Offline (IndexedDB)
-              {pendingOutbox > 0 && (
-                <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold">
+              <Icon className="w-4 h-4" />
+              <span className="truncate max-w-full">{dept.shortLabel}</span>
+              {dept.id === "cosecha" && pendingOutbox > 0 && (
+                <span className="absolute top-1 right-2 w-4 h-4 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black flex items-center justify-center">
                   {pendingOutbox}
                 </span>
               )}
             </button>
-            <button
-              onClick={() => setActiveTab("office")}
-              className={`flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 transition whitespace-nowrap ${
-                activeTab === "office"
-                  ? "border-amber-400 text-white"
-                  : "border-transparent text-emerald-200 hover:text-white"
-              }`}
-            >
-              <Building2 className="w-4 h-4" />
-              Panel Oficina &amp; Merqry
-            </button>
-            <button
-              onClick={() => setActiveTab("finance")}
-              className={`flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 transition whitespace-nowrap ${
-                activeTab === "finance"
-                  ? "border-amber-400 text-white"
-                  : "border-transparent text-emerald-200 hover:text-white"
-              }`}
-            >
-              <BarChart3 className="w-4 h-4" />
-              Finanzas &amp; Auditoría
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="max-w-6xl w-full mx-auto px-4 py-5 flex-1">
-        {activeTab === "tablet" && (
-          <FieldTabletView
-            session={session}
-            snapshot={snapshot}
-            catalogs={catalogs}
-            simulatedOffline={simulatedOffline}
-            onRefreshSnapshot={syncSnapshotAndCatalogs}
-            onOutboxUpdated={reloadLocalState}
-          />
-        )}
-        {activeTab === "outbox" && (
-          <OutboxMonitorView
-            session={session}
-            items={outbox}
-            simulatedOffline={simulatedOffline}
-            onRefresh={reloadLocalState}
-          />
-        )}
-        {activeTab === "office" && <OfficePanelView session={session} catalogs={catalogs} />}
-        {activeTab === "finance" && (
-          <ExecutiveFinanceView session={session} catalogs={catalogs} />
-        )}
-      </main>
+          );
+        })}
+      </nav>
     </div>
   );
 }
