@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
+import { exportObjectsToCsv } from "../utils/exportCsv";
 
 interface Props {
   session: AuthSession;
@@ -558,6 +559,28 @@ export function RhRecruitmentView({ session }: Props) {
             >
               <RefreshCw className="w-3.5 h-3.5" />
               Actualizar
+            </button>
+            <button
+              onClick={() =>
+                exportObjectsToCsv(
+                  "Candidatos_RH_NFA_BIO.csv",
+                  [
+                    { key: "folio", label: "Folio" },
+                    { key: "nombre_completo", label: "Nombre" },
+                    { key: "telefono", label: "Teléfono" },
+                    { key: "area_interes", label: "Área" },
+                    { key: "puesto_nombre", label: "Puesto" },
+                    { key: "canal_origen", label: "Canal QR" },
+                    { key: "estado", label: "Estado" },
+                    { key: "creado_en", label: "Fecha" },
+                  ],
+                  solicitudes as unknown as Record<string, unknown>[]
+                )
+              }
+              className="px-3 py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-xs font-bold flex items-center gap-1"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Exportar CSV
             </button>
           </div>
 

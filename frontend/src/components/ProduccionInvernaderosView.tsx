@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Bug,
   CheckCircle2,
+  Download,
   Droplets,
   Layers,
   ShieldAlert,
@@ -11,6 +12,7 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
+import { exportObjectsToCsv } from "../utils/exportCsv";
 
 interface Props {
   session: AuthSession;
@@ -438,8 +440,31 @@ export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilt
           </form>
 
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="px-5 py-3 bg-slate-50 border-b text-xs font-bold text-slate-700">
-              Bitácora Reciente ({ferti.length})
+            <div className="px-5 py-3 bg-slate-50 border-b text-xs font-bold text-slate-700 flex items-center justify-between">
+              <span>Bitácora Reciente ({ferti.length})</span>
+              <button
+                onClick={() =>
+                  exportObjectsToCsv(
+                    "Fertirrigacion_Priva_NFA_BIO.csv",
+                    [
+                      { key: "fecha_lectura", label: "Fecha" },
+                      { key: "empresa_clave", label: "Empresa" },
+                      { key: "cultivo_codigo", label: "Cultivo" },
+                      { key: "modulo_codigo", label: "Módulo" },
+                      { key: "ph_entrada", label: "pH Entrada" },
+                      { key: "ce_entrada_ms", label: "CE Entrada" },
+                      { key: "ph_drenaje", label: "pH Drenaje" },
+                      { key: "ce_drenaje_ms", label: "CE Drenaje" },
+                      { key: "porcentaje_drenaje", label: "% Drenaje" },
+                      { key: "diagnostico_automatico", label: "Diagnóstico" },
+                    ],
+                    ferti as unknown as Record<string, unknown>[]
+                  )
+                }
+                className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold inline-flex items-center gap-1"
+              >
+                <Download className="w-3.5 h-3.5" /> Exportar CSV
+              </button>
             </div>
             <div className="divide-y divide-slate-100">
               {ferti.map((f) => (

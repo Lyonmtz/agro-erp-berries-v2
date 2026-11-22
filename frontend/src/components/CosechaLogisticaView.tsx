@@ -13,6 +13,7 @@ import {
   Truck,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
+import { exportObjectsToCsv } from "../utils/exportCsv";
 import type {
   AuthSession,
   CachedCatalogs,
@@ -486,8 +487,31 @@ export function CosechaLogisticaView({
 
           {/* Lista de Embarques con descarga PDF / CSV */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="px-5 py-3 bg-slate-50 border-b text-xs font-bold text-slate-700">
-              Embarques y Packing Lists ({embarques.length})
+            <div className="px-5 py-3 bg-slate-50 border-b text-xs font-bold text-slate-700 flex items-center justify-between">
+              <span>Embarques y Packing Lists ({embarques.length})</span>
+              <button
+                onClick={() =>
+                  exportObjectsToCsv(
+                    "Embarques_NFA_BIO.csv",
+                    [
+                      { key: "folio_embarque", label: "Folio" },
+                      { key: "comprador_nombre", label: "Comercializador" },
+                      { key: "fecha_embarque", label: "Fecha Embarque" },
+                      { key: "destino_cooler", label: "Destino Cooler" },
+                      { key: "total_tarimas", label: "Tarimas" },
+                      { key: "total_cajas", label: "Cajas" },
+                      { key: "peso_neto_total_kg", label: "Peso Neto kg" },
+                      { key: "monto_preenfrio_separado", label: "Preenfrío" },
+                      { key: "retencion_material_consignado", label: "Retención Material" },
+                      { key: "estatus", label: "Estatus" },
+                    ],
+                    embarques as unknown as Record<string, unknown>[]
+                  )
+                }
+                className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold inline-flex items-center gap-1"
+              >
+                <Download className="w-3.5 h-3.5" /> Exportar CSV
+              </button>
             </div>
             <div className="divide-y divide-slate-100">
               {embarques.map((em) => (
