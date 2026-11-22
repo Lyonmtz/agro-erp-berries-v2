@@ -5,6 +5,8 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Database,
+  Download,
+  FileSpreadsheet,
   Package,
   Smartphone,
   Tag,
@@ -71,7 +73,40 @@ interface EtiquetaRes {
   mensaje: string;
 }
 
-type SubTab = "campo" | "etiqueta" | "tarimas" | "pendientes";
+interface EmbarqueRow {
+  id: string;
+  folio_embarque: string;
+  comprador_nombre: string;
+  fecha_embarque: string;
+  fecha_recepcion_cooler: string;
+  destino_cooler: string;
+  total_tarimas: number;
+  total_cajas: number;
+  peso_neto_total_kg: number;
+  monto_preenfrio_separado: number;
+  retencion_material_consignado: number;
+  estatus: string;
+}
+
+interface TarimaRow {
+  id: string;
+  folio_tarima: string;
+  nombre_presentacion: string;
+  fecha_cosecha: string;
+  cajas_totales: number;
+  peso_neto_kg: number;
+  etiqueta_linea_1: string;
+  etiqueta_linea_2: string;
+  estatus: string;
+}
+
+interface KardexSaldo {
+  codigo_contrato: string;
+  material_tipo: string;
+  saldo_actual: number;
+}
+
+type SubTab = "campo" | "embarques" | "etiqueta" | "tarimas" | "pendientes";
 
 export function CosechaLogisticaView({
   session,
@@ -87,6 +122,18 @@ export function CosechaLogisticaView({
   const [subTab, setSubTab] = useState<SubTab>("campo");
   const [contratos, setContratos] = useState<ContratoLite[]>([]);
   const [presentaciones, setPresentaciones] = useState<PresentacionItem[]>([]);
+  const [tarimas, setTarimas] = useState<TarimaRow[]>([]);
+  const [embarques, setEmbarques] = useState<EmbarqueRow[]>([]);
+  const [kardexSaldos, setKardexSaldos] = useState<KardexSaldo[]>([]);
+
+  // Form rápido armar tarima + embarque
+  const [tarPresId, setTarPresId] = useState("");
+  const [tarCajas, setTarCajas] = useState("200");
+  const [tarTemp, setTarTemp] = useState("2.0");
+  const [embChofer, setEmbChofer] = useState("Operador Unidad 3.5t");
+  const [embPlacas, setEmbPlacas] = useState("HGO-350-A");
+  const [embMsg, setEmbMsg] = useState<string | null>(null);
+  const [embErr, setEmbErr] = useState<string | null>(null);
 
   // Validador Etiqueta 2 Líneas y Días Folio (<= 3 días cooler Irapuato)
   const [contratoEtqId, setContratoEtqId] = useState("");
@@ -107,7 +154,7 @@ export function CosechaLogisticaView({
 
   const loadLogistica = useCallback(async () => {
     try {
-      const [cRes, pRes] = await Promise.all([
+      const [cRes, pRes, tRes, eRes, kRes] = await Promise.all([
         apiRequest<{ contratos: ContratoLite[] }>(
           "/api/v1/config-operativa/contratos-comerciales",
           { token: session.access_token }
@@ -116,16 +163,30 @@ export function CosechaLogisticaView({
           "/api/v1/config-operativa/presentaciones",
           { token: session.access_token }
         ),
+        apiRequest<{ items: TarimaRow[] }>("/api/v1/empaque/tarimas", {
+          token: session.access_token,
+        }),
+        apiRequest<{ items: EmbarqueRow[] }>("/api/v1/empaque/embarques", {
+          token: session.access_token,
+        }),
+        apiRequest<{ saldos: KardexSaldo[] }>("/api/v1/empaque/kardex-consignado", {
+          token: session.access_token,
+        }),
       ]);
       const cList = cRes.contratos ?? [];
+      const pList = pRes.items ?? [];
       setContratos(cList);
-      setPresentaciones(pRes.items ?? []);
+      setPresentaciones(pList);
+      setTarimas(tRes.items ?? []);
+      setEmbarques(eRes.items ?? []);
+      setKardexSaldos(kRes.saldos ?? []);
       const hf = cList.find((c) => c.codigo_contrato.startsWith("HF-")) ?? cList[0];
       if (!contratoEtqId && hf) setContratoEtqId(hf.id);
+      if (!tarPresId && pList.length > 0) setTarPresId(pList[0].id);
     } catch {
       // Modo offline silencioso
     }
-  }, [session.access_token, contratoEtqId]);
+  }, [session.access_token, contratoEtqId, tarPresId]);
 
   useEffect(() => {
     void loadLogistica();
@@ -198,6 +259,87 @@ export function CosechaLogisticaView({
     }
   };
 
+  const handleCrearTarima = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!contratoEtqId || !tarPresId) return;
+    setEmbErr(null);
+    setEmbMsg(null);
+    try {
+      const res = await apiRequest<{ folio_tarima: string; etiqueta_linea_1: string; etiqueta_linea_2: string }>(
+        "/api/v1/empaque/tarimas",
+        {
+          method: "POST",
+          token: session.access_token,
+          body: {
+            contrato_id: contratoEtqId,
+            presentacion_id: tarPresId,
+            fecha_cosecha: fechaCosecha,
+            cajas_totales: Number(tarCajas),
+            sector_codigo: sectorCod,
+            productor_codigo: productorCod,
+            huerto_codigo: huertoCod,
+            variedad_codigo: variedadCod,
+            temp_preenfrio_c: tarTemp ? Number(tarTemp) : undefined,
+          },
+        }
+      );
+      setEmbMsg(`Tarima ${res.folio_tarima} armada · Etiqueta ${res.etiqueta_linea_1} / ${res.etiqueta_linea_2}.`);
+      await loadLogistica();
+    } catch (err) {
+      setEmbErr(err instanceof Error ? err.message : "Error armando tarima.");
+    }
+  };
+
+  const handleCrearEmbarque = async () => {
+    const disponibles = tarimas.filter((t) => t.estatus !== "EMBARCADA");
+    if (!contratoEtqId || disponibles.length === 0) {
+      setEmbErr("No hay tarimas disponibles para embarcar.");
+      return;
+    }
+    setEmbErr(null);
+    setEmbMsg(null);
+    try {
+      const res = await apiRequest<{ folio_embarque: string; total_cajas: number }>(
+        "/api/v1/empaque/embarques",
+        {
+          method: "POST",
+          token: session.access_token,
+          body: {
+            contrato_id: contratoEtqId,
+            tarima_ids: disponibles.map((t) => t.id),
+            fecha_embarque: fechaCooler,
+            fecha_recepcion_cooler: fechaCooler,
+            chofer_nombre: embChofer,
+            placas_unidad: embPlacas,
+          },
+        }
+      );
+      setEmbMsg(`Embarque ${res.folio_embarque} generado (${res.total_cajas} cajas) con Manifiesto listo para descarga.`);
+      await loadLogistica();
+    } catch (err) {
+      setEmbErr(err instanceof Error ? err.message : "Error creando embarque.");
+    }
+  };
+
+  const handleDownloadManifiesto = async (emb: EmbarqueRow, formato: "PDF" | "CSV") => {
+    try {
+      const resp = await fetch(
+        `/api/v1/empaque/embarques/${emb.id}/manifiesto?formato=${formato}`,
+        { headers: { Authorization: `Bearer ${session.access_token}` } }
+      );
+      if (!resp.ok) throw new Error("Error descargando Manifiesto.");
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `PackingList_${emb.folio_embarque}.${formato.toLowerCase()}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setEmbErr(err instanceof Error ? err.message : "Error descargando archivo.");
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Sub-navegación rápida */}
@@ -212,6 +354,17 @@ export function CosechaLogisticaView({
         >
           <Smartphone className="w-4 h-4" />
           Captura en Campo (Modo Táctil)
+        </button>
+        <button
+          onClick={() => setSubTab("embarques")}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "embarques"
+              ? "bg-emerald-900 text-white shadow-sm"
+              : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <FileSpreadsheet className="w-4 h-4" />
+          Embarques y Packing List ({embarques.length})
         </button>
         <button
           onClick={() => setSubTab("etiqueta")}
@@ -262,6 +415,118 @@ export function CosechaLogisticaView({
           onRefreshSnapshot={onRefreshSnapshot}
           onOutboxUpdated={onOutboxUpdated}
         />
+      )}
+
+      {subTab === "embarques" && (
+        <div className="space-y-5">
+          {embMsg && (
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold">
+              {embMsg}
+            </div>
+          )}
+          {embErr && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold">
+              {embErr}
+            </div>
+          )}
+
+          {/* Armar tarima CHEP */}
+          <form onSubmit={handleCrearTarima} className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-3">
+            <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+              <Package className="w-4 h-4 text-emerald-700" />
+              1. Armar Tarima CHEP (Etiqueta 2 Líneas + Sobrepeso +3%)
+            </h3>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="sm:col-span-2">
+                <label className="block font-bold text-slate-700 mb-1">Presentación de Empaque</label>
+                <select value={tarPresId} onChange={(e) => setTarPresId(e.target.value)} className="w-full rounded-xl border border-slate-300 px-2.5 py-2 bg-white">
+                  {presentaciones.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.nombre_presentacion} ({p.kg_netos_por_caja} kg · máx {p.estiba_max_cajas_tarima ?? 240})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Cajas en Tarima</label>
+                <input type="number" min={1} value={tarCajas} onChange={(e) => setTarCajas(e.target.value)} className="w-full rounded-xl border border-slate-300 px-2.5 py-2" />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Temp. Preenfrío (°C)</label>
+                <input type="number" step="0.1" value={tarTemp} onChange={(e) => setTarTemp(e.target.value)} className="w-full rounded-xl border border-slate-300 px-2.5 py-2" />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 items-center pt-1">
+              <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold">
+                Armar Tarima
+              </button>
+              <input value={embChofer} onChange={(e) => setEmbChofer(e.target.value)} placeholder="Chofer" className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs" />
+              <input value={embPlacas} onChange={(e) => setEmbPlacas(e.target.value)} placeholder="Placas" className="rounded-xl border border-slate-300 px-2.5 py-2 text-xs w-28 uppercase" />
+              <button
+                type="button"
+                onClick={() => void handleCrearEmbarque()}
+                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+              >
+                2. Despachar Tarimas Disponibles ({tarimas.filter((t) => t.estatus !== "EMBARCADA").length})
+              </button>
+            </div>
+          </form>
+
+          {/* Saldos Kardex Consignado */}
+          {kardexSaldos.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {kardexSaldos.map((k, idx) => (
+                <div key={idx} className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs">
+                  <div className="text-[10px] font-bold text-slate-500">{k.codigo_contrato} · {k.material_tipo}</div>
+                  <div className="text-xl font-black text-slate-900">{k.saldo_actual}</div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Lista de Embarques con descarga PDF / CSV */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="px-5 py-3 bg-slate-50 border-b text-xs font-bold text-slate-700">
+              Embarques y Packing Lists ({embarques.length})
+            </div>
+            <div className="divide-y divide-slate-100">
+              {embarques.map((em) => (
+                <div key={em.id} className="p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div>
+                    <div className="font-extrabold text-slate-900">
+                      {em.folio_embarque} · {em.comprador_nombre} ({em.estatus})
+                    </div>
+                    <div className="text-slate-600">
+                      {em.total_tarimas} tarimas · {em.total_cajas} cajas · {em.peso_neto_total_kg} kg netos · Cooler: {em.destino_cooler}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Preenfrío: ${em.monto_preenfrio_separado} · Retención material: ${em.retencion_material_consignado}
+                    </div>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <button
+                      onClick={() => void handleDownloadManifiesto(em, "PDF")}
+                      className="px-2.5 py-1.5 rounded-lg bg-rose-700 text-white font-bold inline-flex items-center gap-1"
+                    >
+                      <Download className="w-3.5 h-3.5" /> PDF
+                    </button>
+                    <button
+                      onClick={() => void handleDownloadManifiesto(em, "CSV")}
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-700 text-white font-bold inline-flex items-center gap-1"
+                    >
+                      <Download className="w-3.5 h-3.5" /> CSV
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {embarques.length === 0 && (
+                <div className="p-6 text-center text-xs text-slate-500">
+                  Aún no hay embarques despachados. Arma una tarima arriba y genera tu primer Packing List.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {subTab === "etiqueta" && (
