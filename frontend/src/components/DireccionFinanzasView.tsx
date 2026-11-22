@@ -5,6 +5,7 @@ import {
   Calculator,
   CheckCircle2,
   DollarSign,
+  FileSpreadsheet,
   Landmark,
   ShieldAlert,
   TrendingUp,
@@ -12,6 +13,7 @@ import {
 import { apiRequest } from "../api/client";
 import type { AuthSession, CachedCatalogs } from "../types";
 import { ExecutiveFinanceView } from "./ExecutiveFinanceView";
+import { LiquidacionesPanel } from "./LiquidacionesPanel";
 import { OfficePanelView } from "./OfficePanelView";
 
 interface Props {
@@ -63,7 +65,7 @@ interface SimulacionRes {
   moneda: string;
 }
 
-type SubTab = "resumen" | "presupuesto" | "oficina";
+type SubTab = "resumen" | "liquidaciones" | "presupuesto" | "oficina";
 
 export function DireccionFinanzasView({
   session,
@@ -154,7 +156,18 @@ export function DireccionFinanzasView({
           }`}
         >
           <TrendingUp className="w-4 h-4" />
-          Resumen Ejecutivo y Liquidaciones
+          Resumen Ejecutivo
+        </button>
+        <button
+          onClick={() => setSubTab("liquidaciones")}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "liquidaciones"
+              ? "bg-emerald-900 text-white shadow-sm"
+              : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <FileSpreadsheet className="w-4 h-4" />
+          Liquidaciones Reales y Adeudo
         </button>
         <button
           onClick={() => setSubTab("presupuesto")}
@@ -374,6 +387,14 @@ export function DireccionFinanzasView({
         </div>
       )}
 
+      {subTab === "liquidaciones" && (
+        <LiquidacionesPanel
+          session={session}
+          contratos={contratos}
+          adeudos={adeudos}
+          onRefreshParent={loadExecutiveData}
+        />
+      )}
       {subTab === "presupuesto" && <ExecutiveFinanceView session={session} catalogs={catalogs} />}
       {subTab === "oficina" && <OfficePanelView session={session} catalogs={catalogs} />}
     </div>

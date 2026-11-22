@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.modules.agronomia_sanidad.router import router as agronomia_router
+from app.modules.almacen_mantenimiento.router import router as almacen_mant_router
 from app.modules.auth_usuarios.router import router as auth_router
 from app.modules.config_operativa.router import router as config_operativa_router
 from app.modules.core_org.router import router as org_router
@@ -21,6 +22,7 @@ from app.modules.documentos.router import router as docs_router
 from app.modules.empaque_embarques.router import router as empaque_router
 from app.modules.finanzas_auditoria.router import router as finanzas_router
 from app.modules.identidad.router import router as identidad_router
+from app.modules.liquidaciones_comerciales.router import router as liquidaciones_router
 from app.modules.merqry_sync.router import router as merqry_router
 from app.modules.merqry_writer.router import router as merqry_writer_router
 from app.modules.operacion_campo.router import router as campo_router
@@ -60,6 +62,8 @@ app.include_router(rh_public_router)
 app.include_router(rh_router)
 app.include_router(empaque_router)
 app.include_router(agronomia_router)
+app.include_router(liquidaciones_router)
+app.include_router(almacen_mant_router)
 
 
 class PostulacionIn(BaseModel):

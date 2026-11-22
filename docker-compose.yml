@@ -46,6 +46,7 @@ services:
       - ./database/12_schema_config_operativa_comercial.sql:/docker-entrypoint-initdb.d/12_schema_config_operativa_comercial.sql:ro
       - ./database/13_schema_fase5_rh_reclutamiento.sql:/docker-entrypoint-initdb.d/13_schema_fase5_rh_reclutamiento.sql:ro
       - ./database/14_schema_fase6_7_empaque_agronomia.sql:/docker-entrypoint-initdb.d/14_schema_fase6_7_empaque_agronomia.sql:ro
+      - ./database/15_schema_fase8_9_liquidaciones_almacen_mantenimiento.sql:/docker-entrypoint-initdb.d/15_schema_fase8_9_liquidaciones_almacen_mantenimiento.sql:ro
       - ./database_test_init/99_mark_disposable_test.sql:/docker-entrypoint-initdb.d/99_mark_disposable_test.sql:ro
     ports:
       - "${TEST_POSTGRES_HOST_PORT:-5436}:5432"

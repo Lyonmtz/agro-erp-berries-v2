@@ -8,10 +8,12 @@ import {
   Save,
   Settings,
   ShieldCheck,
+  Wrench,
   X,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
+import { AlmacenMantenimientoPanel } from "./AlmacenMantenimientoPanel";
 
 interface Props {
   session: AuthSession;
@@ -64,7 +66,7 @@ interface AuditItem {
   creado_en: string;
 }
 
-type SubTab = "modulos" | "contratos" | "calidad";
+type SubTab = "modulos" | "contratos" | "soporte" | "calidad";
 
 const PRIMUS_CHECKLIST = [
   "Lavado y desinfección de manos al ingreso de módulos y empaque (100% obligatorio C3)",
@@ -259,6 +261,17 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
         >
           <Landmark className="w-4 h-4" />
           Reglas Comerciales por Cliente
+        </button>
+        <button
+          onClick={() => setSubTab("soporte")}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "soporte"
+              ? "bg-emerald-900 text-white shadow-sm"
+              : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <Wrench className="w-4 h-4" />
+          Almacén, Mantenimiento y 3.5t
         </button>
         <button
           onClick={() => setSubTab("calidad")}
@@ -558,6 +571,8 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
           </div>
         </div>
       )}
+
+      {subTab === "soporte" && <AlmacenMantenimientoPanel session={session} />}
 
       {subTab === "calidad" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
