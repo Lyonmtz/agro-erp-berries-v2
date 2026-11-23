@@ -1,13 +1,21 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
   ClipboardList,
   Clock,
+  History,
+  Minus,
+  Plus,
+  QrCode,
   RefreshCw,
+  RotateCcw,
   Scissors,
   Search,
+  Sun,
   Truck,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import type {
   AuthSession,
@@ -29,6 +37,47 @@ interface FieldTabletViewProps {
 
 type FieldTab = "cosecha" | "culturales" | "trasplante";
 
+interface SessionCaptureLog {
+  id: string;
+  hora: string;
+  resumen: string;
+  status: string;
+  cajas?: number;
+}
+
+const LABORES_PRESET = [
+  { codigo: "PODA_BROTES", label: "Poda Brotes", unidad: "SURCO", meta: 12 },
+  { codigo: "TUTOREO", label: "Tutoreo", unidad: "SURCO", meta: 14 },
+  { codigo: "DESHIERBE", label: "Deshierbe", unidad: "SURCO", meta: 10 },
+  { codigo: "DESHOJE", label: "Deshoje", unidad: "SURCO", meta: 12 },
+  { codigo: "LIMPIEZA_SURCO", label: "Limpieza Surco", unidad: "SURCO", meta: 15 },
+  { codigo: "POLINIZACION", label: "Polinización", unidad: "PLANTA", meta: 200 },
+  { codigo: "RIEGO_MANUAL", label: "Riego Manual", unidad: "HORA", meta: 8 },
+];
+
+function playFeedbackTone(kind: "ok" | "warn" | "err") {
+  try {
+    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+      navigator.vibrate(kind === "err" ? [80, 40, 80] : kind === "warn" ? [50] : [30]);
+    }
+    const AudioCtx =
+      window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = kind === "err" ? "sawtooth" : "sine";
+    osc.frequency.value = kind === "ok" ? 880 : kind === "warn" ? 540 : 240;
+    gain.gain.value = 0.08;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + (kind === "err" ? 0.22 : 0.1));
+  } catch {
+    // AudioContext opcional en dispositivos restringidos
+  }
+}
+
 export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
   session,
   snapshot,
@@ -40,11 +89,18 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
   const [subTab, setSubTab] = useState<FieldTab>("cosecha");
   const [workerSearch, setWorkerSearch] = useState("");
   const [selectedWorkerId, setSelectedWorkerId] = useState<string>("");
+  const [recentWorkerIds, setRecentWorkerIds] = useState<string[]>([]);
   const [syncingSnap, setSyncingSnap] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [confirmCierre, setConfirmCierre] = useState(false);
+  const [sunMode, setSunMode] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [sessionLogs, setSessionLogs] = useState<SessionCaptureLog[]>([]);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(
     null
   );
 
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const todayIso = new Date().toISOString().slice(0, 10);
 
   // Estado formulario Cosecha
@@ -96,43 +152,104 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
     return list.find((w) => w.person_id === selectedWorkerId) ?? list[0];
   }, [snapshot, selectedWorkerId]);
 
+  const recentWorkers = useMemo(() => {
+    const list = snapshot?.workers ?? [];
+    return recentWorkerIds
+      .map((id) => list.find((w) => w.person_id === id))
+      .filter((w): w is DailyEligibleWorker => Boolean(w));
+  }, [snapshot, recentWorkerIds]);
+
   const activeLote = useMemo(() => {
     return catalogs?.lotes.find((l) => l.id === loteId) ?? catalogs?.lotes[0];
   }, [catalogs, loteId]);
 
+  const loteBloqueadoPhi = Boolean(activeLote && activeLote.estatus_fitosanitario !== "LIBRE_CORTE");
   const totalCajas = cajasExp + cajasNac + cajasMerma;
   const pctMerma = totalCajas > 0 ? (cajasMerma / totalCajas) * 100 : 0;
+  const sessionTotalCajas = useMemo(
+    () => sessionLogs.reduce((acc, item) => acc + (item.cajas ?? 0), 0),
+    [sessionLogs]
+  );
+
+  const selectWorker = (worker: DailyEligibleWorker) => {
+    setSelectedWorkerId(worker.person_id);
+    setRecentWorkerIds((prev) => [worker.person_id, ...prev.filter((id) => id !== worker.person_id)].slice(0, 6));
+    if (soundEnabled) playFeedbackTone("ok");
+  };
+
+  // Soporte directo para pistola escáner QR Bluetooth/USB (envía código + Enter)
+  const handleQrSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const q = workerSearch.trim().toLowerCase();
+    if (!q) return;
+    const exact = (snapshot?.workers ?? []).find(
+      (w) =>
+        w.clave_interna_qr.toLowerCase() === q ||
+        w.numero_empleado.toLowerCase() === q
+    );
+    const match = exact ?? filteredWorkers[0];
+    if (match) {
+      selectWorker(match);
+      setWorkerSearch("");
+      setFeedback({
+        kind: "ok",
+        text: `QR detectado: ${match.numero_empleado} — ${match.nombre_operativo}`,
+      });
+    } else {
+      if (soundEnabled) playFeedbackTone("err");
+      setFeedback({
+        kind: "err",
+        text: `No se encontró trabajador elegible para "${workerSearch}".`,
+      });
+    }
+  };
 
   const dispatchViaOutbox = async (
     kind: OutboxCommand["command_kind"],
     endpoint: string,
     label: string,
-    payload: Record<string, unknown>
+    payload: Record<string, unknown>,
+    cajasCount?: number
   ) => {
-    const queued = await enqueueOfflineCommand({
-      command_kind: kind,
-      endpoint,
-      label,
-      payload,
-    });
-    const finalCmd = await syncSingleCommand(queued, session.access_token, simulatedOffline);
-    await onOutboxUpdated();
+    setSubmitting(true);
+    try {
+      const queued = await enqueueOfflineCommand({
+        command_kind: kind,
+        endpoint,
+        label,
+        payload,
+      });
+      const finalCmd = await syncSingleCommand(queued, session.access_token, simulatedOffline);
+      await onOutboxUpdated();
 
-    if (finalCmd.status === "COMMITTED") {
-      setFeedback({
-        kind: "ok",
-        text: `Confirmado en servidor (${finalCmd.client_command_id.slice(0, 8)}…) — ${label}`,
-      });
-    } else if (finalCmd.status === "QUEUED" || finalCmd.status === "RETRY_WAIT") {
-      setFeedback({
-        kind: "warn",
-        text: `Guardado en IndexedDB Offline (${finalCmd.client_command_id.slice(0, 8)}…). Se sincronizará automáticamente al recuperar señal.`,
-      });
-    } else {
-      setFeedback({
-        kind: "err",
-        text: `Rechazado (${finalCmd.status}): ${finalCmd.last_error}`,
-      });
+      const hora = new Date().toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      setSessionLogs((prev) => [
+        { id: finalCmd.client_command_id, hora, resumen: label, status: finalCmd.status, cajas: cajasCount },
+        ...prev.slice(0, 7),
+      ]);
+
+      if (finalCmd.status === "COMMITTED") {
+        if (soundEnabled) playFeedbackTone("ok");
+        setFeedback({
+          kind: "ok",
+          text: `Confirmado en servidor (${finalCmd.client_command_id.slice(0, 8)}…) — ${label}`,
+        });
+      } else if (finalCmd.status === "QUEUED" || finalCmd.status === "RETRY_WAIT") {
+        if (soundEnabled) playFeedbackTone("warn");
+        setFeedback({
+          kind: "warn",
+          text: `Guardado en IndexedDB Offline (${finalCmd.client_command_id.slice(0, 8)}…). Se sincronizará automáticamente al recuperar señal.`,
+        });
+      } else {
+        if (soundEnabled) playFeedbackTone("err");
+        setFeedback({
+          kind: "err",
+          text: `Rechazado (${finalCmd.status}): ${finalCmd.last_error}`,
+        });
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -140,6 +257,7 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
     e.preventDefault();
     setFeedback(null);
     if (snapshotExpired) {
+      if (soundEnabled) playFeedbackTone("err");
       setFeedback({
         kind: "err",
         text: "Snapshot DailyEligibleWorker vencido (TTL 12h). Sincronice antes de capturar.",
@@ -147,9 +265,24 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
       return;
     }
     if (!activeWorker || !activeLote) {
+      if (soundEnabled) playFeedbackTone("err");
       setFeedback({ kind: "err", text: "Seleccione un trabajador elegible y un lote válido." });
       return;
     }
+    if (loteBloqueadoPhi) {
+      if (soundEnabled) playFeedbackTone("err");
+      setFeedback({
+        kind: "err",
+        text: `Lote ${activeLote.codigo_lote} bloqueado por intervalo de seguridad (${activeLote.estatus_fitosanitario}).`,
+      });
+      return;
+    }
+    if (totalCajas <= 0) {
+      if (soundEnabled) playFeedbackTone("err");
+      setFeedback({ kind: "err", text: "Capture al menos 1 caja antes de guardar." });
+      return;
+    }
+    selectWorker(activeWorker);
     await dispatchViaOutbox(
       "COSECHA_CAPTURA",
       "/api/v1/cosecha/capturas",
@@ -165,7 +298,8 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
         cajas_nacional: cajasNac,
         cajas_merma_rezaga: cajasMerma,
         nip_confirmado: true,
-      }
+      },
+      totalCajas
     );
     setCodigoCaja(`CAJA-${todayIso.replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`);
   };
@@ -174,12 +308,14 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
     e.preventDefault();
     setFeedback(null);
     if (snapshotExpired || !activeWorker || !activeLote) {
+      if (soundEnabled) playFeedbackTone("err");
       setFeedback({
         kind: "err",
         text: "Requiere snapshot vigente, trabajador elegible y lote válido.",
       });
       return;
     }
+    selectWorker(activeWorker);
     await dispatchViaOutbox(
       "CULTURAL_DIARIO",
       "/api/v1/cosecha/culturales",
@@ -219,12 +355,19 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
         codigo_camion: codigoCamion.trim().toUpperCase(),
         proveedor: proveedor.trim(),
         cajas_plasticas_recibidas: cajasPlasticas,
-      }
+      },
+      cajasPlasticas
     );
     setCodigoCamion(`CAM-${todayIso.replace(/-/g, "")}-${Math.floor(10 + Math.random() * 89)}`);
   };
 
   const handleCierreTecnicoUnidad = async () => {
+    if (!confirmCierre) {
+      setConfirmCierre(true);
+      setTimeout(() => setConfirmCierre(false), 6000);
+      return;
+    }
+    setConfirmCierre(false);
     setFeedback(null);
     const unidad =
       catalogs?.unidades.find((u) => u.id === selectedUnidadId) ?? catalogs?.unidades[0];
@@ -252,121 +395,243 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
     }
   };
 
+  const cardSurface = sunMode
+    ? "bg-white border-2 border-slate-900 shadow-none"
+    : "bg-white border border-slate-200 shadow-sm";
+
+  const TouchStepper = ({
+    label,
+    value,
+    onChange,
+    accent,
+    increments = [1, 5, 10],
+  }: {
+    label: string;
+    value: number;
+    onChange: (n: number) => void;
+    accent: "emerald" | "blue" | "rose" | "slate";
+    increments?: number[];
+  }) => {
+    const colorMap = {
+      emerald: "border-emerald-400 bg-emerald-50/70 text-emerald-950",
+      blue: "border-blue-400 bg-blue-50/70 text-blue-950",
+      rose: "border-rose-400 bg-rose-50/70 text-rose-950",
+      slate: "border-slate-300 bg-slate-50 text-slate-950",
+    };
+    return (
+      <div className={`rounded-2xl border-2 p-3 space-y-2.5 select-none ${colorMap[accent]}`}>
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-extrabold uppercase tracking-wide">{label}</span>
+          <button
+            type="button"
+            onClick={() => onChange(0)}
+            className="text-[11px] font-bold px-2 py-1 rounded-lg bg-white/80 border border-slate-300 active:scale-95 touch-manipulation inline-flex items-center gap-1"
+          >
+            <RotateCcw className="w-3 h-3" /> 0
+          </button>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onChange(Math.max(0, value - 1))}
+            className="min-w-[52px] min-h-[52px] rounded-xl bg-white border-2 border-slate-300 active:scale-95 touch-manipulation flex items-center justify-center font-black text-slate-800 shadow-xs"
+            aria-label={`Restar 1 a ${label}`}
+          >
+            <Minus className="w-5 h-5" />
+          </button>
+          <input
+            type="number"
+            min={0}
+            step="0.5"
+            inputMode="decimal"
+            value={value}
+            onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))}
+            className="w-full min-h-[52px] rounded-xl border-2 border-slate-300 bg-white text-center text-2xl font-black"
+          />
+          <button
+            type="button"
+            onClick={() => onChange(value + 1)}
+            className="min-w-[52px] min-h-[52px] rounded-xl bg-slate-900 text-white active:scale-95 touch-manipulation flex items-center justify-center font-black shadow-xs"
+            aria-label={`Sumar 1 a ${label}`}
+          >
+            <Plus className="w-5 h-5" />
+          </button>
+        </div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {increments.map((inc) => (
+            <button
+              key={inc}
+              type="button"
+              onClick={() => onChange(value + inc)}
+              className="min-h-[44px] rounded-xl bg-white border border-slate-300 hover:bg-slate-100 active:scale-95 touch-manipulation font-extrabold text-sm text-slate-900"
+            >
+              +{inc}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <div className="space-y-4">
-      {/* Banner contrato DailyEligibleWorker.v0.1 con TTL */}
+    <div className={`space-y-4 ${sunMode ? "text-black" : ""}`}>
+      {/* Barra superior ergonómica Tablet: Snapshot + Modo Sol + Sonido */}
       <div
-        className={`rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3 ${
+        className={`rounded-2xl border-2 p-3.5 flex flex-wrap items-center justify-between gap-3 ${
           snapshotExpired
-            ? "bg-rose-50 border-rose-300 text-rose-900"
+            ? "bg-rose-50 border-rose-500 text-rose-950"
+            : sunMode
+            ? "bg-yellow-50 border-slate-900 text-black"
             : "bg-emerald-50 border-emerald-200 text-emerald-950"
         }`}
       >
-        <div className="flex items-start gap-3">
+        <div className="flex items-start gap-2.5">
           <Clock className="w-5 h-5 mt-0.5 shrink-0" />
           <div className="text-xs space-y-0.5">
-            <div className="font-bold text-sm">
-              Snapshot Elegibilidad ({snapshot?.contract_version ?? "Sin descargar"}) —{" "}
-              {snapshot?.workers.length ?? 0} trabajadores elegibles
+            <div className="font-extrabold text-sm">
+              Tablet Campo · {snapshot?.workers.length ?? 0} elegibles
+              {sessionLogs.length > 0 && (
+                <span className="ml-2 px-2 py-0.5 rounded-full bg-emerald-800 text-white text-[11px]">
+                  Sesión: {sessionLogs.length} capturas · {sessionTotalCajas} cajas
+                </span>
+              )}
             </div>
             <div>
               {snapshot ? (
                 <>
-                  Fecha operativa: <strong>{snapshot.fecha}</strong> · Vence:{" "}
-                  <strong>{new Date(snapshot.expires_at).toLocaleString("es-MX")}</strong>{" "}
-                  {snapshotExpired && <span className="font-bold text-rose-700">(VENCIDO)</span>}
+                  Fecha: <strong>{snapshot.fecha}</strong> · Vence:{" "}
+                  <strong>{new Date(snapshot.expires_at).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}</strong>{" "}
+                  {snapshotExpired && <span className="font-black text-rose-700">(VENCIDO)</span>}
                 </>
               ) : (
-                "Descargue el snapshot diario antes de salir a campo sin señal."
+                "Descargue el snapshot antes de entrar al invernadero."
               )}
             </div>
           </div>
         </div>
-        <button
-          onClick={refreshSnap}
-          disabled={syncingSnap || simulatedOffline}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-800 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${syncingSnap ? "animate-spin" : ""}`} />
-          Actualizar Snapshot &amp; Catálogos
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSunMode((v) => !v)}
+            className={`min-h-[44px] px-3 rounded-xl text-xs font-extrabold border-2 inline-flex items-center gap-1.5 touch-manipulation ${
+              sunMode ? "bg-slate-900 text-yellow-300 border-slate-900" : "bg-white text-slate-800 border-slate-300"
+            }`}
+          >
+            <Sun className="w-4 h-4" /> {sunMode ? "Modo Sol ON" : "Modo Sol"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSoundEnabled((v) => !v)}
+            className="min-h-[44px] px-3 rounded-xl text-xs font-extrabold border-2 bg-white text-slate-800 border-slate-300 inline-flex items-center gap-1.5 touch-manipulation"
+            title="Confirmación sonora y vibración"
+          >
+            {soundEnabled ? <Volume2 className="w-4 h-4 text-emerald-700" /> : <VolumeX className="w-4 h-4 text-slate-400" />}
+            {soundEnabled ? "Beep ON" : "Silencio"}
+          </button>
+          <button
+            type="button"
+            onClick={refreshSnap}
+            disabled={syncingSnap || simulatedOffline}
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-emerald-800 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold shadow-sm touch-manipulation"
+          >
+            <RefreshCw className={`w-4 h-4 ${syncingSnap ? "animate-spin" : ""}`} />
+            Sincronizar
+          </button>
+        </div>
       </div>
 
-      {/* Selector sub-módulo Tablet */}
-      <div className="grid grid-cols-3 gap-2 bg-slate-200/70 p-1.5 rounded-xl">
-        <button
-          onClick={() => setSubTab("cosecha")}
-          className={`flex items-center justify-center gap-2 py-2.5 rounded-lg text-xs sm:text-sm font-bold transition ${
-            subTab === "cosecha"
-              ? "bg-white text-emerald-900 shadow"
-              : "text-slate-600 hover:text-slate-900"
-          }`}
-        >
-          <ClipboardList className="w-4 h-4" />
-          Cosecha
-        </button>
-        <button
-          onClick={() => setSubTab("culturales")}
-          className={`flex items-center justify-center gap-2 py-2.5 rounded-lg text-xs sm:text-sm font-bold transition ${
-            subTab === "culturales"
-              ? "bg-white text-emerald-900 shadow"
-              : "text-slate-600 hover:text-slate-900"
-          }`}
-        >
-          <Scissors className="w-4 h-4" />
-          Culturales
-        </button>
-        <button
-          onClick={() => setSubTab("trasplante")}
-          className={`flex items-center justify-center gap-2 py-2.5 rounded-lg text-xs sm:text-sm font-bold transition ${
-            subTab === "trasplante"
-              ? "bg-white text-emerald-900 shadow"
-              : "text-slate-600 hover:text-slate-900"
-          }`}
-        >
-          <Truck className="w-4 h-4" />
-          Trasplante
-        </button>
+      {/* Selector sub-módulo Tablet (botones grandes táctiles min-h-52px) */}
+      <div className="grid grid-cols-3 gap-2 bg-slate-200/80 p-1.5 rounded-2xl">
+        {[
+          { id: "cosecha", label: "Cosecha", Icon: ClipboardList },
+          { id: "culturales", label: "Culturales", Icon: Scissors },
+          { id: "trasplante", label: "Trasplante", Icon: Truck },
+        ].map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setSubTab(id as FieldTab)}
+            className={`min-h-[52px] flex items-center justify-center gap-2 rounded-xl text-sm font-extrabold transition touch-manipulation ${
+              subTab === id
+                ? "bg-white text-emerald-950 shadow-md border-2 border-emerald-700"
+                : "text-slate-700 hover:text-slate-950"
+            }`}
+          >
+            <Icon className="w-5 h-5" />
+            {label}
+          </button>
+        ))}
       </div>
 
       {feedback && (
         <div
-          className={`rounded-xl px-4 py-3 text-xs font-semibold flex items-center gap-2 border ${
+          className={`rounded-2xl px-4 py-3.5 text-sm font-bold flex items-center gap-2.5 border-2 ${
             feedback.kind === "ok"
-              ? "bg-emerald-50 border-emerald-300 text-emerald-900"
+              ? "bg-emerald-50 border-emerald-500 text-emerald-950"
               : feedback.kind === "warn"
-              ? "bg-amber-50 border-amber-300 text-amber-900"
-              : "bg-rose-50 border-rose-300 text-rose-900"
+              ? "bg-amber-50 border-amber-500 text-amber-950"
+              : "bg-rose-50 border-rose-600 text-rose-950"
           }`}
         >
           {feedback.kind === "ok" ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <CheckCircle2 className="w-5 h-5 shrink-0" />
           ) : (
-            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <AlertTriangle className="w-5 h-5 shrink-0" />
           )}
           <span>{feedback.text}</span>
         </div>
       )}
 
-      {/* Selector de trabajador + lote compartido para Cosecha y Culturales */}
+      {/* Selector ergonómico de Trabajador (QR + Recientes 1-tap) y Lotes en tarjetas táctiles */}
       {subTab !== "trasplante" && (
-        <div className="bg-white rounded-xl border border-slate-200 p-4 grid md:grid-cols-2 gap-4 shadow-sm">
-          <div className="space-y-2">
-            <label className="text-xs font-bold uppercase text-slate-600 flex items-center gap-1.5">
-              <Search className="w-3.5 h-3.5" />
-              Trabajador (QR / No. Empleado / Nombre)
+        <div className={`rounded-2xl p-4 grid lg:grid-cols-2 gap-4 ${cardSurface}`}>
+          <div className="space-y-2.5">
+            <label className="text-xs font-extrabold uppercase text-slate-700 flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <QrCode className="w-4 h-4 text-emerald-700" />
+                Escanear Gafete QR o Buscar Trabajador
+              </span>
+              <span className="text-[11px] font-semibold text-slate-500">Enter = Seleccionar</span>
             </label>
-            <input
-              type="text"
-              value={workerSearch}
-              onChange={(e) => setWorkerSearch(e.target.value)}
-              placeholder="Escanear QR o buscar EMP-2001..."
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={workerSearch}
+                onChange={(e) => setWorkerSearch(e.target.value)}
+                onKeyDown={handleQrSearchKeyDown}
+                placeholder="Apunta lector QR o escribe No. Empleado / Nombre..."
+                className="w-full min-h-[48px] rounded-xl border-2 border-slate-300 pl-9 pr-3 text-base font-semibold"
+              />
+            </div>
+
+            {recentWorkers.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {recentWorkers.map((rw) => (
+                  <button
+                    key={rw.person_id}
+                    type="button"
+                    onClick={() => selectWorker(rw)}
+                    className={`min-h-[38px] px-3 rounded-xl text-xs font-extrabold border-2 touch-manipulation ${
+                      activeWorker?.person_id === rw.person_id
+                        ? "bg-emerald-800 text-white border-emerald-900"
+                        : "bg-slate-100 text-slate-800 border-slate-300"
+                    }`}
+                  >
+                    {rw.numero_empleado} · {rw.nombre_operativo.split(" ")[0]}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <select
               value={activeWorker?.person_id ?? ""}
-              onChange={(e) => setSelectedWorkerId(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-medium bg-slate-50"
+              onChange={(e) => {
+                const found = filteredWorkers.find((w) => w.person_id === e.target.value);
+                if (found) selectWorker(found);
+              }}
+              className="w-full min-h-[48px] rounded-xl border-2 border-slate-300 px-3 text-sm font-bold bg-slate-50"
             >
               {filteredWorkers.map((w) => (
                 <option key={w.person_id} value={w.person_id}>
@@ -379,7 +644,7 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
                 {activeWorker.operaciones_autorizadas.map((op) => (
                   <span
                     key={op}
-                    className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-bold"
+                    className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-950 text-[11px] font-extrabold"
                   >
                     {op}
                   </span>
@@ -388,25 +653,40 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
             )}
           </div>
 
-          <div className="space-y-2">
-            <label className="text-xs font-bold uppercase text-slate-600 block">
-              Lote de Producción
+          <div className="space-y-2.5">
+            <label className="text-xs font-extrabold uppercase text-slate-700 block">
+              Seleccionar Lote / Invernadero (1 toque)
             </label>
-            <select
-              value={activeLote?.id ?? ""}
-              onChange={(e) => setLoteId(Number(e.target.value))}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-medium bg-slate-50"
-            >
-              {(catalogs?.lotes ?? []).map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.codigo_lote} · {l.cultivo} ({l.variedad}) — {l.estatus_fitosanitario}
-                </option>
-              ))}
-            </select>
-            {activeLote && activeLote.estatus_fitosanitario !== "LIBRE_CORTE" && (
-              <div className="p-2.5 rounded-lg bg-rose-100 border border-rose-300 text-rose-900 text-xs font-bold flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                BLOQUEO FITOSANITARIO (PHI): {activeLote.estatus_fitosanitario}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-40 overflow-y-auto pr-1">
+              {(catalogs?.lotes ?? []).map((l) => {
+                const blocked = l.estatus_fitosanitario !== "LIBRE_CORTE";
+                const selected = activeLote?.id === l.id;
+                return (
+                  <button
+                    key={l.id}
+                    type="button"
+                    onClick={() => setLoteId(l.id)}
+                    className={`min-h-[54px] p-2 rounded-xl border-2 text-left transition touch-manipulation active:scale-95 ${
+                      blocked
+                        ? selected
+                          ? "bg-rose-700 text-white border-rose-900"
+                          : "bg-rose-50 text-rose-900 border-rose-300"
+                        : selected
+                        ? "bg-emerald-800 text-white border-emerald-950 shadow-sm"
+                        : "bg-slate-50 text-slate-900 border-slate-300 hover:bg-emerald-50"
+                    }`}
+                  >
+                    <div className="font-mono font-black text-xs">{l.codigo_lote}</div>
+                    <div className="text-[11px] truncate opacity-90">{l.cultivo} · {l.variedad}</div>
+                    {blocked && <div className="text-[10px] font-black uppercase">PHI BLOQUEADO</div>}
+                  </button>
+                );
+              })}
+            </div>
+            {loteBloqueadoPhi && activeLote && (
+              <div className="p-3 rounded-xl bg-rose-100 border-2 border-rose-500 text-rose-950 text-xs font-black flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 shrink-0" />
+                BLOQUEO FITOSANITARIO (PHI): {activeLote.codigo_lote} ({activeLote.estatus_fitosanitario})
               </div>
             )}
           </div>
@@ -415,272 +695,265 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
 
       {/* SUB-TAB COSECHA */}
       {subTab === "cosecha" && (
-        <form
-          onSubmit={handleCaptureCosecha}
-          className="bg-white rounded-xl border border-slate-200 p-5 space-y-4 shadow-sm"
-        >
+        <form onSubmit={handleCaptureCosecha} className={`rounded-2xl p-4 sm:p-5 space-y-4 ${cardSurface}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-bold text-base text-slate-900">
-              Captura Offline-First de Cosecha ({todayIso})
+            <h2 className="font-black text-base text-slate-950">
+              Captura Rápida de Cosecha ({todayIso})
             </h2>
             <button
               type="button"
               onClick={handleCierreTecnicoUnidad}
-              className="text-xs px-3 py-1.5 rounded-lg border border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold"
+              className={`min-h-[42px] text-xs px-3.5 rounded-xl border-2 font-extrabold touch-manipulation ${
+                confirmCierre
+                  ? "bg-rose-700 text-white border-rose-900 animate-pulse"
+                  : "border-amber-500 bg-amber-50 hover:bg-amber-100 text-amber-950"
+              }`}
             >
-              Ejecutar Cierre Técnico Unidad
+              {confirmCierre ? "¿Confirmar Cierre Técnico? Toca otra vez" : "Ejecutar Cierre Técnico Unidad"}
             </button>
           </div>
 
-          <div className="grid sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <TouchStepper label="Cajas Exportación" value={cajasExp} onChange={setCajasExp} accent="emerald" />
+            <TouchStepper label="Cajas Nacional" value={cajasNac} onChange={setCajasNac} accent="blue" increments={[1, 2, 5]} />
+            <TouchStepper label="Merma / Rezaga" value={cajasMerma} onChange={setCajasMerma} accent="rose" increments={[1, 2, 5]} />
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3 items-center">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Folio Trazabilidad Caja
+              <label className="block text-xs font-bold text-slate-600 mb-1">
+                Folio Trazabilidad Caja (autogenerado)
               </label>
               <input
                 type="text"
                 value={codigoCaja}
                 onChange={(e) => setCodigoCaja(e.target.value)}
                 required
-                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-mono"
+                className="w-full min-h-[44px] rounded-xl border-2 border-slate-300 px-3 text-sm font-mono font-bold"
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-emerald-700 mb-1">
-                Cajas Exportación
-              </label>
-              <input
-                type="number"
-                min={0}
-                step="0.5"
-                value={cajasExp}
-                onChange={(e) => setCajasExp(Number(e.target.value))}
-                className="w-full rounded-lg border border-emerald-300 px-3 py-2.5 text-lg font-bold text-center text-emerald-900"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-blue-700 mb-1">
-                Cajas Nacional
-              </label>
-              <input
-                type="number"
-                min={0}
-                step="0.5"
-                value={cajasNac}
-                onChange={(e) => setCajasNac(Number(e.target.value))}
-                className="w-full rounded-lg border border-blue-300 px-3 py-2.5 text-lg font-bold text-center text-blue-900"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-rose-700 mb-1">
-                Merma / Rezaga
-              </label>
-              <input
-                type="number"
-                min={0}
-                step="0.5"
-                value={cajasMerma}
-                onChange={(e) => setCajasMerma(Number(e.target.value))}
-                className="w-full rounded-lg border border-rose-300 px-3 py-2.5 text-lg font-bold text-center text-rose-900"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 rounded-lg px-3.5 py-2.5 text-xs">
-            <span>
-              Total cajas: <strong>{totalCajas}</strong> · Merma:{" "}
-              <strong className={pctMerma > 7 ? "text-rose-700" : "text-emerald-700"}>
-                {pctMerma.toFixed(1)}%
-              </strong>
-            </span>
-            {pctMerma > 7 && (
-              <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold">
-                ALERTA MERMA &gt; 7%
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100 rounded-xl px-4 py-3 text-sm border border-slate-300">
+              <span>
+                Total: <strong className="text-lg">{totalCajas} cajas</strong> · Merma:{" "}
+                <strong className={pctMerma > 7 ? "text-rose-700" : "text-emerald-800"}>
+                  {pctMerma.toFixed(1)}%
+                </strong>
               </span>
-            )}
+              {pctMerma > 7 && (
+                <span className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-xs font-black">
+                  MERMA &gt; 7%
+                </span>
+              )}
+            </div>
           </div>
 
           <button
             type="submit"
-            className="w-full bg-emerald-800 hover:bg-emerald-700 text-white py-3.5 rounded-xl font-bold text-sm shadow transition"
+            disabled={submitting || loteBloqueadoPhi}
+            className="w-full min-h-[58px] bg-emerald-800 hover:bg-emerald-700 disabled:bg-slate-400 text-white rounded-2xl font-black text-base shadow-md active:scale-[0.99] transition touch-manipulation"
           >
-            Guardar Captura de Cosecha (Idempotente / Offline-First)
+            {submitting
+              ? "Guardando captura..."
+              : loteBloqueadoPhi
+              ? "CAPTURA BLOQUEADA POR INTERVALO PHI"
+              : `GUARDAR ${totalCajas} CAJAS · ${activeWorker?.numero_empleado ?? "TRABAJADOR"}`}
           </button>
         </form>
       )}
 
       {/* SUB-TAB CULTURALES */}
       {subTab === "culturales" && (
-        <form
-          onSubmit={handleCaptureCultural}
-          className="bg-white rounded-xl border border-slate-200 p-5 space-y-4 shadow-sm"
-        >
-          <h2 className="font-bold text-base text-slate-900">
+        <form onSubmit={handleCaptureCultural} className={`rounded-2xl p-4 sm:p-5 space-y-4 ${cardSurface}`}>
+          <h2 className="font-black text-base text-slate-950">
             Labores Culturales Individuales ({todayIso})
           </h2>
-          <div className="grid sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Código de Labor
-              </label>
-              <input
-                type="text"
-                value={laborCodigo}
-                onChange={(e) => setLaborCodigo(e.target.value)}
-                required
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase"
-              />
+
+          {/* Chips táctiles 1-toque de labores frecuentes */}
+          <div className="space-y-1.5">
+            <span className="text-xs font-extrabold uppercase text-slate-600">Labor Frecuente (1 toque):</span>
+            <div className="flex flex-wrap gap-2">
+              {LABORES_PRESET.map((lp) => (
+                <button
+                  key={lp.codigo}
+                  type="button"
+                  onClick={() => {
+                    setLaborCodigo(lp.codigo);
+                    setUnidadMedida(lp.unidad);
+                    setMetaDiaria(lp.meta);
+                    setCantidadRealizada(lp.meta);
+                  }}
+                  className={`min-h-[42px] px-3.5 rounded-xl text-xs font-extrabold border-2 touch-manipulation ${
+                    laborCodigo === lp.codigo
+                      ? "bg-emerald-800 text-white border-emerald-950"
+                      : "bg-slate-50 text-slate-800 border-slate-300"
+                  }`}
+                >
+                  {lp.label} ({lp.unidad})
+                </button>
+              ))}
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Unidad de Medida
-              </label>
-              <select
-                value={unidadMedida}
-                onChange={(e) => setUnidadMedida(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              >
-                {["SURCO", "METRO_LINEAL", "PLANTA", "MACETA", "HORA", "JORNAL", "CAJA"].map(
-                  (u) => (
-                    <option key={u} value={u}>
-                      {u}
-                    </option>
-                  )
-                )}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Meta Diaria
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={metaDiaria}
-                onChange={(e) => setMetaDiaria(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Cantidad Realizada
-              </label>
-              <input
-                type="number"
-                min={0.1}
-                step="0.5"
-                value={cantidadRealizada}
-                onChange={(e) => setCantidadRealizada(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Minutos Trabajados
-              </label>
-              <input
-                type="number"
-                min={1}
-                value={minutosTrabajados}
-                onChange={(e) => setMinutosTrabajados(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Minutos Pausa
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={minutosPausa}
-                onChange={(e) => setMinutosPausa(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <TouchStepper
+              label={`Cantidad Realizada (${unidadMedida})`}
+              value={cantidadRealizada}
+              onChange={setCantidadRealizada}
+              accent="emerald"
+              increments={[1, 5, 10]}
+            />
+            <div className="space-y-3 bg-slate-50 p-3 rounded-2xl border-2 border-slate-200">
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Código Labor</label>
+                  <input
+                    type="text"
+                    value={laborCodigo}
+                    onChange={(e) => setLaborCodigo(e.target.value.toUpperCase())}
+                    required
+                    className="w-full min-h-[42px] rounded-xl border border-slate-300 px-2.5 font-bold bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Meta Diaria</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={metaDiaria}
+                    onChange={(e) => setMetaDiaria(Number(e.target.value))}
+                    className="w-full min-h-[42px] rounded-xl border border-slate-300 px-2.5 font-bold bg-white"
+                  />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <span className="text-xs font-bold text-slate-600">Jornada rápida (Minutos):</span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { label: "4h (240m)", m: 240, p: 0 },
+                    { label: "8h (480m)", m: 480, p: 30 },
+                    { label: "10h (600m)", m: 600, p: 30 },
+                  ].map((j) => (
+                    <button
+                      key={j.m}
+                      type="button"
+                      onClick={() => {
+                        setMinutosTrabajados(j.m);
+                        setMinutosPausa(j.p);
+                      }}
+                      className={`min-h-[42px] rounded-xl text-xs font-extrabold border-2 touch-manipulation ${
+                        minutosTrabajados === j.m
+                          ? "bg-slate-900 text-white border-slate-900"
+                          : "bg-white text-slate-800 border-slate-300"
+                      }`}
+                    >
+                      {j.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
 
           <button
             type="submit"
-            className="w-full bg-emerald-800 hover:bg-emerald-700 text-white py-3.5 rounded-xl font-bold text-sm shadow transition"
+            disabled={submitting}
+            className="w-full min-h-[56px] bg-emerald-800 hover:bg-emerald-700 disabled:bg-slate-400 text-white rounded-2xl font-black text-base shadow-md touch-manipulation"
           >
-            Registrar Labor Cultural Individual (Offline-First)
+            {submitting ? "Guardando..." : `REGISTRAR ${laborCodigo} (${cantidadRealizada} ${unidadMedida})`}
           </button>
         </form>
       )}
 
       {/* SUB-TAB TRASPLANTE MULTI-CAMIÓN */}
       {subTab === "trasplante" && (
-        <form
-          onSubmit={handleDeclareTruck}
-          className="bg-white rounded-xl border border-slate-200 p-5 space-y-4 shadow-sm"
-        >
-          <h2 className="font-bold text-base text-slate-900">
-            Declarar Camión de Trasplante (Idempotente · Fase 3A)
+        <form onSubmit={handleDeclareTruck} className={`rounded-2xl p-4 sm:p-5 space-y-4 ${cardSurface}`}>
+          <h2 className="font-black text-base text-slate-950">
+            Declarar Camión de Trasplante (Offline-First · Fase 3A)
           </h2>
-          <div className="grid sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Unidad Operativa Autorizada
-              </label>
-              <select
-                value={selectedUnidadId}
-                onChange={(e) => setSelectedUnidadId(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm"
-              >
-                {(catalogs?.unidades ?? []).map((u) => (
-                  <option key={u.id} value={u.id}>
-                    #{u.id} · {u.clave} — {u.nombre} (Emp {u.empresa_id})
-                  </option>
-                ))}
-              </select>
+          <div className="grid md:grid-cols-2 gap-4">
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Unidad Operativa</label>
+                <select
+                  value={selectedUnidadId}
+                  onChange={(e) => setSelectedUnidadId(Number(e.target.value))}
+                  className="w-full min-h-[48px] rounded-xl border-2 border-slate-300 px-3 text-sm font-bold bg-white"
+                >
+                  {(catalogs?.unidades ?? []).map((u) => (
+                    <option key={u.id} value={u.id}>
+                      #{u.id} · {u.clave} — {u.nombre} (Emp {u.empresa_id})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Código Camión</label>
+                <input
+                  type="text"
+                  value={codigoCamion}
+                  onChange={(e) => setCodigoCamion(e.target.value.toUpperCase())}
+                  required
+                  className="w-full min-h-[48px] rounded-xl border-2 border-slate-300 px-3 text-sm font-mono font-bold"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Proveedor de Planta</label>
+                <input
+                  type="text"
+                  value={proveedor}
+                  onChange={(e) => setProveedor(e.target.value)}
+                  required
+                  className="w-full min-h-[48px] rounded-xl border-2 border-slate-300 px-3 text-sm font-semibold"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Código Camión
-              </label>
-              <input
-                type="text"
-                value={codigoCamion}
-                onChange={(e) => setCodigoCamion(e.target.value)}
-                required
-                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-mono uppercase"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Proveedor de Planta
-              </label>
-              <input
-                type="text"
-                value={proveedor}
-                onChange={(e) => setProveedor(e.target.value)}
-                required
-                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Cajas Plásticas Recibidas
-              </label>
-              <input
-                type="number"
-                min={1}
-                value={cajasPlasticas}
-                onChange={(e) => setCajasPlasticas(Number(e.target.value))}
-                required
-                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-bold"
-              />
-            </div>
+            <TouchStepper
+              label="Cajas Plásticas Recibidas"
+              value={cajasPlasticas}
+              onChange={(n) => setCajasPlasticas(Math.max(1, n))}
+              accent="blue"
+              increments={[1, 5, 10]}
+            />
           </div>
 
           <button
             type="submit"
-            className="w-full bg-emerald-800 hover:bg-emerald-700 text-white py-3.5 rounded-xl font-bold text-sm shadow transition"
+            disabled={submitting}
+            className="w-full min-h-[56px] bg-emerald-800 hover:bg-emerald-700 disabled:bg-slate-400 text-white rounded-2xl font-black text-base shadow-md touch-manipulation"
           >
-            Declarar Camión con client_command_id (Offline-First)
+            {submitting ? "Guardando..." : `DECLARAR CAMIÓN ${codigoCamion} (${cajasPlasticas} CAJAS)`}
           </button>
         </form>
+      )}
+
+      {/* Mini-historial táctil de últimas capturas en esta sesión */}
+      {sessionLogs.length > 0 && (
+        <div className={`rounded-2xl p-4 space-y-2 ${cardSurface}`}>
+          <h3 className="text-xs font-extrabold uppercase text-slate-700 flex items-center gap-1.5">
+            <History className="w-4 h-4 text-emerald-700" />
+            Últimas Capturas de Esta Sesión ({sessionLogs.length})
+          </h3>
+          <div className="space-y-1.5">
+            {sessionLogs.map((log) => (
+              <div
+                key={log.id}
+                className="flex items-center justify-between gap-2 text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+              >
+                <span className="font-mono text-slate-500">{log.hora}</span>
+                <span className="font-bold text-slate-900 flex-1 truncate">{log.resumen}</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                    log.status === "COMMITTED"
+                      ? "bg-emerald-100 text-emerald-900"
+                      : "bg-amber-100 text-amber-900"
+                  }`}
+                >
+                  {log.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   );
