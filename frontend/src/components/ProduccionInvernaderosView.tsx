@@ -9,10 +9,12 @@ import {
   ShieldAlert,
   Sprout,
   ThermometerSun,
+  TrendingUp,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
 import { exportObjectsToCsv } from "../utils/exportCsv";
+import { CurvasSimuladorMoPanel } from "./CurvasSimuladorMoPanel";
 
 interface Props {
   session: AuthSession;
@@ -101,7 +103,7 @@ const AGRONOMIC_GUIDES = [
   },
 ];
 
-type SubTab = "modulos" | "fertirrigacion" | "sanidad";
+type SubTab = "modulos" | "curvas_mo" | "fertirrigacion" | "sanidad";
 
 export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilter }: Props) {
   const [subTab, setSubTab] = useState<SubTab>("modulos");
@@ -252,6 +254,17 @@ export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilt
           Mapa de Módulos y Densidad
         </button>
         <button
+          onClick={() => setSubTab("curvas_mo")}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "curvas_mo"
+              ? "bg-emerald-900 text-white shadow-sm"
+              : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <TrendingUp className="w-4 h-4" />
+          Curvas y Simulador MO
+        </button>
+        <button
           onClick={() => setSubTab("fertirrigacion")}
           className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
             subTab === "fertirrigacion"
@@ -286,6 +299,14 @@ export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilt
           <ShieldAlert className="w-4 h-4 shrink-0" />
           {err}
         </div>
+      )}
+
+      {subTab === "curvas_mo" && (
+        <CurvasSimuladorMoPanel
+          session={session}
+          modulos={filtered}
+          cultivoFilter={cultivoFilter}
+        />
       )}
 
       {subTab === "modulos" && (
