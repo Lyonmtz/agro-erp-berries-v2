@@ -100,6 +100,8 @@ class AjustarDensidadModuloIn(BaseModel):
     merma_ajustable_por_embarque: Optional[bool] = None
     cajas_por_tarima: Optional[int] = Field(None, gt=0)
     tipo_tarima: Optional[str] = Field(None, min_length=2, max_length=30)
+    tipo_contenedor_id: Optional[int] = Field(None, gt=0)
+    sustrato_id: Optional[int] = Field(None, gt=0)
     vigente_desde: date = Field(default_factory=date.today)
     motivo_ajuste: str = Field(..., min_length=4)
     metadata_json: Optional[Dict[str, Any]] = None
@@ -356,11 +358,17 @@ async def listar_config_modulos(
                     cm.merma_recepcion_min_pct, cm.merma_recepcion_max_pct,
                     cm.merma_umbral_pct, cm.merma_ajustable_por_embarque,
                     cm.cajas_por_tarima, cm.tipo_tarima,
+                    cm.tipo_contenedor_id, tc.nombre AS contenedor_nombre, tc.unidad_conteo,
+                    tc.volumen_litros::float AS contenedor_volumen_litros,
+                    cm.sustrato_id, cs.nombre AS sustrato_nombre,
+                    cs.material_base AS sustrato_material, cs.condicion_uso AS sustrato_condicion,
                     cm.version_num, cm.vigente_desde::text, cm.vigente_hasta::text,
                     cm.activo, cm.motivo_ajuste, cm.metadata_json, cm.creado_en::text
                 FROM config_modulos_cultivo cm
                 JOIN empresas e ON e.id = cm.empresa_id
                 JOIN cultivos c ON c.id = cm.cultivo_id
+                LEFT JOIN cat_tipos_contenedor tc ON tc.id = cm.tipo_contenedor_id
+                LEFT JOIN cat_sustratos cs ON cs.id = cm.sustrato_id
                 WHERE {' AND '.join(clauses)}
                 ORDER BY e.clave, c.codigo, COALESCE(cm.orden_entrada_cosecha, 999), cm.modulo_codigo, cm.version_num DESC
                 """
@@ -648,6 +656,7 @@ async def ajustar_densidad_modulo(
                     slabs_totales, plantas_por_slab_min, plantas_por_slab_max, plantas_por_slab_objetivo,
                     merma_recepcion_min_pct, merma_recepcion_max_pct, merma_umbral_pct,
                     merma_ajustable_por_embarque, cajas_por_tarima, tipo_tarima,
+                    tipo_contenedor_id, sustrato_id,
                     version_num, vigente_desde, activo, motivo_ajuste, metadata_json, creado_por_usuario_id
                 ) VALUES (
                     :emp, :cid_cult, :lid, :mcod, :mnom, :ciclo,
@@ -660,6 +669,7 @@ async def ajustar_densidad_modulo(
                     :slabs, :smin, :smax, :sobj,
                     :mmin, :mmax, :mumb,
                     :maj, :cpt, :ttar,
+                    :tcid, :sid_sust,
                     :vnum, :vdesde, TRUE, :motivo, CAST(:meta AS JSONB), CAST(:uid AS UUID)
                 )
                 RETURNING
@@ -708,6 +718,8 @@ async def ajustar_densidad_modulo(
                 "mumb": data.merma_umbral_pct if data.merma_umbral_pct is not None else prev["merma_umbral_pct"],
                 "maj": data.merma_ajustable_por_embarque if data.merma_ajustable_por_embarque is not None else prev["merma_ajustable_por_embarque"],
                 "cpt": data.cajas_por_tarima if data.cajas_por_tarima is not None else prev["cajas_por_tarima"],
+                "tcid": data.tipo_contenedor_id if data.tipo_contenedor_id is not None else prev.get("tipo_contenedor_id"),
+                "sid_sust": data.sustrato_id if data.sustrato_id is not None else prev.get("sustrato_id"),
                 "ttar": data.tipo_tarima if data.tipo_tarima is not None else prev["tipo_tarima"],
                 "vnum": next_version,
                 "vdesde": cierre_fecha,

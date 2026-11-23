@@ -44,6 +44,10 @@ interface ModuloConfig {
   merma_umbral_pct: number;
   cajas_por_tarima: number;
   tipo_tarima: string;
+  contenedor_nombre: string | null;
+  unidad_conteo: string | null;
+  sustrato_nombre: string | null;
+  sustrato_condicion: string | null;
   version_num: number;
 }
 
@@ -400,8 +404,13 @@ export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilt
                     <div>
                       <div className="font-extrabold text-sm text-slate-900">{m.modulo_nombre}</div>
                       <div className="text-[11px] text-slate-500">
-                        {m.variedad_nombre} · {m.contenedor_especificacion || m.sistema_cultivo}
+                        {m.variedad_nombre} · {m.contenedor_nombre || m.contenedor_especificacion || m.sistema_cultivo}
                       </div>
+                      {m.sustrato_nombre && (
+                        <div className="text-[10px] font-semibold text-amber-800">
+                          Sustrato: {m.sustrato_nombre} ({m.sustrato_condicion})
+                        </div>
+                      )}
                     </div>
                     <div className="grid grid-cols-2 gap-1.5 text-[11px] pt-1 border-t border-slate-200/70">
                       <div>Túneles: <strong>{m.tuneles ?? "—"}</strong></div>

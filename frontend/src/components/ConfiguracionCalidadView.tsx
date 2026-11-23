@@ -18,6 +18,11 @@ import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
 import { AlmacenMantenimientoPanel } from "./AlmacenMantenimientoPanel";
 import { ConfigMaestraPanel } from "./ConfigMaestraPanel";
+import {
+  ContenedoresSustratosPanel,
+  type ContenedorItem,
+  type SustratoItem,
+} from "./ContenedoresSustratosPanel";
 
 interface Props {
   session: AuthSession;
@@ -40,6 +45,12 @@ interface ModuloRow {
   plantas_totales: number | null;
   merma_umbral_pct: number;
   cajas_por_tarima: number;
+  tipo_contenedor_id: number | null;
+  contenedor_nombre: string | null;
+  unidad_conteo: string | null;
+  sustrato_id: number | null;
+  sustrato_nombre: string | null;
+  sustrato_condicion: string | null;
   orden_entrada_cosecha: number | null;
   version_num: number;
   vigente_desde: string;
@@ -86,6 +97,8 @@ const PRIMUS_CHECKLIST = [
 export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter }: Props) {
   const [subTab, setSubTab] = useState<SubTab>("modulos");
   const [modulos, setModulos] = useState<ModuloRow[]>([]);
+  const [contenedores, setContenedores] = useState<ContenedorItem[]>([]);
+  const [sustratos, setSustratos] = useState<SustratoItem[]>([]);
   const [contratos, setContratos] = useState<ContratoRow[]>([]);
   const [auditoria, setAuditoria] = useState<AuditItem[]>([]);
   const [primusChecked, setPrimusChecked] = useState<Record<number, boolean>>({ 0: true, 1: true });
@@ -98,6 +111,8 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
   const [modPlantasTot, setModPlantasTot] = useState("");
   const [modCajasTarima, setModCajasTarima] = useState("");
   const [modMerma, setModMerma] = useState("");
+  const [modContenedorId, setModContenedorId] = useState("");
+  const [modSustratoId, setModSustratoId] = useState("");
   const [modMotivo, setModMotivo] = useState("");
 
   // Historial de módulo
@@ -115,7 +130,7 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
 
   const loadAll = useCallback(async () => {
     try {
-      const [mRes, cRes] = await Promise.all([
+      const [mRes, cRes, contRes, sustRes] = await Promise.all([
         apiRequest<{ items: ModuloRow[] }>("/api/v1/config-operativa/modulos", {
           token: session.access_token,
         }),
@@ -123,9 +138,17 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
           "/api/v1/config-operativa/contratos-comerciales",
           { token: session.access_token }
         ),
+        apiRequest<{ items: ContenedorItem[] }>("/api/v1/config-maestra/contenedores", {
+          token: session.access_token,
+        }),
+        apiRequest<{ items: SustratoItem[] }>("/api/v1/config-maestra/sustratos", {
+          token: session.access_token,
+        }),
       ]);
       setModulos(mRes.items ?? []);
       setContratos(cRes.contratos ?? []);
+      setContenedores(contRes.items ?? []);
+      setSustratos(sustRes.items ?? []);
     } catch {
       // Silencioso en modo offline
     }
@@ -165,6 +188,8 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
     setModPlantasTot(m.plantas_totales ? String(m.plantas_totales) : "");
     setModCajasTarima(String(m.cajas_por_tarima));
     setModMerma(String(m.merma_umbral_pct));
+    setModContenedorId(m.tipo_contenedor_id ? String(m.tipo_contenedor_id) : "");
+    setModSustratoId(m.sustrato_id ? String(m.sustrato_id) : "");
     setModMotivo("");
     setError(null);
     setFeedback(null);
@@ -183,6 +208,8 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
         merma_umbral_pct: Number(modMerma),
         motivo_ajuste: modMotivo.trim(),
       };
+      if (modContenedorId) body.tipo_contenedor_id = Number(modContenedorId);
+      if (modSustratoId) body.sustrato_id = Number(modSustratoId);
       const isSlabMod = editMod.cultivo_codigo === "FRESA" || (editMod.slabs_totales ?? 0) > 0;
       if (isSlabMod) {
         if (modSlabsTot) body.slabs_totales = Number(modSlabsTot);
@@ -417,6 +444,36 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
                   />
                 </div>
                 <div>
+                  <label className="block font-bold text-slate-700 mb-1">Contenedor / Unidad</label>
+                  <select
+                    value={modContenedorId}
+                    onChange={(e) => setModContenedorId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                  >
+                    <option value="">-- Mantener --</option>
+                    {contenedores.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nombre} ({c.unidad_conteo})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Sustrato y Condición</label>
+                  <select
+                    value={modSustratoId}
+                    onChange={(e) => setModSustratoId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                  >
+                    <option value="">-- Mantener --</option>
+                    {sustratos.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.nombre} ({s.condicion_uso})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
                   <label className="block font-bold text-slate-700 mb-1">Motivo del ajuste *</label>
                   <input
                     type="text"
@@ -445,8 +502,9 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
                   <tr>
                     <th className="px-4 py-2.5">Módulo</th>
                     <th className="px-4 py-2.5">Empresa / Cultivo</th>
+                    <th className="px-4 py-2.5">Contenedor / Sustrato</th>
                     <th className="px-4 py-2.5">Túneles</th>
-                    <th className="px-4 py-2.5">Macetas / Slabs</th>
+                    <th className="px-4 py-2.5">Unidades</th>
                     <th className="px-4 py-2.5">Plantas</th>
                     <th className="px-4 py-2.5">Tarima</th>
                     <th className="px-4 py-2.5">Ver.</th>
@@ -460,11 +518,17 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
                       <td className="px-4 py-2.5">
                         {m.empresa_clave} · {m.cultivo_codigo}
                       </td>
+                      <td className="px-4 py-2.5">
+                        <div className="font-semibold text-slate-800">{m.contenedor_nombre || "—"}</div>
+                        <div className="text-[10px] text-slate-500">
+                          {m.sustrato_nombre ? `${m.sustrato_nombre} (${m.sustrato_condicion})` : "Sin sustrato"}
+                        </div>
+                      </td>
                       <td className="px-4 py-2.5">{m.tuneles ?? "—"}</td>
                       <td className="px-4 py-2.5 font-mono">
                         {m.cultivo_codigo === "FRESA" || (m.slabs_totales ?? 0) > 0
-                          ? `${(m.slabs_totales ?? 0).toLocaleString("es-MX")} slabs`
-                          : `${(m.macetas_totales ?? 0).toLocaleString("es-MX")} macetas`}
+                          ? `${(m.slabs_totales ?? 0).toLocaleString("es-MX")} ${(m.unidad_conteo || "SLAB").toLowerCase()}s`
+                          : `${(m.macetas_totales ?? 0).toLocaleString("es-MX")} ${(m.unidad_conteo || "MACETA").toLowerCase()}s`}
                       </td>
                       <td className="px-4 py-2.5 font-mono font-bold text-emerald-800">
                         {(m.plantas_totales ?? 0).toLocaleString("es-MX")}
@@ -514,6 +578,12 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
               ))}
             </div>
           )}
+          <ContenedoresSustratosPanel
+            session={session}
+            contenedores={contenedores}
+            sustratos={sustratos}
+            onReload={loadAll}
+          />
         </div>
       )}
 

@@ -53,6 +53,7 @@ services:
       - ./database/19_schema_config_maestra_erp.sql:/docker-entrypoint-initdb.d/19_schema_config_maestra_erp.sql:ro
       - ./database/20_schema_ciclo_vida_personal.sql:/docker-entrypoint-initdb.d/20_schema_ciclo_vida_personal.sql:ro
       - ./database/21_schema_rh_industrias_multiempresa.sql:/docker-entrypoint-initdb.d/21_schema_rh_industrias_multiempresa.sql:ro
+      - ./database/22_schema_sustratos_contenedores.sql:/docker-entrypoint-initdb.d/22_schema_sustratos_contenedores.sql:ro
       - ./database_test_init/99_mark_disposable_test.sql:/docker-entrypoint-initdb.d/99_mark_disposable_test.sql:ro
     ports:
       - "${TEST_POSTGRES_HOST_PORT:-5436}:5432"

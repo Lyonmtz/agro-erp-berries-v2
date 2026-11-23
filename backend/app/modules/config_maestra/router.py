@@ -322,3 +322,176 @@ async def obtener_resumen_merqry(
         "trabajadores_imss_merqry": imss_activos,
         "trabajadores_especial_aislados": esp_activos,
     }
+
+
+# ============================================================================
+# 4. CATALOGOS CONFIGURABLES DE CONTENEDORES (MACETA/BOLSA/SLAB) Y SUSTRATOS
+# ============================================================================
+
+
+class CrearContenedorIn(BaseModel):
+    codigo: str = Field(..., min_length=2, max_length=40, pattern="^[A-Z0-9_-]+$")
+    nombre: str = Field(..., min_length=3, max_length=120)
+    unidad_conteo: str = Field(..., min_length=2, max_length=30)
+    volumen_litros: Optional[float] = Field(None, gt=0)
+    dimensiones_cm: Optional[str] = Field(None, max_length=60)
+    material_y_color: Optional[str] = Field(None, max_length=100)
+    vida_util_ciclos: int = Field(1, ge=1, le=20)
+    caracteristicas: Optional[str] = None
+
+
+class CrearSustratoIn(BaseModel):
+    codigo: str = Field(..., min_length=2, max_length=40, pattern="^[A-Z0-9_-]+$")
+    nombre: str = Field(..., min_length=3, max_length=140)
+    material_base: str = Field("FIBRA_COCO", min_length=2, max_length=40)
+    condicion_uso: str = Field(
+        "NUEVO",
+        pattern="^(NUEVO|USADO_1_CICLO|USADO_2_CICLOS|REACONDICIONADO|NO_APLICA)$",
+    )
+    granulometria_o_mezcla: Optional[str] = Field(None, max_length=100)
+    ph_objetivo_min: Optional[float] = Field(None, ge=3.0, le=9.0)
+    ph_objetivo_max: Optional[float] = Field(None, ge=3.0, le=9.0)
+    ce_max_lavado_ms: Optional[float] = Field(None, ge=0.0, le=10.0)
+    retencion_humedad_pct: Optional[float] = Field(None, ge=0.0, le=100.0)
+    proveedor_referencia: Optional[str] = Field(None, max_length=120)
+    caracteristicas: Optional[str] = None
+
+
+@router.get("/contenedores")
+async def listar_contenedores(
+    actor: AuthenticatedActor = Depends(require_permission("config_operativa.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id, codigo, nombre, unidad_conteo, volumen_litros::float,
+                       dimensiones_cm, material_y_color, vida_util_ciclos, caracteristicas
+                FROM cat_tipos_contenedor
+                WHERE activo = TRUE
+                ORDER BY unidad_conteo, id
+                """
+            )
+        )
+    ]
+    return {"count": len(rows), "items": rows}
+
+
+@router.post("/contenedores", status_code=status.HTTP_201_CREATED)
+async def crear_contenedor(
+    data: CrearContenedorIn,
+    actor: AuthenticatedActor = Depends(require_permission("config_operativa.escribir", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    cod = data.codigo.strip().upper()
+    dup = (await db.execute(text("SELECT id FROM cat_tipos_contenedor WHERE codigo = :c"), {"c": cod})).first()
+    if dup:
+        raise HTTPException(status_code=409, detail=f"El contenedor '{cod}' ya existe.")
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO cat_tipos_contenedor (
+                    codigo, nombre, unidad_conteo, volumen_litros, dimensiones_cm,
+                    material_y_color, vida_util_ciclos, caracteristicas
+                ) VALUES (
+                    :cod, :nom, :uni, :vol, :dim, :mat, :vida, :car
+                )
+                RETURNING id, codigo, nombre, unidad_conteo, volumen_litros::float,
+                          dimensiones_cm, material_y_color, vida_util_ciclos, caracteristicas
+                """
+            ),
+            {
+                "cod": cod,
+                "nom": data.nombre.strip(),
+                "uni": data.unidad_conteo.strip().upper(),
+                "vol": data.volumen_litros,
+                "dim": data.dimensiones_cm,
+                "mat": data.material_y_color,
+                "vida": data.vida_util_ciclos,
+                "car": data.caracteristicas,
+            },
+        )
+    ).mappings().first()
+    created = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="config_maestra", accion="CREAR_TIPO_CONTENEDOR",
+        tipo_entidad="cat_tipos_contenedor", id_entidad=str(created["id"]), datos_despues=created,
+    )
+    await db.commit()
+    return created
+
+
+@router.get("/sustratos")
+async def listar_sustratos(
+    actor: AuthenticatedActor = Depends(require_permission("config_operativa.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id, codigo, nombre, material_base, condicion_uso, granulometria_o_mezcla,
+                       ph_objetivo_min::float, ph_objetivo_max::float, ce_max_lavado_ms::float,
+                       retencion_humedad_pct::float, proveedor_referencia, caracteristicas
+                FROM cat_sustratos
+                WHERE activo = TRUE
+                ORDER BY material_base, condicion_uso, id
+                """
+            )
+        )
+    ]
+    return {"count": len(rows), "items": rows}
+
+
+@router.post("/sustratos", status_code=status.HTTP_201_CREATED)
+async def crear_sustrato(
+    data: CrearSustratoIn,
+    actor: AuthenticatedActor = Depends(require_permission("config_operativa.escribir", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    cod = data.codigo.strip().upper()
+    dup = (await db.execute(text("SELECT id FROM cat_sustratos WHERE codigo = :c"), {"c": cod})).first()
+    if dup:
+        raise HTTPException(status_code=409, detail=f"El sustrato '{cod}' ya existe.")
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO cat_sustratos (
+                    codigo, nombre, material_base, condicion_uso, granulometria_o_mezcla,
+                    ph_objetivo_min, ph_objetivo_max, ce_max_lavado_ms, retencion_humedad_pct,
+                    proveedor_referencia, caracteristicas
+                ) VALUES (
+                    :cod, :nom, :mat, :cond, :gran, :phmin, :phmax, :ce, :ret, :prov, :car
+                )
+                RETURNING id, codigo, nombre, material_base, condicion_uso, granulometria_o_mezcla,
+                          ph_objetivo_min::float, ph_objetivo_max::float, ce_max_lavado_ms::float,
+                          retencion_humedad_pct::float, proveedor_referencia, caracteristicas
+                """
+            ),
+            {
+                "cod": cod,
+                "nom": data.nombre.strip(),
+                "mat": data.material_base.strip().upper(),
+                "cond": data.condicion_uso,
+                "gran": data.granulometria_o_mezcla,
+                "phmin": data.ph_objetivo_min,
+                "phmax": data.ph_objetivo_max,
+                "ce": data.ce_max_lavado_ms,
+                "ret": data.retencion_humedad_pct,
+                "prov": data.proveedor_referencia,
+                "car": data.caracteristicas,
+            },
+        )
+    ).mappings().first()
+    created = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="config_maestra", accion="CREAR_SUSTRATO",
+        tipo_entidad="cat_sustratos", id_entidad=str(created["id"]), datos_despues=created,
+    )
+    await db.commit()
+    return created
