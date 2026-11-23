@@ -13,6 +13,7 @@ import {
 import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
 import { exportObjectsToCsv } from "../utils/exportCsv";
+import { AumentosFiniquitoExpedientePanel } from "./AumentosFiniquitoExpedientePanel";
 
 interface TrabajadorRow {
   relacion_id: string;
@@ -42,6 +43,7 @@ interface TabuladorRow {
 }
 
 export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
+  const [innerTab, setInnerTab] = useState<"directorio" | "aumentos" | "finiquito" | "expedientes">("directorio");
   const [trabajadores, setTrabajadores] = useState<TrabajadorRow[]>([]);
   const [resumen, setResumen] = useState({
     total_activos: 0,
@@ -185,6 +187,34 @@ export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
         </div>
       </div>
 
+      {/* Selector interno Administración de Personal */}
+      <div className="flex flex-wrap gap-1.5 bg-slate-100 p-1.5 rounded-xl border border-slate-200 text-xs font-bold">
+        {[
+          { id: "directorio", label: "Plantilla y Tabulador" },
+          { id: "aumentos", label: "Políticas y Cálculo de Aumentos" },
+          { id: "finiquito", label: "Calculadora Finiquito LFT" },
+          { id: "expedientes", label: "Expedientes de Personal" },
+        ].map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setInnerTab(t.id as typeof innerTab)}
+            className={`px-3 py-1.5 rounded-lg transition ${
+              innerTab === t.id ? "bg-white text-emerald-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {innerTab !== "directorio" ? (
+        <AumentosFiniquitoExpedientePanel
+          session={session}
+          trabajadores={trabajadores}
+          mode={innerTab}
+        />
+      ) : (
+        <>
       {/* Plantilla de Trabajadores */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-4 py-3 bg-slate-50 border-b flex flex-wrap items-center justify-between gap-2">
@@ -442,6 +472,8 @@ export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
           </table>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

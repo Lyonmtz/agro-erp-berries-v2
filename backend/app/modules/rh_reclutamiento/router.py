@@ -1933,3 +1933,430 @@ async def actualizar_nivel_tabulador(
     )
     await db.commit()
     return updated
+
+
+# ============================================================================
+# 5. POLITICAS DE AUMENTO, CALCULO DE INCREMENTOS, FINIQUITO LFT Y EXPEDIENTES
+# ============================================================================
+
+
+EXPEDIENTE_ACTIVO_DOCS = [
+    "INE", "CURP", "CSF_RFC", "NSS_IMSS", "COMPROBANTE_DOMICILIO",
+    "ACTA_NACIMIENTO", "CERTIFICADO_MEDICO", "CONTRATO_FIRMADO",
+    "INDUCCION_PRIMUSGFS", "BENEFICIARIOS_ART501",
+]
+
+
+class PoliticaAumentoUpdateIn(BaseModel):
+    nombre: str = Field(..., min_length=3, max_length=140)
+    porcentaje_min_pct: float = Field(..., ge=0, le=100)
+    porcentaje_max_pct: float = Field(..., ge=0, le=100)
+    antiguedad_minima_meses: int = Field(0, ge=0)
+    requiere_aprobacion_direccion: bool = True
+    criterios: str = Field(..., min_length=5)
+
+
+class RegistrarIncrementoIn(BaseModel):
+    relacion_laboral_id: str
+    politica_id: int
+    salario_diario_anterior: float = Field(..., gt=0)
+    porcentaje_aplicado: float = Field(..., gt=0, le=100)
+    fecha_efectiva: date = Field(default_factory=date.today)
+    motivo: str = Field(..., min_length=4)
+
+
+class CalcularFiniquitoLftIn(BaseModel):
+    relacion_laboral_id: str
+    salario_diario: float = Field(..., gt=0)
+    fecha_baja: date = Field(default_factory=date.today)
+    dias_trabajados_pendientes: float = Field(0.0, ge=0, le=31)
+    causa_baja: str = Field(
+        "RENUNCIA_VOLUNTARIA",
+        pattern="^(RENUNCIA_VOLUNTARIA|TERMINO_TEMPORADA|DESPIDO_JUSTIFICADO|DESPIDO_INJUSTIFICADO)$",
+    )
+    descargar_pdf: bool = False
+
+
+class ActualizarExpedienteTrabajadorIn(BaseModel):
+    tipo_documento: str = Field(
+        ...,
+        pattern="^(INE|CURP|CSF_RFC|NSS_IMSS|COMPROBANTE_DOMICILIO|ACTA_NACIMIENTO|CERTIFICADO_MEDICO|CONTRATO_FIRMADO|INDUCCION_PRIMUSGFS|BENEFICIARIOS_ART501)$",
+    )
+    estatus: str = Field(..., pattern="^(PENDIENTE|RECIBIDO|VALIDADO|NO_APLICA)$")
+    observaciones: Optional[str] = None
+
+
+def _dias_vacaciones_lft_dignas(anios_antiguedad: float) -> int:
+    """Tabla LFT Mexico Vacaciones Dignas (Art. 76 vigente)."""
+    if anios_antiguedad <= 1:
+        return 12
+    if anios_antiguedad <= 2:
+        return 14
+    if anios_antiguedad <= 3:
+        return 16
+    if anios_antiguedad <= 4:
+        return 18
+    if anios_antiguedad <= 5:
+        return 20
+    return 22
+
+
+@rh_router.get("/personal/politicas-aumento")
+async def listar_politicas_aumento(
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id, codigo_politica, nombre, empresa_aplicable, tipo_incremento,
+                       porcentaje_min_pct::float, porcentaje_max_pct::float,
+                       antiguedad_minima_meses, requiere_aprobacion_direccion, criterios, activo
+                FROM politicas_aumento_salarial
+                WHERE activo = TRUE
+                ORDER BY id
+                """
+            )
+        )
+    ]
+    return {"count": len(rows), "items": rows}
+
+
+@rh_router.put("/personal/politicas-aumento/{politica_id}")
+async def actualizar_politica_aumento(
+    politica_id: int,
+    data: PoliticaAumentoUpdateIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    if data.porcentaje_max_pct < data.porcentaje_min_pct:
+        raise HTTPException(status_code=422, detail="El porcentaje máximo no puede ser menor al mínimo.")
+    row = (
+        await db.execute(
+            text(
+                """
+                UPDATE politicas_aumento_salarial
+                   SET nombre = :nom,
+                       porcentaje_min_pct = :pmin,
+                       porcentaje_max_pct = :pmax,
+                       antiguedad_minima_meses = :ant,
+                       requiere_aprobacion_direccion = :req,
+                       criterios = :crit,
+                       actualizado_en = NOW()
+                 WHERE id = :pid
+                RETURNING id, codigo_politica, nombre, porcentaje_min_pct::float, porcentaje_max_pct::float,
+                          antiguedad_minima_meses, requiere_aprobacion_direccion, criterios
+                """
+            ),
+            {
+                "pid": politica_id,
+                "nom": data.nombre.strip(),
+                "pmin": data.porcentaje_min_pct,
+                "pmax": data.porcentaje_max_pct,
+                "ant": data.antiguedad_minima_meses,
+                "req": data.requiere_aprobacion_direccion,
+                "crit": data.criterios.strip(),
+            },
+        )
+    ).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Política de aumento no encontrada.")
+    updated = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="ACTUALIZAR_POLITICA_AUMENTO",
+        tipo_entidad="politicas_aumento_salarial", id_entidad=str(politica_id), datos_despues=updated,
+    )
+    await db.commit()
+    return updated
+
+
+@rh_router.get("/personal/incrementos")
+async def listar_incrementos_salariales(
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT
+                    h.id::text, h.relacion_laboral_id::text, rl.numero_empleado,
+                    TRIM(p.nombre || ' ' || p.apellido_paterno) AS nombre_completo,
+                    pol.codigo_politica, pol.nombre AS politica_nombre,
+                    h.salario_diario_anterior::float, h.porcentaje_aplicado::float,
+                    h.salario_diario_nuevo::float, h.diferencia_diaria::float,
+                    h.impacto_mensual_estimado::float, h.fecha_efectiva::text,
+                    h.motivo, h.estatus
+                FROM historial_incrementos_salariales h
+                JOIN relaciones_laborales rl ON rl.id = h.relacion_laboral_id
+                JOIN personas p ON p.id = rl.persona_id
+                JOIN politicas_aumento_salarial pol ON pol.id = h.politica_id
+                ORDER BY h.creado_en DESC
+                LIMIT 100
+                """
+            )
+        )
+    ]
+    return {"count": len(rows), "items": rows}
+
+
+@rh_router.post("/personal/incrementos", status_code=status.HTTP_201_CREATED)
+async def calcular_y_registrar_incremento(
+    data: RegistrarIncrementoIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    rid = _uuid(data.relacion_laboral_id, "relacion_laboral_id")
+    rel = (
+        await db.execute(
+            text("SELECT id, empresa_id, numero_empleado FROM relaciones_laborales WHERE id = CAST(:rid AS UUID)"),
+            {"rid": rid},
+        )
+    ).mappings().first()
+    if not rel:
+        raise HTTPException(status_code=404, detail="Relación laboral no encontrada.")
+
+    pol = (
+        await db.execute(
+            text("SELECT * FROM politicas_aumento_salarial WHERE id = :pid AND activo = TRUE"),
+            {"pid": data.politica_id},
+        )
+    ).mappings().first()
+    if not pol:
+        raise HTTPException(status_code=404, detail="Política de aumento no encontrada.")
+
+    sal_ant = Decimal(str(data.salario_diario_anterior)).quantize(Decimal("0.01"))
+    pct = Decimal(str(data.porcentaje_aplicado)).quantize(Decimal("0.01"))
+    sal_nvo = (sal_ant * (Decimal("1") + pct / Decimal("100"))).quantize(Decimal("0.01"))
+    dif_diaria = (sal_nvo - sal_ant).quantize(Decimal("0.01"))
+    impacto_mensual = (dif_diaria * Decimal("30.4")).quantize(Decimal("0.01"))
+
+    fuera_rango = (pct < Decimal(str(pol["porcentaje_min_pct"]))) or (pct > Decimal(str(pol["porcentaje_max_pct"])))
+    estatus_calc = "PROPUESTO" if (pol["requiere_aprobacion_direccion"] or fuera_rango) else "APROBADO"
+
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO historial_incrementos_salariales (
+                    relacion_laboral_id, politica_id, salario_diario_anterior, porcentaje_aplicado,
+                    salario_diario_nuevo, diferencia_diaria, impacto_mensual_estimado,
+                    fecha_efectiva, motivo, estatus, registrado_por_usuario_id
+                ) VALUES (
+                    CAST(:rid AS UUID), :pid, :sant, :pct,
+                    :snvo, :dif, :imp, :fef, :mot, :est, CAST(:uid AS UUID)
+                )
+                RETURNING
+                    id::text, salario_diario_anterior::float, porcentaje_aplicado::float,
+                    salario_diario_nuevo::float, diferencia_diaria::float,
+                    impacto_mensual_estimado::float, fecha_efectiva::text, estatus
+                """
+            ),
+            {
+                "rid": rid,
+                "pid": data.politica_id,
+                "sant": sal_ant,
+                "pct": pct,
+                "snvo": sal_nvo,
+                "dif": dif_diaria,
+                "imp": impacto_mensual,
+                "fef": data.fecha_efectiva,
+                "mot": data.motivo.strip(),
+                "est": estatus_calc,
+                "uid": actor.usuario_id,
+            },
+        )
+    ).mappings().first()
+    created = dict(row)
+    created["fuera_de_rango_politica"] = fuera_rango
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="REGISTRAR_INCREMENTO_SALARIAL",
+        tipo_entidad="historial_incrementos_salariales", id_entidad=created["id"],
+        empresa_id=rel["empresa_id"], datos_despues=created,
+    )
+    await db.commit()
+    return created
+
+
+@rh_router.post("/personal/finiquitos/calcular")
+async def calcular_finiquito_lft(
+    data: CalcularFiniquitoLftIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rid = _uuid(data.relacion_laboral_id, "relacion_laboral_id")
+    rel = (
+        await db.execute(
+            text(
+                """
+                SELECT rl.numero_empleado, rl.fecha_ingreso, e.razon_social,
+                       TRIM(p.nombre || ' ' || p.apellido_paterno || ' ' || COALESCE(p.apellido_materno, '')) AS nombre_completo,
+                       p.curp, pu.titulo AS puesto
+                FROM relaciones_laborales rl
+                JOIN personas p ON p.id = rl.persona_id
+                JOIN empresas e ON e.id = rl.empresa_id
+                JOIN puestos pu ON pu.id = rl.puesto_nominal_id
+                WHERE rl.id = CAST(:rid AS UUID)
+                """
+            ),
+            {"rid": rid},
+        )
+    ).mappings().first()
+    if not rel:
+        raise HTTPException(status_code=404, detail="Relación laboral no encontrada.")
+
+    dias_antiguedad = max((data.fecha_baja - rel["fecha_ingreso"]).days, 1)
+    anios_antiguedad = round(dias_antiguedad / 365.0, 4)
+
+    inicio_anio = date(data.fecha_baja.year, 1, 1)
+    dias_anio_actual = max((data.fecha_baja - max(rel["fecha_ingreso"], inicio_anio)).days + 1, 1)
+    proporcion_anio = min(dias_anio_actual / 365.0, 1.0)
+
+    sd = Decimal(str(data.salario_diario))
+    pago_dias_pendientes = (sd * Decimal(str(data.dias_trabajados_pendientes))).quantize(Decimal("0.01"))
+    aguinaldo_prop = (sd * Decimal("15") * Decimal(str(proporcion_anio))).quantize(Decimal("0.01"))
+
+    dias_vac_anual = _dias_vacaciones_lft_dignas(anios_antiguedad)
+    vacaciones_prop = (sd * Decimal(str(dias_vac_anual)) * Decimal(str(proporcion_anio))).quantize(Decimal("0.01"))
+    prima_vacacional = (vacaciones_prop * Decimal("0.25")).quantize(Decimal("0.01"))
+
+    indemnizacion_90d = Decimal("0.00")
+    prima_antiguedad = Decimal("0.00")
+    if data.causa_baja == "DESPIDO_INJUSTIFICADO":
+        indemnizacion_90d = (sd * Decimal("90")).quantize(Decimal("0.01"))
+        prima_antiguedad = (sd * Decimal("12") * Decimal(str(anios_antiguedad))).quantize(Decimal("0.01"))
+
+    total_neto = (
+        pago_dias_pendientes + aguinaldo_prop + vacaciones_prop + prima_vacacional + indemnizacion_90d + prima_antiguedad
+    ).quantize(Decimal("0.01"))
+
+    result = {
+        "relacion_laboral_id": rid,
+        "numero_empleado": rel["numero_empleado"],
+        "nombre_completo": rel["nombre_completo"],
+        "curp": rel["curp"],
+        "empresa": rel["razon_social"],
+        "puesto": rel["puesto"],
+        "fecha_ingreso": rel["fecha_ingreso"].isoformat(),
+        "fecha_baja": data.fecha_baja.isoformat(),
+        "dias_antiguedad": dias_antiguedad,
+        "causa_baja": data.causa_baja,
+        "salario_diario": float(sd),
+        "desglose": {
+            "dias_trabajados_pendientes": float(pago_dias_pendientes),
+            "aguinaldo_proporcional_15d": float(aguinaldo_prop),
+            "vacaciones_proporcionales_lft": float(vacaciones_prop),
+            "prima_vacacional_25_pct": float(prima_vacacional),
+            "indemnizacion_90_dias": float(indemnizacion_90d),
+            "prima_antiguedad_12d_anio": float(prima_antiguedad),
+        },
+        "total_finiquito_mxn": float(total_neto),
+    }
+
+    if data.descargar_pdf:
+        d = result["desglose"]
+        lines = [
+            f"CALCULO DE FINIQUITO / LIQUIDACION LFT MEXICO - {rel['numero_empleado']}",
+            f"Empresa: {rel['razon_social']}",
+            f"Trabajador: {rel['nombre_completo']} | CURP: {rel['curp']}",
+            f"Puesto: {rel['puesto']} | Causa: {data.causa_baja}",
+            f"Fecha Ingreso: {result['fecha_ingreso']} | Fecha Baja: {result['fecha_baja']} ({dias_antiguedad} dias)",
+            f"Salario Diario Base: ${float(sd):,.2f} MXN",
+            "",
+            "DESGLOSE DE CONCEPTOS (MXN):",
+            f"  - Dias trabajados pendientes:       ${d['dias_trabajados_pendientes']:,.2f}",
+            f"  - Aguinaldo proporcional (15 d):    ${d['aguinaldo_proporcional_15d']:,.2f}",
+            f"  - Vacaciones dignas ({dias_vac_anual} d/anio):    ${d['vacaciones_proporcionales_lft']:,.2f}",
+            f"  - Prima vacacional (25%):           ${d['prima_vacacional_25_pct']:,.2f}",
+            f"  - Indemnizacion 90 dias:            ${d['indemnizacion_90_dias']:,.2f}",
+            f"  - Prima de antiguedad (12 d/anio):  ${d['prima_antiguedad_12d_anio']:,.2f}",
+            "",
+            f"TOTAL NETO ESTIMADO A PAGAR:          ${result['total_finiquito_mxn']:,.2f} MXN",
+        ]
+        pdf_bytes = build_pdf_bytes(f"Finiquito LFT {rel['numero_empleado']}", "\n".join(lines))
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="Finiquito_LFT_{rel["numero_empleado"]}.pdf"'},
+        )
+
+    return result
+
+
+@rh_router.get("/personal/plantilla/{relacion_id}/expediente")
+async def obtener_expediente_trabajador(
+    relacion_id: str,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rid = _uuid(relacion_id, "relacion_id")
+    for doc_tipo in EXPEDIENTE_ACTIVO_DOCS:
+        await db.execute(
+            text(
+                """
+                INSERT INTO expedientes_trabajadores_docs (relacion_laboral_id, tipo_documento, estatus)
+                VALUES (CAST(:rid AS UUID), :tdoc, 'PENDIENTE')
+                ON CONFLICT (relacion_laboral_id, tipo_documento) DO NOTHING
+                """
+            ),
+            {"rid": rid, "tdoc": doc_tipo},
+        )
+    await db.commit()
+
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id::text, tipo_documento, estatus, observaciones, actualizado_en::text
+                FROM expedientes_trabajadores_docs
+                WHERE relacion_laboral_id = CAST(:rid AS UUID)
+                ORDER BY tipo_documento
+                """
+            ),
+            {"rid": rid},
+        )
+    ]
+    validados = sum(1 for r in rows if r["estatus"] in ("VALIDADO", "NO_APLICA"))
+    pct = round((validados / len(rows)) * 100.0, 1) if rows else 0.0
+    return {"relacion_laboral_id": rid, "cumplimiento_pct": pct, "documentos": rows}
+
+
+@rh_router.put("/personal/plantilla/{relacion_id}/expediente")
+async def actualizar_documento_expediente_trabajador(
+    relacion_id: str,
+    data: ActualizarExpedienteTrabajadorIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rid = _uuid(relacion_id, "relacion_id")
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO expedientes_trabajadores_docs (
+                    relacion_laboral_id, tipo_documento, estatus, observaciones, actualizado_por_usuario_id, actualizado_en
+                ) VALUES (
+                    CAST(:rid AS UUID), :tdoc, :est, :obs, CAST(:uid AS UUID), NOW()
+                )
+                ON CONFLICT (relacion_laboral_id, tipo_documento) DO UPDATE SET
+                    estatus = EXCLUDED.estatus,
+                    observaciones = COALESCE(EXCLUDED.observaciones, expedientes_trabajadores_docs.observaciones),
+                    actualizado_por_usuario_id = CAST(:uid AS UUID),
+                    actualizado_en = NOW()
+                RETURNING id::text, tipo_documento, estatus, observaciones
+                """
+            ),
+            {"rid": rid, "tdoc": data.tipo_documento, "est": data.estatus, "obs": data.observaciones, "uid": actor.usuario_id},
+        )
+    ).mappings().first()
+    updated = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="ACTUALIZAR_EXPEDIENTE_TRABAJADOR",
+        tipo_entidad="expedientes_trabajadores_docs", id_entidad=updated["id"], datos_despues=updated,
+    )
+    await db.commit()
+    return updated

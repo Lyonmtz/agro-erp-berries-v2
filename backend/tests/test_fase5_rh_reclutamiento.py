@@ -461,3 +461,82 @@ async def test_fase5_curp_obligatoria_actualiza_activa_y_crea_reingreso_otro_per
     assert s3["solicitud_anterior_id"] == s1["id"]
     assert "REINGRESO" in (s3["alerta_reingreso"] or "")
 
+
+@pytest.mark.asyncio
+async def test_fase5_politicas_aumento_calculo_incremento_finiquito_lft_y_expediente_activo(
+    async_client: AsyncClient,
+):
+    headers = await _login_admin(async_client)
+
+    # 1) Plantilla activa + tabulador + 4 politicas de aumento
+    r_pl = await async_client.get("/api/v1/rh/personal/plantilla", headers=headers)
+    assert r_pl.status_code == 200, r_pl.text
+    trabajador = r_pl.json()["items"][0]
+
+    r_pol = await async_client.get("/api/v1/rh/personal/politicas-aumento", headers=headers)
+    assert r_pol.status_code == 200, r_pol.text
+    assert len(r_pol.json()["items"]) == 4
+    pol_merito = next(p for p in r_pol.json()["items"] if p["codigo_politica"] == "POL-MERITO-PROD")
+
+    # 2) Registrar calculo de incremento salarial (+6% sobre $330 -> $349.80)
+    r_inc = await async_client.post(
+        "/api/v1/rh/personal/incrementos",
+        headers=headers,
+        json={
+            "relacion_laboral_id": trabajador["relacion_id"],
+            "politica_id": pol_merito["id"],
+            "salario_diario_anterior": 330.00,
+            "porcentaje_aplicado": 6.0,
+            "motivo": "Productividad sobresaliente en temporada",
+        },
+    )
+    assert r_inc.status_code == 201, r_inc.text
+    assert r_inc.json()["salario_diario_nuevo"] == 349.8
+    assert r_inc.json()["fuera_de_rango_politica"] is False
+
+    # 3) Calcular Finiquito LFT (JSON + PDF)
+    r_fin = await async_client.post(
+        "/api/v1/rh/personal/finiquitos/calcular",
+        headers=headers,
+        json={
+            "relacion_laboral_id": trabajador["relacion_id"],
+            "salario_diario": 349.80,
+            "dias_trabajados_pendientes": 5,
+            "causa_baja": "RENUNCIA_VOLUNTARIA",
+            "descargar_pdf": False,
+        },
+    )
+    assert r_fin.status_code == 200, r_fin.text
+    assert r_fin.json()["total_finiquito_mxn"] > 1749.0
+
+    r_fin_pdf = await async_client.post(
+        "/api/v1/rh/personal/finiquitos/calcular",
+        headers=headers,
+        json={
+            "relacion_laboral_id": trabajador["relacion_id"],
+            "salario_diario": 349.80,
+            "dias_trabajados_pendientes": 5,
+            "causa_baja": "RENUNCIA_VOLUNTARIA",
+            "descargar_pdf": True,
+        },
+    )
+    assert r_fin_pdf.status_code == 200
+    assert r_fin_pdf.content.startswith(b"%PDF-1.4")
+
+    # 4) Expediente digital del trabajador activo (10 docs) y validacion de INE
+    r_exp = await async_client.get(
+        f"/api/v1/rh/personal/plantilla/{trabajador['relacion_id']}/expediente",
+        headers=headers,
+    )
+    assert r_exp.status_code == 200, r_exp.text
+    assert len(r_exp.json()["documentos"]) == 10
+
+    r_upd = await async_client.put(
+        f"/api/v1/rh/personal/plantilla/{trabajador['relacion_id']}/expediente",
+        headers=headers,
+        json={"tipo_documento": "INE", "estatus": "VALIDADO"},
+    )
+    assert r_upd.status_code == 200, r_upd.text
+    assert r_upd.json()["estatus"] == "VALIDADO"
+
+

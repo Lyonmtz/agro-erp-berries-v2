@@ -49,6 +49,7 @@ services:
       - ./database/15_schema_fase8_9_liquidaciones_almacen_mantenimiento.sql:/docker-entrypoint-initdb.d/15_schema_fase8_9_liquidaciones_almacen_mantenimiento.sql:ro
       - ./database/16_schema_curp_reingreso_rh.sql:/docker-entrypoint-initdb.d/16_schema_curp_reingreso_rh.sql:ro
       - ./database/17_schema_perfil_completo_solicitud_rh.sql:/docker-entrypoint-initdb.d/17_schema_perfil_completo_solicitud_rh.sql:ro
+      - ./database/18_schema_politicas_aumentos_expedientes_rh.sql:/docker-entrypoint-initdb.d/18_schema_politicas_aumentos_expedientes_rh.sql:ro
       - ./database_test_init/99_mark_disposable_test.sql:/docker-entrypoint-initdb.d/99_mark_disposable_test.sql:ro
     ports:
       - "${TEST_POSTGRES_HOST_PORT:-5436}:5432"

@@ -132,6 +132,8 @@ async def db_session(verified_test_engine: AsyncEngine) -> AsyncGenerator[AsyncS
             await session.execute(text("DELETE FROM embarques_logistica"))
             await session.execute(text("DELETE FROM tarimas_empaque"))
             # Limpieza controlada de tablas transaccionales/test de Fase 5 (RH, reclutamiento, plantillas)
+            await session.execute(text("DELETE FROM expedientes_trabajadores_docs"))
+            await session.execute(text("DELETE FROM historial_incrementos_salariales"))
             await session.execute(text("DELETE FROM documentos_emitidos_rh"))
             await session.execute(text("DELETE FROM expedientes_documentos"))
             await session.execute(text("DELETE FROM evaluaciones_candidatos"))
