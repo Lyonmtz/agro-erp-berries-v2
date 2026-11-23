@@ -1734,3 +1734,202 @@ async def contratar_candidato_a_empleado_activo(
     )
     await db.commit()
     return out
+
+
+# ============================================================================
+# 4. ADMINISTRACION DE PERSONAL: PLANTILLA DE TRABAJADORES Y TABULADOR SUELDOS
+# ============================================================================
+
+
+class ActualizarEstatusPersonalIn(BaseModel):
+    estatus: str = Field(..., pattern="^(PREALTA|ACTIVO|INCAPACIDAD|SUSPENDIDO|BAJA|REINGRESO_PENDIENTE)$")
+
+
+class ActualizarTabuladorNivelIn(BaseModel):
+    nombre_nivel: str = Field(..., min_length=3, max_length=80)
+    tipo_pago_default: str = Field(..., pattern="^(JORNAL|DESTAJO|MIXTO|FIJO_MENSUAL)$")
+    salario_minimo_diario: float = Field(..., gt=0)
+    salario_maximo_diario: float = Field(..., gt=0)
+    aplica_bono_productividad: bool = False
+    descripcion_reglas: Optional[str] = None
+
+
+@rh_router.get("/personal/plantilla")
+async def listar_plantilla_personal(
+    empresa_clave: Optional[str] = Query(None),
+    circuito_pago: Optional[str] = Query(None),
+    estatus: Optional[str] = Query(None),
+    q: Optional[str] = Query(None),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    clauses = ["1=1"]
+    params: Dict[str, Any] = {}
+    if empresa_clave:
+        clauses.append("e.clave = :emp")
+        params["emp"] = empresa_clave.strip().upper()
+    if circuito_pago:
+        clauses.append("rl.circuito_pago = :circ")
+        params["circ"] = circuito_pago.strip().upper()
+    if estatus:
+        clauses.append("rl.estatus = :est")
+        params["est"] = estatus.strip().upper()
+    if q:
+        clauses.append(
+            "(p.nombre ILIKE :q OR p.apellido_paterno ILIKE :q OR p.curp ILIKE :q OR rl.numero_empleado ILIKE :q)"
+        )
+        params["q"] = f"%{q.strip()}%"
+
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                f"""
+                SELECT
+                    rl.id::text AS relacion_id,
+                    p.id::text AS persona_id,
+                    rl.numero_empleado,
+                    TRIM(p.nombre || ' ' || p.apellido_paterno || ' ' || COALESCE(p.apellido_materno, '')) AS nombre_completo,
+                    p.curp,
+                    e.clave AS empresa_clave,
+                    rl.circuito_pago,
+                    pu.titulo AS puesto_titulo,
+                    tn.nombre_nivel AS nivel_tabulador,
+                    rl.fecha_ingreso::text,
+                    rl.fecha_baja::text,
+                    rl.estatus,
+                    p.clave_interna_qr
+                FROM relaciones_laborales rl
+                JOIN personas p ON p.id = rl.persona_id
+                JOIN empresas e ON e.id = rl.empresa_id
+                JOIN puestos pu ON pu.id = rl.puesto_nominal_id
+                JOIN tabulador_niveles tn ON tn.id = pu.tabulador_id
+                WHERE {' AND '.join(clauses)}
+                ORDER BY rl.estatus = 'ACTIVO' DESC, rl.fecha_ingreso DESC, rl.numero_empleado
+                LIMIT 200
+                """
+            ),
+            params,
+        )
+    ]
+
+    tot = (
+        await db.execute(
+            text(
+                """
+                SELECT
+                    COUNT(*) FILTER (WHERE estatus = 'ACTIVO') AS total_activos,
+                    COUNT(*) FILTER (WHERE estatus = 'ACTIVO' AND circuito_pago = 'IMSS_MERQRY') AS activos_imss_merqry,
+                    COUNT(*) FILTER (WHERE estatus = 'ACTIVO' AND circuito_pago = 'ESPECIAL_CONTABILIDAD') AS activos_especial_contabilidad,
+                    COUNT(*) FILTER (WHERE estatus = 'BAJA') AS bajas_total
+                FROM relaciones_laborales
+                """
+            )
+        )
+    ).mappings().first()
+
+    return {"resumen": dict(tot) if tot else {}, "count": len(rows), "items": rows}
+
+
+@rh_router.patch("/personal/plantilla/{relacion_id}/estatus")
+async def actualizar_estatus_trabajador(
+    relacion_id: str,
+    data: ActualizarEstatusPersonalIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    rid = _uuid(relacion_id, "relacion_id")
+    row = (
+        await db.execute(
+            text(
+                """
+                UPDATE relaciones_laborales
+                   SET estatus = :est,
+                       fecha_baja = CASE WHEN :est = 'BAJA' THEN CURRENT_DATE ELSE NULL END
+                 WHERE id = CAST(:rid AS UUID)
+                RETURNING id::text AS relacion_id, numero_empleado, estatus, fecha_baja::text, empresa_id
+                """
+            ),
+            {"rid": rid, "est": data.estatus},
+        )
+    ).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Relación laboral no encontrada.")
+    updated = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="CAMBIAR_ESTATUS_TRABAJADOR",
+        tipo_entidad="relaciones_laborales", id_entidad=rid,
+        empresa_id=updated["empresa_id"], datos_despues=updated,
+    )
+    await db.commit()
+    return updated
+
+
+@rh_router.get("/personal/tabulador")
+async def listar_tabulador_sueldos(
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id, nivel_numero, nombre_nivel, tipo_pago_default,
+                       salario_minimo_diario::float, salario_maximo_diario::float,
+                       aplica_bono_productividad, descripcion_reglas
+                FROM tabulador_niveles
+                ORDER BY nivel_numero
+                """
+            )
+        )
+    ]
+    return {"count": len(rows), "items": rows}
+
+
+@rh_router.put("/personal/tabulador/{nivel_id}")
+async def actualizar_nivel_tabulador(
+    nivel_id: int,
+    data: ActualizarTabuladorNivelIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    if data.salario_maximo_diario < data.salario_minimo_diario:
+        raise HTTPException(status_code=422, detail="El salario máximo diario no puede ser menor al mínimo.")
+    row = (
+        await db.execute(
+            text(
+                """
+                UPDATE tabulador_niveles
+                   SET nombre_nivel = :nom,
+                       tipo_pago_default = :tipo,
+                       salario_minimo_diario = :smin,
+                       salario_maximo_diario = :smax,
+                       aplica_bono_productividad = :bono,
+                       descripcion_reglas = COALESCE(:desc, descripcion_reglas)
+                 WHERE id = :nid
+                RETURNING id, nivel_numero, nombre_nivel, tipo_pago_default,
+                          salario_minimo_diario::float, salario_maximo_diario::float,
+                          aplica_bono_productividad, descripcion_reglas
+                """
+            ),
+            {
+                "nid": nivel_id,
+                "nom": data.nombre_nivel.strip(),
+                "tipo": data.tipo_pago_default,
+                "smin": data.salario_minimo_diario,
+                "smax": data.salario_maximo_diario,
+                "bono": data.aplica_bono_productividad,
+                "desc": data.descripcion_reglas,
+            },
+        )
+    ).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Nivel del tabulador no encontrado.")
+    updated = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="ACTUALIZAR_TABULADOR_SUELDOS",
+        tipo_entidad="tabulador_niveles", id_entidad=str(nivel_id), datos_despues=updated,
+    )
+    await db.commit()
+    return updated

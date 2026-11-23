@@ -17,6 +17,7 @@ import {
 import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
 import { exportObjectsToCsv } from "../utils/exportCsv";
+import { PersonalTabuladorPanel } from "./PersonalTabuladorPanel";
 
 interface Props {
   session: AuthSession;
@@ -120,7 +121,7 @@ interface PlantillaRh {
   fuente_documento: string | null;
 }
 
-type SubView = "pipeline" | "plantillas";
+type SubView = "pipeline" | "personal" | "plantillas";
 
 const DOC_STATUSES = ["PENDIENTE", "RECIBIDO", "VALIDADO", "NO_APLICA"] as const;
 const ESTADOS = [
@@ -468,7 +469,18 @@ export function RhRecruitmentView({ session }: Props) {
             }`}
           >
             <QrCode className="w-4 h-4" />
-            Pipeline &amp; Canales QR
+            Reclutamiento &amp; Canales QR
+          </button>
+          <button
+            onClick={() => setSubView("personal")}
+            className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+              subView === "personal"
+                ? "bg-emerald-800 text-white"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            Plantilla de Personal y Tabulador
           </button>
           <button
             onClick={() => setSubView("plantillas")}
@@ -497,7 +509,9 @@ export function RhRecruitmentView({ session }: Props) {
         </div>
       )}
 
-      {subView === "pipeline" ? (
+      {subView === "personal" ? (
+        <PersonalTabuladorPanel session={session} />
+      ) : subView === "pipeline" ? (
         <div className="space-y-4">
           {/* KPIs por canal QR */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
