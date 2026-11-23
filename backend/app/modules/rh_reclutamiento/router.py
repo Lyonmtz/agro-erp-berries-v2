@@ -9,6 +9,7 @@ Router FastAPI Fase 5:
 from datetime import date
 from decimal import Decimal
 import json
+import re
 from typing import Any, Dict, List, Optional
 import uuid
 
@@ -44,6 +45,7 @@ rh_router = APIRouter(
 AREAS_PATTERN = "^(PRODUCCION|COSECHA|MANTENIMIENTO|ADMINISTRATIVO)$"
 ESQUEMAS_PATTERN = "^(JORNAL|DESTAJO|SUELDO_FIJO|ESPECIAL_EFECTIVO)$"
 ESTADOS_SOLICITUD_PATTERN = "^(NUEVO|EN_SELECCION|PRUEBAS_APROBADAS|DOCUMENTACION|CONTRATADO|DESCARTADO)$"
+CURP_REGEX = re.compile(r"^[A-Z]{4}\d{6}[HM][A-Z]{5}[0-9A-Z]\d$")
 
 DEFAULT_CHECKLIST_DOCS = [
     ("INE", True),
@@ -67,7 +69,7 @@ class PublicSolicitudIn(BaseModel):
     telefono: Optional[str] = Field(None, min_length=7, max_length=30)
     telefono_whatsapp: Optional[str] = Field(None, min_length=7, max_length=30)
     email: Optional[str] = Field(None, max_length=120)
-    curp: Optional[str] = Field(None, max_length=18)
+    curp: str = Field(..., min_length=18, max_length=18, description="CURP mexicana obligatoria de 18 caracteres")
     rfc: Optional[str] = Field(None, max_length=13)
     nss: Optional[str] = Field(None, max_length=15)
     domicilio: Optional[str] = None
@@ -300,7 +302,144 @@ async def crear_solicitud_empleo_publica(
         raise HTTPException(status_code=422, detail="Debe proporcionar telefono o telefono_whatsapp (mínimo 7 dígitos).")
     loc_final = (data.localidad or data.municipio or "").strip() or None
 
+    curp_norm = re.sub(r"\s+", "", data.curp or "").upper()
+    if not CURP_REGEX.match(curp_norm):
+        raise HTTPException(
+            status_code=422,
+            detail="CURP inválida. Debe tener exactamente 18 caracteres con formato oficial mexicano (ej. PELJ950510HHGRZN01).",
+        )
+
     canal = sanitize_canal_origen(data.canal_origen or origen)
+
+    # 1) Si ya tiene una solicitud ABIERTA en el periodo actual -> actualizar datos sin duplicar
+    activa = (
+        await db.execute(
+            text(
+                """
+                SELECT id::text, folio, estado, es_reingreso, alerta_reingreso
+                FROM solicitudes_empleo
+                WHERE UPPER(curp) = :curp
+                  AND estado IN ('NUEVO', 'EN_SELECCION', 'PRUEBAS_APROBADAS', 'DOCUMENTACION')
+                ORDER BY creado_en DESC
+                LIMIT 1
+                """
+            ),
+            {"curp": curp_norm},
+        )
+    ).mappings().first()
+
+    if activa:
+        updated_row = (
+            await db.execute(
+                text(
+                    """
+                    UPDATE solicitudes_empleo
+                       SET empresa_preferida = :emp,
+                           nombre_completo = :nom,
+                           telefono = :tel,
+                           telefono_whatsapp = :tel,
+                           email = COALESCE(:email, email),
+                           rfc = COALESCE(:rfc, rfc),
+                           nss = COALESCE(:nss, nss),
+                           domicilio = COALESCE(:dom, domicilio),
+                           municipio = COALESCE(:mun, municipio),
+                           localidad = COALESCE(:loc, localidad),
+                           edad = COALESCE(:edad, edad),
+                           experiencia_berries = COALESCE(:exp, experiencia_berries),
+                           disponibilidad = COALESCE(:disp, disponibilidad),
+                           area_interes = :area,
+                           puesto_id = :pid,
+                           esquema_pago_propuesto = :esq,
+                           observaciones = COALESCE(:obs, observaciones),
+                           actualizado_en = NOW()
+                     WHERE id = CAST(:sid AS UUID)
+                    RETURNING
+                        id::text, folio, empresa_preferida, nombre_completo, telefono, telefono_whatsapp,
+                        curp, localidad, edad, experiencia_berries, disponibilidad,
+                        area_interes, puesto_id, canal_origen, esquema_pago_propuesto,
+                        estado, es_reingreso, alerta_reingreso, periodo_clave, creado_en::text
+                    """
+                ),
+                {
+                    "sid": activa["id"],
+                    "emp": data.empresa_preferida,
+                    "nom": data.nombre_completo.strip(),
+                    "tel": tel_final,
+                    "email": data.email.strip() if data.email else None,
+                    "rfc": data.rfc.strip().upper() if data.rfc else None,
+                    "nss": data.nss.strip() if data.nss else None,
+                    "dom": data.domicilio.strip() if data.domicilio else None,
+                    "mun": data.municipio.strip() if data.municipio else loc_final,
+                    "loc": loc_final,
+                    "edad": data.edad,
+                    "exp": data.experiencia_berries.strip() if data.experiencia_berries else None,
+                    "disp": data.disponibilidad.strip() if data.disponibilidad else None,
+                    "area": puesto["area_funcional"],
+                    "pid": puesto["id"],
+                    "esq": puesto["esquema_pago_base"],
+                    "obs": data.observaciones,
+                },
+            )
+        ).mappings().first()
+        await db.commit()
+        upd = dict(updated_row)
+        return {
+            **upd,
+            "puesto_nombre": puesto["nombre"],
+            "accion_curp": "ACTUALIZADA_SOLICITUD_ACTIVA",
+            "mensaje": (
+                f"Ya contabas con una solicitud activa ({upd['folio']}). "
+                "Actualizamos tus datos de contacto y puesto sin duplicar tu registro."
+            ),
+        }
+
+    # 2) Si NO tiene solicitud abierta, verificar historial previo (otro periodo o ex-colaborador)
+    prev_sol = (
+        await db.execute(
+            text(
+                """
+                SELECT id::text, folio, estado, periodo_clave, creado_en::date::text AS fecha
+                FROM solicitudes_empleo
+                WHERE UPPER(curp) = :curp
+                ORDER BY creado_en DESC
+                LIMIT 1
+                """
+            ),
+            {"curp": curp_norm},
+        )
+    ).mappings().first()
+
+    prev_persona = (
+        await db.execute(
+            text(
+                """
+                SELECT p.id::text, COUNT(rl.id) AS total_relaciones
+                FROM personas p
+                LEFT JOIN relaciones_laborales rl ON rl.persona_id = p.id
+                WHERE UPPER(p.curp) = :curp
+                GROUP BY p.id
+                LIMIT 1
+                """
+            ),
+            {"curp": curp_norm},
+        )
+    ).mappings().first()
+
+    es_reingreso = bool(prev_sol or prev_persona)
+    alerta_reingreso = None
+    solicitud_anterior_id = prev_sol["id"] if prev_sol else None
+    if es_reingreso:
+        partes_hist = []
+        if prev_sol:
+            partes_hist.append(
+                f"solicitud previa {prev_sol['folio']} ({prev_sol['estado']}, periodo {prev_sol['periodo_clave']})"
+            )
+        if prev_persona:
+            partes_hist.append(f"{prev_persona['total_relaciones']} relación(es) laboral(es) previa(s) en expediente")
+        alerta_reingreso = (
+            "REINGRESO DE OTRO PERIODO: " + " y ".join(partes_hist) + ". RH debe evaluar aceptación para el nuevo ciclo."
+        )
+
     seq_val = (await db.execute(text("SELECT nextval('seq_solicitud_empleo_folio')"))).scalar()
     folio = f"SOL-{date.today().year}-{int(seq_val):04d}"
 
@@ -313,19 +452,20 @@ async def crear_solicitud_empleo_publica(
                     curp, rfc, nss, domicilio, municipio, localidad, edad,
                     experiencia_berries, disponibilidad,
                     area_interes, puesto_id, canal_origen, esquema_pago_propuesto,
-                    estado, observaciones
+                    estado, es_reingreso, alerta_reingreso, solicitud_anterior_id, observaciones
                 ) VALUES (
                     :folio, :emp, :nom, :tel, :tel, :email,
                     :curp, :rfc, :nss, :dom, :mun, :loc, :edad,
                     :exp, :disp,
                     :area, :pid, :canal, :esq,
-                    'NUEVO', :obs
+                    'NUEVO', :reing, :alreing, CAST(:prev_id AS UUID), :obs
                 )
                 RETURNING
                     id::text, folio, empresa_preferida, nombre_completo, telefono, telefono_whatsapp,
-                    localidad, edad, experiencia_berries, disponibilidad,
+                    curp, localidad, edad, experiencia_berries, disponibilidad,
                     area_interes, puesto_id, canal_origen, esquema_pago_propuesto,
-                    estado, creado_en::text
+                    estado, es_reingreso, alerta_reingreso, periodo_clave,
+                    solicitud_anterior_id::text, creado_en::text
                 """
             ),
             {
@@ -334,7 +474,7 @@ async def crear_solicitud_empleo_publica(
                 "nom": data.nombre_completo.strip(),
                 "tel": tel_final,
                 "email": data.email.strip() if data.email else None,
-                "curp": data.curp.strip().upper() if data.curp else None,
+                "curp": curp_norm,
                 "rfc": data.rfc.strip().upper() if data.rfc else None,
                 "nss": data.nss.strip() if data.nss else None,
                 "dom": data.domicilio.strip() if data.domicilio else None,
@@ -347,6 +487,9 @@ async def crear_solicitud_empleo_publica(
                 "pid": puesto["id"],
                 "canal": canal,
                 "esq": puesto["esquema_pago_base"],
+                "reing": es_reingreso,
+                "alreing": alerta_reingreso,
+                "prev_id": solicitud_anterior_id,
                 "obs": data.observaciones,
             },
         )
@@ -374,10 +517,17 @@ async def crear_solicitud_empleo_publica(
         )
 
     await db.commit()
+    accion_curp = "NUEVO_PERIODO_REINGRESO" if es_reingreso else "NUEVA_SOLICITUD"
+    msg_out = (
+        f"Registro de reingreso creado para nuevo periodo con folio {folio}. RH evaluará tu aceptación."
+        if es_reingreso
+        else f"Solicitud registrada exitosamente con folio {folio}. Conserva este folio para seguimiento."
+    )
     return {
         **created,
         "puesto_nombre": puesto["nombre"],
-        "mensaje": f"Solicitud registrada exitosamente con folio {folio}. Conserva este folio para seguimiento.",
+        "accion_curp": accion_curp,
+        "mensaje": msg_out,
     }
 
 
@@ -720,7 +870,8 @@ async def listar_solicitudes_rh(
                     s.telefono, s.telefono_whatsapp, s.email, s.curp, s.rfc, s.nss, s.domicilio, s.municipio,
                     s.localidad, s.edad, s.experiencia_berries, s.disponibilidad,
                     s.area_interes, s.puesto_id, p.codigo AS puesto_codigo, p.nombre AS puesto_nombre,
-                    s.canal_origen, s.esquema_pago_propuesto, s.estado, s.observaciones,
+                    s.canal_origen, s.esquema_pago_propuesto, s.estado, s.es_reingreso,
+                    s.alerta_reingreso, s.periodo_clave, s.solicitud_anterior_id::text, s.observaciones,
                     s.persona_id::text, s.relacion_laboral_id::text, s.creado_en::text
                 FROM solicitudes_empleo s
                 JOIN puestos_perfiles p ON p.id = s.puesto_id
@@ -751,7 +902,8 @@ async def detalle_solicitud_rh(
                     s.telefono, s.telefono_whatsapp, s.email, s.curp, s.rfc, s.nss, s.domicilio, s.municipio,
                     s.localidad, s.edad, s.experiencia_berries, s.disponibilidad,
                     s.area_interes, s.puesto_id, p.codigo AS puesto_codigo, p.nombre AS puesto_nombre,
-                    s.canal_origen, s.esquema_pago_propuesto, s.estado, s.observaciones,
+                    s.canal_origen, s.esquema_pago_propuesto, s.estado, s.es_reingreso,
+                    s.alerta_reingreso, s.periodo_clave, s.solicitud_anterior_id::text, s.observaciones,
                     s.persona_id::text, s.relacion_laboral_id::text, s.creado_en::text
                 FROM solicitudes_empleo s
                 JOIN puestos_perfiles p ON p.id = s.puesto_id

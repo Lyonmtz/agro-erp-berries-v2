@@ -45,6 +45,9 @@ interface SolicitudItem {
   canal_origen: string;
   esquema_pago_propuesto: string;
   estado: string;
+  es_reingreso?: boolean;
+  alerta_reingreso?: string | null;
+  periodo_clave?: string;
   creado_en: string;
 }
 
@@ -601,9 +604,16 @@ export function RhRecruitmentView({ session }: Props) {
                   >
                     <div className="flex justify-between items-center gap-2">
                       <span className="font-mono text-xs font-bold text-emerald-800">{s.folio}</span>
-                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-800 text-[10px] font-bold">
-                        {s.estado}
-                      </span>
+                      <div className="flex items-center gap-1">
+                        {s.es_reingreso && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold">
+                            REINGRESO
+                          </span>
+                        )}
+                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-800 text-[10px] font-bold">
+                          {s.estado}
+                        </span>
+                      </div>
                     </div>
                     <div className="font-bold text-sm text-slate-900 mt-0.5">{s.nombre_completo}</div>
                     <div className="text-[11px] text-slate-600">
@@ -638,6 +648,11 @@ export function RhRecruitmentView({ session }: Props) {
                         {detalle.solicitud.puesto_nombre} ({detalle.solicitud.area_interes}) · Tel:{" "}
                         {detalle.solicitud.telefono}
                       </div>
+                      {detalle.solicitud.es_reingreso && detalle.solicitud.alerta_reingreso && (
+                        <div className="mt-2 p-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 text-[11px] font-semibold">
+                          {detalle.solicitud.alerta_reingreso}
+                        </div>
+                      )}
                     </div>
                     <select
                       value={detalle.solicitud.estado}

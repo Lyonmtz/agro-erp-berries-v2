@@ -27,6 +27,8 @@ interface SolicitudCreated {
   canal_origen: string;
   estado: string;
   puesto_nombre: string;
+  accion_curp?: "NUEVA_SOLICITUD" | "ACTUALIZADA_SOLICITUD_ACTIVA" | "NUEVO_PERIODO_REINGRESO";
+  es_reingreso?: boolean;
   mensaje: string;
 }
 
@@ -122,6 +124,11 @@ export function PublicRecruitmentPage() {
       setError("Selecciona un puesto de interés.");
       return;
     }
+    const curpClean = curp.replace(/\s+/g, "").toUpperCase();
+    if (!/^[A-Z]{4}\d{6}[HM][A-Z]{5}[0-9A-Z]\d$/.test(curpClean)) {
+      setError("Ingresa una CURP válida de 18 caracteres (ej. PELJ950510HHGRZN01).");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -137,7 +144,7 @@ export function PublicRecruitmentPage() {
           edad: edad ? Number(edad) : undefined,
           experiencia_berries: experienciaBerries.trim() || undefined,
           disponibilidad: disponibilidad || undefined,
-          curp: curp.trim() || undefined,
+          curp: curpClean,
           email: email.trim() || undefined,
           empresa_preferida: empresaPreferida,
           area_interes: area,
@@ -207,7 +214,11 @@ export function PublicRecruitmentPage() {
           <div className="bg-white rounded-2xl shadow-xl p-6 border-2 border-emerald-500 space-y-4 text-center">
             <CheckCircle2 className="w-14 h-14 text-emerald-600 mx-auto" />
             <h2 className="text-xl font-extrabold text-slate-900">
-              ¡Solicitud Registrada con Éxito!
+              {created.accion_curp === "ACTUALIZADA_SOLICITUD_ACTIVA"
+                ? "¡Datos Actualizados en tu Solicitud Vigente!"
+                : created.accion_curp === "NUEVO_PERIODO_REINGRESO"
+                ? "¡Solicitud de Reingreso Registrada!"
+                : "¡Solicitud Registrada con Éxito!"}
             </h2>
             <p className="text-sm text-slate-600">{created.mensaje}</p>
             <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 inline-flex flex-col items-center gap-2">
@@ -376,16 +387,21 @@ export function PublicRecruitmentPage() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  CURP (opcional)
+                  CURP (18 caracteres) *
                 </label>
                 <input
                   type="text"
+                  required
+                  minLength={18}
                   maxLength={18}
                   value={curp}
-                  onChange={(e) => setCurp(e.target.value.toUpperCase())}
-                  placeholder="18 caracteres"
+                  onChange={(e) => setCurp(e.target.value.replace(/\s+/g, "").toUpperCase())}
+                  placeholder="Ej. PELJ950510HHGRZN01"
                   className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm uppercase font-mono"
                 />
+                <p className="text-[10px] text-slate-500 mt-0.5">
+                  Si ya tienes solicitud activa actualizaremos tus datos; si eres de otro periodo se creará un nuevo registro de reingreso.
+                </p>
               </div>
 
               <div>

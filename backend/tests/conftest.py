@@ -251,7 +251,7 @@ async def db_session(verified_test_engine: AsyncEngine) -> AsyncGenerator[AsyncS
             await session.execute(text("DELETE FROM unidades_operativas WHERE clave LIKE 'TEST-%'"))
             await session.execute(text("DELETE FROM sucursales WHERE clave LIKE 'TEST-%'"))
             await session.execute(text("DELETE FROM relaciones_laborales WHERE numero_empleado LIKE 'TEST-%' OR numero_empleado LIKE 'ETL-%' OR numero_empleado LIKE 'RH2-%' OR numero_empleado LIKE 'RH5-%'"))
-            await session.execute(text("DELETE FROM personas WHERE curp LIKE 'TEST%' OR curp LIKE 'ETLP%' OR curp LIKE 'F2RH%' OR curp LIKE 'F5RH%'"))
+            await session.execute(text("DELETE FROM personas WHERE curp LIKE 'TEST%' OR curp LIKE 'ETLP%' OR curp LIKE 'F2RH%' OR curp LIKE 'F5RH%' OR curp LIKE 'FCRH%'"))
             await session.execute(text("DELETE FROM usuarios_roles WHERE usuario_id IN (SELECT id FROM usuarios WHERE username LIKE 'test.%')"))
             await session.execute(text("DELETE FROM usuarios WHERE username LIKE 'test.%'"))
             await session.execute(

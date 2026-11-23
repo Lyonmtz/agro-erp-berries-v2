@@ -97,6 +97,7 @@ async def test_fase5_flujo_publico_qr_origen_y_metricas_canales(
         json={
             "nombre_completo": "María Guadalupe Hernández",
             "telefono": "7721002233",
+            "curp": "HEGM950510MHGRZN01",
             "municipio": "Actopan",
             "empresa_preferida": "NFA",
             "area_interes": "COSECHA",
@@ -108,6 +109,7 @@ async def test_fase5_flujo_publico_qr_origen_y_metricas_canales(
     assert s1["folio"].startswith("SOL-")
     assert s1["canal_origen"] == "LONA_ACTOPAN_2026"
     assert s1["estado"] == "NUEVO"
+    assert s1["accion_curp"] == "NUEVA_SOLICITUD"
 
     # 3) Postulacion sin origen -> fallback DIRECTO
     r_sol2 = await async_client.post(
@@ -115,6 +117,7 @@ async def test_fase5_flujo_publico_qr_origen_y_metricas_canales(
         json={
             "nombre_completo": "José Luis Ramírez",
             "telefono": "7721004455",
+            "curp": "RALJ930412HHGRZN02",
             "municipio": "San Salvador",
             "empresa_preferida": "BIO",
             "area_interes": "COSECHA",
@@ -158,7 +161,7 @@ async def test_fase5_bateria_cosecha_bloqueo_c3_plantillas_versionadas_y_contrat
         json={
             "nombre_completo": "Pedro Antonio Cruz",
             "telefono": "7721110001",
-            "curp": "F5RH900101HHGRZN01",
+            "curp": "FCRH900101HHGRZN01",
             "domicilio": "Actopan, Hidalgo",
             "empresa_preferida": "NFA",
             "area_interes": "COSECHA",
@@ -174,7 +177,7 @@ async def test_fase5_bateria_cosecha_bloqueo_c3_plantillas_versionadas_y_contrat
         json={
             "nombre_completo": "Ana Laura Morales",
             "telefono": "7721110002",
-            "curp": "F5RH920202MHGRZN02",
+            "curp": "FCRH920202MHGRZN02",
             "domicilio": "Ixmiquilpan, Hidalgo",
             "empresa_preferida": "BIO",
             "area_interes": "COSECHA",
@@ -371,3 +374,90 @@ async def test_fase5_bateria_cosecha_bloqueo_c3_plantillas_versionadas_y_contrat
         )
     ).scalar()
     assert int(aud_cnt) >= 5
+
+
+@pytest.mark.asyncio
+async def test_fase5_curp_obligatoria_actualiza_activa_y_crea_reingreso_otro_periodo(
+    async_client: AsyncClient,
+):
+    headers = await _login_admin(async_client)
+    r_vac = await async_client.get("/api/v1/public/rh/vacantes", params={"area_funcional": "COSECHA"})
+    cosechador = next(v for v in r_vac.json()["vacantes"] if v["codigo"] == "COS-CORTADOR")
+
+    # 1) CURP invalida -> 422
+    r_bad = await async_client.post(
+        "/api/v1/public/rh/solicitud-empleo",
+        json={
+            "nombre_completo": "Luis Ángel Torres",
+            "telefono": "7729991111",
+            "curp": "INVALIDA1234567890",
+            "area_interes": "COSECHA",
+            "puesto_id": cosechador["id"],
+        },
+    )
+    assert r_bad.status_code == 422
+
+    # 2) Primera postulacion valida -> NUEVA_SOLICITUD
+    curp_valida = "TOAL940815HHGRZN05"
+    r1 = await async_client.post(
+        "/api/v1/public/rh/solicitud-empleo",
+        json={
+            "nombre_completo": "Luis Ángel Torres",
+            "telefono": "7729991111",
+            "curp": curp_valida,
+            "localidad": "Actopan",
+            "area_interes": "COSECHA",
+            "puesto_id": cosechador["id"],
+        },
+    )
+    assert r1.status_code == 201, r1.text
+    s1 = r1.json()
+    assert s1["accion_curp"] == "NUEVA_SOLICITUD"
+    assert s1["es_reingreso"] is False
+
+    # 3) Misma CURP mientras solicitud sigue abierta -> actualiza datos y conserva el mismo folio
+    r2 = await async_client.post(
+        "/api/v1/public/rh/solicitud-empleo",
+        json={
+            "nombre_completo": "Luis Ángel Torres",
+            "telefono": "7729992222",
+            "curp": curp_valida,
+            "localidad": "San Salvador",
+            "area_interes": "COSECHA",
+            "puesto_id": cosechador["id"],
+        },
+    )
+    assert r2.status_code == 201, r2.text
+    s2 = r2.json()
+    assert s2["accion_curp"] == "ACTUALIZADA_SOLICITUD_ACTIVA"
+    assert s2["folio"] == s1["folio"]
+    assert s2["telefono"] == "7729992222"
+    assert s2["localidad"] == "San Salvador"
+
+    # 4) Cerrar solicitud del periodo anterior (DESCARTADO) y volver a postular -> NUEVO_PERIODO_REINGRESO
+    r_close = await async_client.patch(
+        f"/api/v1/rh/candidatos/{s1['id']}/estado",
+        headers=headers,
+        json={"nuevo_estado": "DESCARTADO", "observaciones": "Cierre periodo anterior"},
+    )
+    assert r_close.status_code == 200, r_close.text
+
+    r3 = await async_client.post(
+        "/api/v1/public/rh/solicitud-empleo",
+        json={
+            "nombre_completo": "Luis Ángel Torres",
+            "telefono": "7729993333",
+            "curp": curp_valida,
+            "localidad": "Actopan",
+            "area_interes": "COSECHA",
+            "puesto_id": cosechador["id"],
+        },
+    )
+    assert r3.status_code == 201, r3.text
+    s3 = r3.json()
+    assert s3["accion_curp"] == "NUEVO_PERIODO_REINGRESO"
+    assert s3["folio"] != s1["folio"]
+    assert s3["es_reingreso"] is True
+    assert s3["solicitud_anterior_id"] == s1["id"]
+    assert "REINGRESO" in (s3["alerta_reingreso"] or "")
+
