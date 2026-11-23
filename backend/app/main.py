@@ -32,6 +32,7 @@ from app.modules.personal.router import router as personal_router
 from app.modules.prenomina.router import router as prenomina_router
 from app.modules.reclutamiento.router import router as reclutamiento_router
 from app.modules.rh_ciclo_vida.router import router as rh_ciclo_vida_router
+from app.modules.rh_industrias.router import router as rh_industrias_router
 from app.modules.rh_reclutamiento.router import public_router as rh_public_router, rh_router
 from app.modules.sync_offline.router import router as sync_router
 from app.modules.trasplante_recepcion.router import router as trasplante_router
@@ -70,6 +71,7 @@ app.include_router(almacen_mant_router)
 app.include_router(ejecutivo_router)
 app.include_router(config_maestra_router)
 app.include_router(rh_ciclo_vida_router)
+app.include_router(rh_industrias_router)
 
 
 class PostulacionIn(BaseModel):

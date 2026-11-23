@@ -56,7 +56,7 @@ def _uuid(raw: str, label: str) -> str:
 
 
 class AltaDirectaPersonalIn(BaseModel):
-    empresa_clave: str = Field("NFA", pattern="^(NFA|BIO)$")
+    empresa_clave: str = Field("NFA", min_length=2, max_length=20)
     circuito_pago: str = Field("IMSS_MERQRY", pattern="^(IMSS_MERQRY|ESPECIAL_CONTABILIDAD)$")
     numero_empleado: str = Field(..., min_length=3, max_length=30)
     curp: str = Field(..., min_length=18, max_length=18)

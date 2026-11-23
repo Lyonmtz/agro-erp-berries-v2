@@ -12,6 +12,7 @@ import {
 import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
 import type { TrabajadorLite } from "./AumentosFiniquitoExpedientePanel";
+import type { EmpresaTropicalizada } from "./IndustriaMultiEmpresaPanel";
 
 interface PuestoCatalogo {
   id: number;
@@ -102,11 +103,12 @@ interface ResumenCicloVida {
 interface Props {
   session: AuthSession;
   trabajadores: TrabajadorLite[];
+  empresas?: EmpresaTropicalizada[];
   mode: "alta_induccion" | "movimientos" | "incidencias" | "baja_formal";
   onRefreshPlantilla: () => Promise<void>;
 }
 
-export function CicloVidaPersonalPanel({ session, trabajadores, mode, onRefreshPlantilla }: Props) {
+export function CicloVidaPersonalPanel({ session, trabajadores, empresas = [], mode, onRefreshPlantilla }: Props) {
   const [selectedRelId, setSelectedRelId] = useState("");
   const [puestos, setPuestos] = useState<PuestoCatalogo[]>([]);
   const [kardex, setKardex] = useState<ResumenCicloVida | null>(null);
@@ -467,8 +469,18 @@ export function CicloVidaPersonalPanel({ session, trabajadores, mode, onRefreshP
             </h3>
             <div className="grid grid-cols-2 gap-2 text-xs">
               <select value={empClave} onChange={(e) => setEmpClave(e.target.value)} className="rounded-lg border px-2.5 py-1.5 bg-white">
-                <option value="NFA">NFA (Natura Farms)</option>
-                <option value="BIO">BIO (Bioberries)</option>
+                {empresas.length > 0 ? (
+                  empresas.map((em) => (
+                    <option key={em.empresa_clave} value={em.empresa_clave}>
+                      {em.empresa_clave} · {em.industria_codigo}
+                    </option>
+                  ))
+                ) : (
+                  <>
+                    <option value="NFA">NFA (Natura Farms)</option>
+                    <option value="BIO">BIO (Bioberries)</option>
+                  </>
+                )}
               </select>
               <select value={circuito} onChange={(e) => setCircuito(e.target.value)} className="rounded-lg border px-2.5 py-1.5 bg-white">
                 <option value="IMSS_MERQRY">IMSS / Merqry</option>
@@ -479,7 +491,15 @@ export function CicloVidaPersonalPanel({ session, trabajadores, mode, onRefreshP
               <input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre(s)" required className="rounded-lg border px-2.5 py-1.5" />
               <input value={apPat} onChange={(e) => setApPat(e.target.value)} placeholder="Apellido Paterno" required className="rounded-lg border px-2.5 py-1.5" />
               <input value={apMat} onChange={(e) => setApMat(e.target.value)} placeholder="Apellido Materno" className="rounded-lg border px-2.5 py-1.5" />
-              <input value={moduloAlta} onChange={(e) => setModuloAlta(e.target.value)} placeholder="Módulo / Cuadrilla" className="rounded-lg border px-2.5 py-1.5" />
+              <input
+                value={moduloAlta}
+                onChange={(e) => setModuloAlta(e.target.value)}
+                placeholder={
+                  empresas.find((em) => em.empresa_clave === empClave)?.etiqueta_unidad_efectiva ||
+                  "Unidad Operativa / Área"
+                }
+                className="rounded-lg border px-2.5 py-1.5"
+              />
               <select value={puestoAlta} onChange={(e) => setPuestoAlta(e.target.value)} className="col-span-2 rounded-lg border px-2.5 py-1.5 bg-white">
                 {puestos.map((p) => (
                   <option key={p.id} value={p.id}>

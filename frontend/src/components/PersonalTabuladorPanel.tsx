@@ -15,6 +15,7 @@ import type { AuthSession } from "../types";
 import { exportObjectsToCsv } from "../utils/exportCsv";
 import { AumentosFiniquitoExpedientePanel } from "./AumentosFiniquitoExpedientePanel";
 import { CicloVidaPersonalPanel } from "./CicloVidaPersonalPanel";
+import { IndustriaMultiEmpresaPanel, type EmpresaTropicalizada } from "./IndustriaMultiEmpresaPanel";
 
 interface TrabajadorRow {
   relacion_id: string;
@@ -45,8 +46,9 @@ interface TabuladorRow {
 
 export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
   const [innerTab, setInnerTab] = useState<
-    "directorio" | "alta_induccion" | "movimientos" | "incidencias" | "aumentos" | "baja_finiquito"
+    "directorio" | "alta_induccion" | "movimientos" | "incidencias" | "aumentos" | "baja_finiquito" | "industrias"
   >("directorio");
+  const [empresas, setEmpresas] = useState<EmpresaTropicalizada[]>([]);
   const [trabajadores, setTrabajadores] = useState<TrabajadorRow[]>([]);
   const [resumen, setResumen] = useState({
     total_activos: 0,
@@ -80,7 +82,7 @@ export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
       if (filtroEstatus) qs.set("estatus", filtroEstatus);
       if (searchQ.trim()) qs.set("q", searchQ.trim());
 
-      const [pRes, tRes] = await Promise.all([
+      const [pRes, tRes, eRes] = await Promise.all([
         apiRequest<{
           resumen: typeof resumen;
           items: TrabajadorRow[];
@@ -90,10 +92,14 @@ export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
         apiRequest<{ items: TabuladorRow[] }>("/api/v1/rh/personal/tabulador", {
           token: session.access_token,
         }),
+        apiRequest<{ items: EmpresaTropicalizada[] }>("/api/v1/rh/industrias/empresas", {
+          token: session.access_token,
+        }),
       ]);
       setTrabajadores(pRes.items ?? []);
       if (pRes.resumen) setResumen(pRes.resumen);
       setTabulador(tRes.items ?? []);
+      setEmpresas(eRes.items ?? []);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Error cargando plantilla y tabulador.");
     }
@@ -199,6 +205,7 @@ export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
           { id: "incidencias", label: "3. Incidencias y Actas" },
           { id: "aumentos", label: "4. Políticas y Aumentos" },
           { id: "baja_finiquito", label: "5. Baja Formal y Finiquito LFT" },
+          { id: "industrias", label: "Empresas e Industrias" },
         ].map((t) => (
           <button
             key={t.id}
@@ -212,10 +219,13 @@ export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
         ))}
       </div>
 
-      {innerTab === "alta_induccion" ? (
+      {innerTab === "industrias" ? (
+        <IndustriaMultiEmpresaPanel session={session} onCompaniesChanged={loadAll} />
+      ) : innerTab === "alta_induccion" ? (
         <CicloVidaPersonalPanel
           session={session}
           trabajadores={trabajadores}
+          empresas={empresas}
           mode="alta_induccion"
           onRefreshPlantilla={loadAll}
         />
@@ -276,8 +286,11 @@ export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
               className="rounded-lg border border-slate-300 px-2 py-1 bg-white"
             >
               <option value="">Todas empresas</option>
-              <option value="NFA">NFA</option>
-              <option value="BIO">BIO</option>
+              {empresas.map((em) => (
+                <option key={em.empresa_clave} value={em.empresa_clave}>
+                  {em.empresa_clave} ({em.industria_codigo})
+                </option>
+              ))}
             </select>
             <select
               value={filtroCircuito}
