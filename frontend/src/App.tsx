@@ -91,9 +91,11 @@ const DEPARTMENTS: DeptMeta[] = [
 ];
 
 export function App() {
+  const path = typeof window !== "undefined" ? window.location.pathname.toLowerCase() : "";
   const isPublicRecruitmentRoute =
-    typeof window !== "undefined" &&
-    window.location.pathname.toLowerCase().startsWith("/reclutamiento");
+    path.startsWith("/reclutamiento") ||
+    path.startsWith("/trabaja-con-nosotros") ||
+    path.startsWith("/empresa");
 
   if (isPublicRecruitmentRoute) {
     return <PublicRecruitmentPage />;

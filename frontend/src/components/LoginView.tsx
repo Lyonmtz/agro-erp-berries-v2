@@ -131,7 +131,13 @@ export const LoginView: React.FC<LoginViewProps> = ({ health, online, onAuthenti
             {loading ? "Validando credenciales..." : "Iniciar Sesión Segura"}
           </button>
 
-          <div className="pt-3 border-t border-slate-100">
+          <div className="pt-3 border-t border-slate-100 space-y-3">
+            <a
+              href="/reclutamiento"
+              className="block w-full text-center py-2.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 text-xs font-extrabold transition"
+            >
+              ¿Buscas empleo? Ver Sitio Institucional y Trabaja con Nosotros →
+            </a>
             <p className="text-[11px] font-semibold text-slate-500 uppercase mb-2">
               Perfiles rápidos de desarrollo (RBAC)
             </p>

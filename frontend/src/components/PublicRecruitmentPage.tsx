@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  Award,
   CheckCircle2,
   ClipboardCopy,
+  Clock,
+  Lock,
   MapPin,
   Search,
   Send,
+  ShieldCheck,
   Sprout,
   UserPlus,
 } from "lucide-react";
@@ -188,21 +192,118 @@ export function PublicRecruitmentPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-emerald-950 via-emerald-900 to-slate-100 py-6 px-4">
-      <div className="max-w-2xl mx-auto space-y-5">
-        <header className="bg-white/95 backdrop-blur rounded-2xl shadow-lg p-5 border border-emerald-200 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-rose-600 flex items-center justify-center shadow">
-              <Sprout className="w-6 h-6 text-white" />
+    <div className="min-h-screen bg-slate-100">
+      {/* Barra superior institucional */}
+      <nav className="bg-emerald-950 text-white sticky top-0 z-30 shadow">
+        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-rose-600 flex items-center justify-center shadow">
+              <Sprout className="w-5 h-5 text-white" />
             </div>
             <div>
-              <h1 className="text-lg sm:text-xl font-extrabold text-emerald-950">
-                Bolsa de Trabajo — NFA &amp; BIO Berries
-              </h1>
-              <p className="text-xs text-slate-600">
-                Registro rápido de solicitud de empleo · Actopan, Hidalgo
-              </p>
+              <div className="font-extrabold text-sm sm:text-base leading-tight">
+                NFA &amp; BIO Berries
+              </div>
+              <div className="text-[10px] text-emerald-200">
+                Natural Fruits of America · Bio Orgánicos · Actopan, Hidalgo
+              </div>
             </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <a
+              href="#postulacion"
+              className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition"
+            >
+              Trabaja con Nosotros
+            </a>
+            <a
+              href="/"
+              className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-900 hover:bg-emerald-800 text-emerald-100 text-xs font-semibold transition"
+              title="Acceso interno para colaboradores"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              Acceso ERP
+            </a>
+          </div>
+        </div>
+      </nav>
+
+      {/* Hero Institucional */}
+      <section className="bg-gradient-to-br from-emerald-950 via-emerald-900 to-emerald-800 text-white py-10 px-4">
+        <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <div className="lg:col-span-7 space-y-3">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-[11px] font-bold text-emerald-100">
+              <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
+              Agricultura Protegida de Exportación · Certificación PrimusGFS
+            </span>
+            <h1 className="text-2xl sm:text-4xl font-black tracking-tight leading-tight">
+              Cultivamos Berries de Clase Mundial en el Corazón de Hidalgo
+            </h1>
+            <p className="text-sm text-emerald-100 leading-relaxed">
+              En <strong>Natural Fruits of America (NFA)</strong> y{" "}
+              <strong>Bio Orgánicos (BIO)</strong> producimos Frambuesa{" "}
+              <em>Diamond Jubilee</em>, Arándano <em>Azra Blue</em> y Fresa <em>Victor</em> bajo
+              invernaderos de alta tecnología con fertirrigación de precisión y estándares
+              internacionales de inocuidad.
+            </p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <a
+                href="#postulacion"
+                className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs sm:text-sm shadow"
+              >
+                Postularme Ahora ↓
+              </a>
+              <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-950/60 border border-emerald-700 text-xs text-emerald-100">
+                <MapPin className="w-3.5 h-3.5 text-amber-400" />
+                Km 3.5 Camino a Cañada Chica–Caxuxi, Actopan, Hgo.
+              </span>
+            </div>
+          </div>
+
+          <div className="lg:col-span-5 grid grid-cols-2 gap-3 text-xs">
+            <div className="bg-white/10 backdrop-blur rounded-2xl p-4 border border-white/15">
+              <div className="text-2xl font-black text-amber-400">3</div>
+              <div className="font-bold mt-0.5">Cultivos Premium</div>
+              <div className="text-emerald-200 text-[11px] mt-0.5">
+                Frambuesa, Arándano y Fresa en sustrato fibra de coco
+              </div>
+            </div>
+            <div className="bg-white/10 backdrop-blur rounded-2xl p-4 border border-white/15">
+              <div className="text-2xl font-black text-amber-400">4</div>
+              <div className="font-bold mt-0.5">Áreas de Desarrollo</div>
+              <div className="text-emerald-200 text-[11px] mt-0.5">
+                Producción, Cosecha, Mantenimiento y Administrativo
+              </div>
+            </div>
+            <div className="bg-white/10 backdrop-blur rounded-2xl p-4 border border-white/15">
+              <Award className="w-6 h-6 text-amber-400 mb-1" />
+              <div className="font-bold">Pago Puntual Semanal</div>
+              <div className="text-emerald-200 text-[11px] mt-0.5">
+                Esquemas transparentes de jornal, destajo y sueldo fijo
+              </div>
+            </div>
+            <div className="bg-white/10 backdrop-blur rounded-2xl p-4 border border-white/15">
+              <Clock className="w-6 h-6 text-amber-400 mb-1" />
+              <div className="font-bold">Reingreso Bienvenido</div>
+              <div className="text-emerald-200 text-[11px] mt-0.5">
+                Valoramos tu experiencia previa con validación por CURP
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Sección Formulario "Trabaja con Nosotros" */}
+      <div id="postulacion" className="max-w-2xl mx-auto py-8 px-4 space-y-5">
+        <header className="bg-white rounded-2xl shadow-sm p-4 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base sm:text-lg font-extrabold text-emerald-950">
+              Trabaja con Nosotros — Solicitud de Empleo
+            </h2>
+            <p className="text-xs text-slate-600">
+              Completa tus datos con tu CURP (18 caracteres) y recibe tu folio inmediato.
+            </p>
           </div>
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-bold">
             <MapPin className="w-3.5 h-3.5" />
