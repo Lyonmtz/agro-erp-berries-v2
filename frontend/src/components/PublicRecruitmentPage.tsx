@@ -65,7 +65,27 @@ export function PublicRecruitmentPage() {
   const [nombreCompleto, setNombreCompleto] = useState("");
   const [telefono, setTelefono] = useState("");
   const [municipio, setMunicipio] = useState("Actopan");
+  const [domicilio, setDomicilio] = useState("");
   const [edad, setEdad] = useState("");
+  const [escolaridad, setEscolaridad] = useState("SECUNDARIA");
+  const [tieneImssRfc, setTieneImssRfc] = useState("SI_COMPLETO");
+  const [requiereTransporte, setRequiereTransporte] = useState(false);
+  const [requiereVillas, setRequiereVillas] = useState(false);
+  const [rolarDescanso, setRolarDescanso] = useState(true);
+  const [aniosExperiencia, setAniosExperiencia] = useState("1_A_3_ANOS");
+  const [cultivosExp, setCultivosExp] = useState<string[]>(["Frambuesa"]);
+  const [ultimoEmpleo, setUltimoEmpleo] = useState("");
+  const [motivoSalida, setMotivoSalida] = useState("");
+  const [refNombre, setRefNombre] = useState("");
+  const [refTelefono, setRefTelefono] = useState("");
+  const [pretensionSalarial, setPretensionSalarial] = useState("");
+  const [licenciaTipo, setLicenciaTipo] = useState("NO_TIENE");
+  const [nivelExcel, setNivelExcel] = useState("BASICO");
+  const [conocePrimusPriva, setConocePrimusPriva] = useState("NO");
+  const [restriccionMedica, setRestriccionMedica] = useState("NINGUNA");
+  const [emergNombre, setEmergNombre] = useState("");
+  const [emergTelefono, setEmergTelefono] = useState("");
+  const [aceptaPrivacidad, setAceptaPrivacidad] = useState(true);
   const [experienciaBerries, setExperienciaBerries] = useState("");
   const [disponibilidad, setDisponibilidad] = useState("INMEDIATA");
   const [curp, setCurp] = useState("");
@@ -133,6 +153,10 @@ export function PublicRecruitmentPage() {
       setError("Ingresa una CURP válida de 18 caracteres (ej. PELJ950510HHGRZN01).");
       return;
     }
+    if (!aceptaPrivacidad) {
+      setError("Debes aceptar el Aviso de Privacidad Integral para enviar tu solicitud.");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -143,10 +167,14 @@ export function PublicRecruitmentPage() {
           nombre_completo: nombreCompleto.trim(),
           telefono: telefono.trim(),
           telefono_whatsapp: telefono.trim(),
+          domicilio: domicilio.trim() || undefined,
           municipio: municipio.trim() || undefined,
           localidad: municipio.trim() || undefined,
           edad: edad ? Number(edad) : undefined,
-          experiencia_berries: experienciaBerries.trim() || undefined,
+          escolaridad,
+          requiere_transporte: requiereTransporte,
+          requiere_villas: requiereVillas,
+          experiencia_berries: experienciaBerries.trim() || `${aniosExperiencia} (${cultivosExp.join(", ")})`,
           disponibilidad: disponibilidad || undefined,
           curp: curpClean,
           email: email.trim() || undefined,
@@ -155,6 +183,24 @@ export function PublicRecruitmentPage() {
           puesto_id: Number(puestoId),
           canal_origen: canalOrigen || undefined,
           observaciones: observaciones.trim() || undefined,
+          perfil_evaluacion_json: {
+            tiene_imss_rfc: tieneImssRfc,
+            disponibilidad_rolar_descanso: rolarDescanso,
+            anios_experiencia: aniosExperiencia,
+            cultivos_experiencia: cultivosExp,
+            ultimo_empleo: ultimoEmpleo.trim() || null,
+            motivo_salida: motivoSalida.trim() || null,
+            referencia_nombre: refNombre.trim() || null,
+            referencia_telefono: refTelefono.trim() || null,
+            pretension_salarial: pretensionSalarial.trim() || null,
+            licencia_tipo: licenciaTipo,
+            nivel_excel: nivelExcel,
+            conocimiento_primus_priva: conocePrimusPriva,
+            restriccion_medica: restriccionMedica.trim() || "NINGUNA",
+            contacto_emergencia_nombre: emergNombre.trim() || null,
+            contacto_emergencia_telefono: emergTelefono.trim() || null,
+            acepta_aviso_privacidad: aceptaPrivacidad,
+          },
         },
       });
       setCreated(res);
@@ -535,17 +581,318 @@ export function PublicRecruitmentPage() {
                 </select>
               </div>
 
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Escolaridad *
+                </label>
+                <select
+                  value={escolaridad}
+                  onChange={(e) => setEscolaridad(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white"
+                >
+                  <option value="PRIMARIA">Primaria</option>
+                  <option value="SECUNDARIA">Secundaria</option>
+                  <option value="PREPARATORIA">Preparatoria / Bachillerato</option>
+                  <option value="TECNICO">Carrera Técnica</option>
+                  <option value="LICENCIATURA_INGENIERIA">Licenciatura / Ingeniería</option>
+                  <option value="POSGRADO">Posgrado</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  ¿Cuentas con NSS (IMSS) y Constancia RFC?
+                </label>
+                <select
+                  value={tieneImssRfc}
+                  onChange={(e) => setTieneImssRfc(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white"
+                >
+                  <option value="SI_COMPLETO">Sí, tengo NSS y RFC vigentes</option>
+                  <option value="SOLO_UNO">Solo tengo uno / en trámite</option>
+                  <option value="NO_TIENE">No cuento con IMSS/RFC actualmente</option>
+                </select>
+              </div>
+
               <div className="sm:col-span-2">
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Experiencia en berries / campo (opcional)
+                  Domicilio completo (calle, número, colonia/comunidad)
+                </label>
+                <input
+                  type="text"
+                  value={domicilio}
+                  onChange={(e) => setDomicilio(e.target.value)}
+                  placeholder="Ej. Calle Hidalgo #12, Col. Centro, Actopan"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                />
+              </div>
+
+              {/* Bloque 2: Logística, Disponibilidad y Salud */}
+              <div className="sm:col-span-2 pt-2 border-t border-slate-200">
+                <div className="text-xs font-extrabold text-emerald-900 uppercase tracking-wide mb-2">
+                  2. Logística, Disponibilidad y Salud Laboral
+                </div>
+                <div className="flex flex-wrap gap-4 text-xs font-semibold text-slate-700">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" checked={requiereTransporte} onChange={(e) => setRequiereTransporte(e.target.checked)} />
+                    Requiero transporte de personal
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" checked={requiereVillas} onChange={(e) => setRequiereVillas(e.target.checked)} />
+                    Requiero hospedaje en villas
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" checked={rolarDescanso} onChange={(e) => setRolarDescanso(e.target.checked)} />
+                    Disponibilidad para rolar descanso en cosecha
+                  </label>
+                </div>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  ¿Alergias, lesiones físicas o restricción médica para invernadero/alturas?
+                </label>
+                <input
+                  type="text"
+                  value={restriccionMedica}
+                  onChange={(e) => setRestriccionMedica(e.target.value)}
+                  placeholder="NINGUNA (o especifica si aplica)"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              {/* Bloque 3: Experiencia Laboral y Competencias Técnicas */}
+              <div className="sm:col-span-2 pt-2 border-t border-slate-200">
+                <div className="text-xs font-extrabold text-emerald-900 uppercase tracking-wide mb-1">
+                  3. Experiencia Laboral, Referencias y Competencias
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Tiempo de experiencia en campo / puesto
+                </label>
+                <select
+                  value={aniosExperiencia}
+                  onChange={(e) => setAniosExperiencia(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white"
+                >
+                  <option value="SIN_EXPERIENCIA">Sin experiencia previa</option>
+                  <option value="MENOS_1_ANO">Menos de 1 año</option>
+                  <option value="1_A_3_ANOS">1 a 3 años</option>
+                  <option value="MAS_3_ANOS">Más de 3 años</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Pretensión salarial semanal / mensual
+                </label>
+                <input
+                  type="text"
+                  value={pretensionSalarial}
+                  onChange={(e) => setPretensionSalarial(e.target.value)}
+                  placeholder="Ej. $2,500 semanales / destajo"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <span className="block text-xs font-bold text-slate-700 mb-1">
+                  Cultivos en los que tienes experiencia
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {["Frambuesa", "Arándano", "Fresa", "Tomate / Invernadero", "Otro"].map((c) => {
+                    const checked = cultivosExp.includes(c);
+                    return (
+                      <label
+                        key={c}
+                        className={`px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${
+                          checked ? "bg-emerald-100 border-emerald-500 text-emerald-950" : "bg-white border-slate-300 text-slate-600"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            setCultivosExp((prev) =>
+                              e.target.checked ? [...prev, c] : prev.filter((x) => x !== c)
+                            )
+                          }
+                          className="mr-1.5"
+                        />
+                        {c}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Último empleo (empresa y puesto)
+                </label>
+                <input
+                  type="text"
+                  value={ultimoEmpleo}
+                  onChange={(e) => setUltimoEmpleo(e.target.value)}
+                  placeholder="Ej. Rancho San Miguel — Cortador"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Motivo de salida del último empleo
+                </label>
+                <input
+                  type="text"
+                  value={motivoSalida}
+                  onChange={(e) => setMotivoSalida(e.target.value)}
+                  placeholder="Ej. Fin de temporada"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Referencia laboral (Nombre)
+                </label>
+                <input
+                  type="text"
+                  value={refNombre}
+                  onChange={(e) => setRefNombre(e.target.value)}
+                  placeholder="Nombre ex-jefe o supervisor"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Teléfono de referencia laboral
+                </label>
+                <input
+                  type="tel"
+                  value={refTelefono}
+                  onChange={(e) => setRefTelefono(e.target.value)}
+                  placeholder="772 000 0000"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              {/* Campos condicionales por área */}
+              {area === "MANTENIMIENTO" && (
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Licencia de conducir vigente (Mantenimiento / Chofer 3.5t)
+                  </label>
+                  <select
+                    value={licenciaTipo}
+                    onChange={(e) => setLicenciaTipo(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                  >
+                    <option value="NO_TIENE">No cuento con licencia</option>
+                    <option value="AUTOMOVILISTA">Automovilista vigente</option>
+                    <option value="CHOFER">Chofer vigente (hasta 3.5 ton)</option>
+                    <option value="FEDERAL">Federal vigente</option>
+                  </select>
+                </div>
+              )}
+
+              {(area === "PRODUCCION" || area === "ADMINISTRATIVO") && (
+                <>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Nivel de Excel / Computación
+                    </label>
+                    <select
+                      value={nivelExcel}
+                      onChange={(e) => setNivelExcel(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                    >
+                      <option value="BASICO">Básico</option>
+                      <option value="INTERMEDIO">Intermedio (tablas dinámicas / fórmulas)</option>
+                      <option value="AVANZADO">Avanzado</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      ¿Experiencia en PrimusGFS / BPM / Priva?
+                    </label>
+                    <select
+                      value={conocePrimusPriva}
+                      onChange={(e) => setConocePrimusPriva(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+                    >
+                      <option value="NO">No / Ninguna</option>
+                      <option value="BASICO">Conocimiento básico</option>
+                      <option value="EXPERIENCIA_COMPROBABLE">Sí, experiencia comprobable</option>
+                    </select>
+                  </div>
+                </>
+              )}
+
+              {/* Bloque 4: Contacto de Emergencia y Aviso de Privacidad */}
+              <div className="sm:col-span-2 pt-2 border-t border-slate-200">
+                <div className="text-xs font-extrabold text-emerald-900 uppercase tracking-wide mb-1">
+                  4. Contacto de Emergencia y Consentimiento
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Contacto de emergencia (Nombre y parentesco)
+                </label>
+                <input
+                  type="text"
+                  value={emergNombre}
+                  onChange={(e) => setEmergNombre(e.target.value)}
+                  placeholder="Ej. Rosa Cruz (Madre)"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Teléfono de emergencia
+                </label>
+                <input
+                  type="tel"
+                  value={emergTelefono}
+                  onChange={(e) => setEmergTelefono(e.target.value)}
+                  placeholder="772 000 0000"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Experiencia en berries / comentarios adicionales
                 </label>
                 <input
                   type="text"
                   value={experienciaBerries}
                   onChange={(e) => setExperienciaBerries(e.target.value)}
                   placeholder="Ej. 2 temporadas corte frambuesa y arándano"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                 />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="inline-flex items-start gap-2 text-xs text-slate-700 cursor-pointer bg-slate-50 p-3 rounded-xl border border-slate-200">
+                  <input
+                    type="checkbox"
+                    required
+                    checked={aceptaPrivacidad}
+                    onChange={(e) => setAceptaPrivacidad(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    Declaro que los datos proporcionados son verídicos y acepto el{" "}
+                    <strong>Aviso de Privacidad Integral (LFPDPPP)</strong> de NFA &amp; BIO para
+                    fines de evaluación y reclutamiento.
+                  </span>
+                </label>
               </div>
 
               <div className="sm:col-span-2">

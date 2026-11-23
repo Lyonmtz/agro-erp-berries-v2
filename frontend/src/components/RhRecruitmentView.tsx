@@ -45,6 +45,13 @@ interface SolicitudItem {
   canal_origen: string;
   esquema_pago_propuesto: string;
   estado: string;
+  curp?: string | null;
+  escolaridad?: string | null;
+  requiere_transporte?: boolean;
+  requiere_villas?: boolean;
+  disponibilidad?: string | null;
+  experiencia_berries?: string | null;
+  perfil_evaluacion_json?: Record<string, unknown>;
   es_reingreso?: boolean;
   alerta_reingreso?: string | null;
   periodo_clave?: string;
@@ -665,6 +672,48 @@ export function RhRecruitmentView({ session }: Props) {
                         </option>
                       ))}
                     </select>
+                  </div>
+
+                  {/* Perfil Completo de Evaluación del Prospecto */}
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <div>
+                      <span className="text-slate-500 block">CURP</span>
+                      <strong className="font-mono text-slate-900">{detalle.solicitud.curp || "—"}</strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Escolaridad</span>
+                      <strong>{detalle.solicitud.escolaridad || "—"}</strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Disponibilidad</span>
+                      <strong>{detalle.solicitud.disponibilidad || "—"}</strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Logística</span>
+                      <strong>
+                        {detalle.solicitud.requiere_transporte ? "Transporte · " : ""}
+                        {detalle.solicitud.requiere_villas ? "Villas" : !detalle.solicitud.requiere_transporte ? "Propio" : ""}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">IMSS / RFC</span>
+                      <strong>{String(detalle.solicitud.perfil_evaluacion_json?.tiene_imss_rfc ?? "—")}</strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Último Empleo</span>
+                      <strong>{String(detalle.solicitud.perfil_evaluacion_json?.ultimo_empleo ?? "—")}</strong>
+                    </div>
+                    <div className="col-span-2 sm:col-span-3">
+                      <span className="text-slate-500">Experiencia / Referencia: </span>
+                      <strong>{detalle.solicitud.experiencia_berries || "—"}</strong>
+                      {detalle.solicitud.perfil_evaluacion_json?.referencia_nombre ? (
+                        <span>
+                          {" "}
+                          · Ref: {String(detalle.solicitud.perfil_evaluacion_json.referencia_nombre)} (
+                          {String(detalle.solicitud.perfil_evaluacion_json.referencia_telefono ?? "")})
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
 
                   {/* Batería P1-A3 */}

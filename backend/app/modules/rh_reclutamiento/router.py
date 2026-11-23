@@ -76,8 +76,12 @@ class PublicSolicitudIn(BaseModel):
     municipio: Optional[str] = Field(None, max_length=100)
     localidad: Optional[str] = Field(None, max_length=120)
     edad: Optional[int] = Field(None, ge=16, le=85)
+    escolaridad: Optional[str] = Field(None, max_length=40)
+    requiere_transporte: bool = False
+    requiere_villas: bool = False
     experiencia_berries: Optional[str] = None
     disponibilidad: Optional[str] = Field(None, max_length=80)
+    perfil_evaluacion_json: Dict[str, Any] = Field(default_factory=dict)
     empresa_preferida: str = Field("AMBAS", pattern="^(NFA|BIO|AMBAS)$")
     area_interes: str = Field(..., pattern=AREAS_PATTERN)
     puesto_id: int
@@ -345,8 +349,15 @@ async def crear_solicitud_empleo_publica(
                            municipio = COALESCE(:mun, municipio),
                            localidad = COALESCE(:loc, localidad),
                            edad = COALESCE(:edad, edad),
+                           escolaridad = COALESCE(:esc, escolaridad),
+                           requiere_transporte = :rtrans,
+                           requiere_villas = :rvil,
                            experiencia_berries = COALESCE(:exp, experiencia_berries),
                            disponibilidad = COALESCE(:disp, disponibilidad),
+                           perfil_evaluacion_json = CASE
+                               WHEN CAST(:pjson AS JSONB) = '{}'::jsonb THEN perfil_evaluacion_json
+                               ELSE perfil_evaluacion_json || CAST(:pjson AS JSONB)
+                           END,
                            area_interes = :area,
                            puesto_id = :pid,
                            esquema_pago_propuesto = :esq,
@@ -355,7 +366,8 @@ async def crear_solicitud_empleo_publica(
                      WHERE id = CAST(:sid AS UUID)
                     RETURNING
                         id::text, folio, empresa_preferida, nombre_completo, telefono, telefono_whatsapp,
-                        curp, localidad, edad, experiencia_berries, disponibilidad,
+                        curp, localidad, edad, escolaridad, requiere_transporte, requiere_villas,
+                        experiencia_berries, disponibilidad, perfil_evaluacion_json,
                         area_interes, puesto_id, canal_origen, esquema_pago_propuesto,
                         estado, es_reingreso, alerta_reingreso, periodo_clave, creado_en::text
                     """
@@ -372,8 +384,12 @@ async def crear_solicitud_empleo_publica(
                     "mun": data.municipio.strip() if data.municipio else loc_final,
                     "loc": loc_final,
                     "edad": data.edad,
+                    "esc": data.escolaridad,
+                    "rtrans": data.requiere_transporte,
+                    "rvil": data.requiere_villas,
                     "exp": data.experiencia_berries.strip() if data.experiencia_berries else None,
                     "disp": data.disponibilidad.strip() if data.disponibilidad else None,
+                    "pjson": json.dumps(data.perfil_evaluacion_json, ensure_ascii=False),
                     "area": puesto["area_funcional"],
                     "pid": puesto["id"],
                     "esq": puesto["esquema_pago_base"],
@@ -450,19 +466,22 @@ async def crear_solicitud_empleo_publica(
                 INSERT INTO solicitudes_empleo (
                     folio, empresa_preferida, nombre_completo, telefono, telefono_whatsapp, email,
                     curp, rfc, nss, domicilio, municipio, localidad, edad,
-                    experiencia_berries, disponibilidad,
+                    escolaridad, requiere_transporte, requiere_villas,
+                    experiencia_berries, disponibilidad, perfil_evaluacion_json,
                     area_interes, puesto_id, canal_origen, esquema_pago_propuesto,
                     estado, es_reingreso, alerta_reingreso, solicitud_anterior_id, observaciones
                 ) VALUES (
                     :folio, :emp, :nom, :tel, :tel, :email,
                     :curp, :rfc, :nss, :dom, :mun, :loc, :edad,
-                    :exp, :disp,
+                    :esc, :rtrans, :rvil,
+                    :exp, :disp, CAST(:pjson AS JSONB),
                     :area, :pid, :canal, :esq,
                     'NUEVO', :reing, :alreing, CAST(:prev_id AS UUID), :obs
                 )
                 RETURNING
                     id::text, folio, empresa_preferida, nombre_completo, telefono, telefono_whatsapp,
-                    curp, localidad, edad, experiencia_berries, disponibilidad,
+                    curp, localidad, edad, escolaridad, requiere_transporte, requiere_villas,
+                    experiencia_berries, disponibilidad, perfil_evaluacion_json,
                     area_interes, puesto_id, canal_origen, esquema_pago_propuesto,
                     estado, es_reingreso, alerta_reingreso, periodo_clave,
                     solicitud_anterior_id::text, creado_en::text
@@ -481,8 +500,12 @@ async def crear_solicitud_empleo_publica(
                 "mun": data.municipio.strip() if data.municipio else loc_final,
                 "loc": loc_final,
                 "edad": data.edad,
+                "esc": data.escolaridad,
+                "rtrans": data.requiere_transporte,
+                "rvil": data.requiere_villas,
                 "exp": data.experiencia_berries.strip() if data.experiencia_berries else None,
                 "disp": data.disponibilidad.strip() if data.disponibilidad else None,
+                "pjson": json.dumps(data.perfil_evaluacion_json, ensure_ascii=False),
                 "area": puesto["area_funcional"],
                 "pid": puesto["id"],
                 "canal": canal,
@@ -868,7 +891,8 @@ async def listar_solicitudes_rh(
                 SELECT
                     s.id::text, s.folio, s.empresa_preferida, s.nombre_completo,
                     s.telefono, s.telefono_whatsapp, s.email, s.curp, s.rfc, s.nss, s.domicilio, s.municipio,
-                    s.localidad, s.edad, s.experiencia_berries, s.disponibilidad,
+                    s.localidad, s.edad, s.escolaridad, s.requiere_transporte, s.requiere_villas,
+                    s.experiencia_berries, s.disponibilidad, s.perfil_evaluacion_json,
                     s.area_interes, s.puesto_id, p.codigo AS puesto_codigo, p.nombre AS puesto_nombre,
                     s.canal_origen, s.esquema_pago_propuesto, s.estado, s.es_reingreso,
                     s.alerta_reingreso, s.periodo_clave, s.solicitud_anterior_id::text, s.observaciones,
@@ -900,7 +924,8 @@ async def detalle_solicitud_rh(
                 SELECT
                     s.id::text, s.folio, s.empresa_preferida, s.nombre_completo,
                     s.telefono, s.telefono_whatsapp, s.email, s.curp, s.rfc, s.nss, s.domicilio, s.municipio,
-                    s.localidad, s.edad, s.experiencia_berries, s.disponibilidad,
+                    s.localidad, s.edad, s.escolaridad, s.requiere_transporte, s.requiere_villas,
+                    s.experiencia_berries, s.disponibilidad, s.perfil_evaluacion_json,
                     s.area_interes, s.puesto_id, p.codigo AS puesto_codigo, p.nombre AS puesto_nombre,
                     s.canal_origen, s.esquema_pago_propuesto, s.estado, s.es_reingreso,
                     s.alerta_reingreso, s.periodo_clave, s.solicitud_anterior_id::text, s.observaciones,
