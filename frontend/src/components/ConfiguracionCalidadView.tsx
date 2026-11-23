@@ -118,6 +118,12 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
   const [modMerma, setModMerma] = useState("");
   const [modContenedorId, setModContenedorId] = useState("");
   const [modSustratoId, setModSustratoId] = useState("");
+  const [modTuneles, setModTuneles] = useState("");
+  const [modAnchoTunel, setModAnchoTunel] = useState("");
+  const [modLargoTotal, setModLargoTotal] = useState("");
+  const [modLargoNorte, setModLargoNorte] = useState("");
+  const [modLargoSur, setModLargoSur] = useState("");
+  const [modLineasTot, setModLineasTot] = useState("");
   const [modMotivo, setModMotivo] = useState("");
 
   // Historial de módulo
@@ -195,6 +201,21 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
     setModMerma(String(m.merma_umbral_pct));
     setModContenedorId(m.tipo_contenedor_id ? String(m.tipo_contenedor_id) : "");
     setModSustratoId(m.sustrato_id ? String(m.sustrato_id) : "");
+    setModTuneles(m.tuneles ? String(m.tuneles) : "");
+    setModLineasTot(m.lineas_totales ? String(m.lineas_totales) : "");
+    setModLargoNorte(m.largo_norte_m ? String(m.largo_norte_m) : "");
+    setModLargoSur(m.largo_sur_m ? String(m.largo_sur_m) : "");
+    // Inferir ancho/túnel y largo total desde dimensiones_texto (ej. "149.5 m x 185 m")
+    const matchDim = (m.dimensiones_texto || "").match(/([\d.]+)\s*m?\s*[xX×]\s*([\d.]+)/);
+    if (matchDim) {
+      const frente = Number(matchDim[1]);
+      const largo = Number(matchDim[2]);
+      setModLargoTotal(String(largo));
+      setModAnchoTunel(m.tuneles && m.tuneles > 0 ? String(Number((frente / m.tuneles).toFixed(2))) : "");
+    } else {
+      setModLargoTotal("");
+      setModAnchoTunel("");
+    }
     setModMotivo("");
     setError(null);
     setFeedback(null);
@@ -215,6 +236,23 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
       };
       if (modContenedorId) body.tipo_contenedor_id = Number(modContenedorId);
       if (modSustratoId) body.sustrato_id = Number(modSustratoId);
+      const tNum = Number(modTuneles);
+      const anchoNum = Number(modAnchoTunel);
+      const largoNum = Number(modLargoTotal);
+      if (tNum > 0) body.tuneles = tNum;
+      if (Number(modLineasTot) > 0) body.lineas_totales = Number(modLineasTot);
+      if (Number(modLargoNorte) > 0) body.largo_norte_m = Number(modLargoNorte);
+      if (Number(modLargoSur) > 0) body.largo_sur_m = Number(modLargoSur);
+      if (tNum > 0 && anchoNum > 0 && largoNum > 0) {
+        const frenteCalc = Number((tNum * anchoNum).toFixed(2));
+        const supCalc = Number((frenteCalc * largoNum).toFixed(2));
+        if (Number(modLargoNorte) > 0 && Number(modLargoSur) > 0 && Number(modLargoNorte) + Number(modLargoSur) > largoNum) {
+          setError("Descuadre geométrico: Largo Norte + Largo Sur no puede superar el Largo Total.");
+          return;
+        }
+        body.dimensiones_texto = `${frenteCalc} m x ${largoNum} m`;
+        body.superficie_m2 = supCalc;
+      }
       const isSlabMod = editMod.cultivo_codigo === "FRESA" || (editMod.slabs_totales ?? 0) > 0;
       if (isSlabMod) {
         if (modSlabsTot) body.slabs_totales = Number(modSlabsTot);
@@ -479,6 +517,72 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
                   </select>
                 </div>
                 <div>
+                  <label className="block font-bold text-slate-700 mb-1">Túneles</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={modTuneles}
+                    onChange={(e) => setModTuneles(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Ancho / túnel (m)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={1}
+                    value={modAnchoTunel}
+                    onChange={(e) => setModAnchoTunel(e.target.value)}
+                    placeholder="Ej. 11.5 o 10 o 9.6"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Largo total (m)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={1}
+                    value={modLargoTotal}
+                    onChange={(e) => setModLargoTotal(e.target.value)}
+                    placeholder="Ej. 185 o 80"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Líneas totales</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={modLineasTot}
+                    onChange={(e) => setModLineasTot(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Largo Norte (m, opc.)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    value={modLargoNorte}
+                    onChange={(e) => setModLargoNorte(e.target.value)}
+                    placeholder="36"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Largo Sur (m, opc.)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    value={modLargoSur}
+                    onChange={(e) => setModLargoSur(e.target.value)}
+                    placeholder="40"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                  />
+                </div>
+                <div className="col-span-2">
                   <label className="block font-bold text-slate-700 mb-1">Motivo del ajuste *</label>
                   <input
                     type="text"
@@ -490,6 +594,30 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
                   />
                 </div>
               </div>
+              {Number(modTuneles) > 0 && Number(modAnchoTunel) > 0 && Number(modLargoTotal) > 0 && (() => {
+                const frente = Number((Number(modTuneles) * Number(modAnchoTunel)).toFixed(2));
+                const sup = Number((frente * Number(modLargoTotal)).toFixed(2));
+                const prevSup = editMod.superficie_m2 ?? 0;
+                const diff = Math.abs(sup - prevSup);
+                return (
+                  <div
+                    className={`p-2.5 rounded-xl text-xs font-bold border ${
+                      diff > 1
+                        ? "bg-amber-50 border-amber-400 text-amber-950"
+                        : "bg-white border-emerald-300 text-emerald-950"
+                    }`}
+                  >
+                    Cuadre geométrico automático: {modTuneles} túneles × {modAnchoTunel} m ={" "}
+                    <strong>{frente} m frente</strong> × {modLargoTotal} m largo ={" "}
+                    <strong>{sup.toLocaleString("es-MX")} m²</strong> ({(sup / 10000).toFixed(2)} ha)
+                    {diff > 1 && prevSup > 0 && (
+                      <span className="block text-[11px] text-amber-800 mt-0.5">
+                        Aviso: corrige descuadre previo ({prevSup.toLocaleString("es-MX")} m² → {sup.toLocaleString("es-MX")} m²).
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
               <button
                 type="submit"
                 className="px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold inline-flex items-center gap-1.5"
