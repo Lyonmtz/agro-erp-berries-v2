@@ -36,6 +36,8 @@ interface ModuloConfig {
   orden_entrada_cosecha: number | null;
   tuneles: number | null;
   macetas_totales: number | null;
+  slabs_totales: number | null;
+  plantas_por_slab_objetivo: number | null;
   plantas_totales: number | null;
   merma_recepcion_min_pct: number | null;
   merma_recepcion_max_pct: number | null;
@@ -174,9 +176,10 @@ export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilt
 
   const totals = useMemo(() => {
     const macetas = filtered.reduce((acc, m) => acc + (m.macetas_totales ?? 0), 0);
+    const slabs = filtered.reduce((acc, m) => acc + (m.slabs_totales ?? 0), 0);
     const plantas = filtered.reduce((acc, m) => acc + (m.plantas_totales ?? 0), 0);
     const tuneles = filtered.reduce((acc, m) => acc + (m.tuneles ?? 0), 0);
-    return { macetas, plantas, tuneles };
+    return { macetas, slabs, plantas, tuneles };
   }, [filtered]);
 
   const guides = AGRONOMIC_GUIDES.filter(
@@ -318,9 +321,19 @@ export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilt
               <div className="text-[11px] text-slate-500 mt-0.5">{totals.tuneles} túneles configurados</div>
             </div>
             <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
-              <div className="text-xs font-semibold text-slate-500">Total Macetas / Contenedores</div>
+              <div className="text-xs font-semibold text-slate-500">
+                {totals.slabs > 0 && totals.macetas === 0
+                  ? "Total Slabs (Fresa)"
+                  : totals.slabs > 0
+                  ? "Total Macetas / Slabs"
+                  : "Total Macetas"}
+              </div>
               <div className="text-2xl font-black text-slate-900 mt-1">
-                {totals.macetas.toLocaleString("es-MX")}
+                {totals.slabs > 0 && totals.macetas === 0
+                  ? `${totals.slabs.toLocaleString("es-MX")} slabs`
+                  : totals.slabs > 0
+                  ? `${totals.macetas.toLocaleString("es-MX")} mac. · ${totals.slabs.toLocaleString("es-MX")} slabs`
+                  : totals.macetas.toLocaleString("es-MX")}
               </div>
               <div className="text-[11px] text-emerald-700 font-semibold mt-0.5">
                 Calculado dinámicamente por vigencia
@@ -393,7 +406,14 @@ export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilt
                     <div className="grid grid-cols-2 gap-1.5 text-[11px] pt-1 border-t border-slate-200/70">
                       <div>Túneles: <strong>{m.tuneles ?? "—"}</strong></div>
                       <div>Tarima: <strong>{m.cajas_por_tarima} {m.tipo_tarima}</strong></div>
-                      <div>Macetas: <strong>{(m.macetas_totales ?? 0).toLocaleString("es-MX")}</strong></div>
+                      {m.cultivo_codigo === "FRESA" || (m.slabs_totales ?? 0) > 0 ? (
+                        <div>
+                          Slabs: <strong>{(m.slabs_totales ?? 0).toLocaleString("es-MX")}</strong>
+                          {m.plantas_por_slab_objetivo ? ` (${m.plantas_por_slab_objetivo} pl/slab)` : ""}
+                        </div>
+                      ) : (
+                        <div>Macetas: <strong>{(m.macetas_totales ?? 0).toLocaleString("es-MX")}</strong></div>
+                      )}
                       <div>Plantas: <strong>{(m.plantas_totales ?? 0).toLocaleString("es-MX")}</strong></div>
                     </div>
                   </div>

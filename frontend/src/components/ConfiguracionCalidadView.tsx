@@ -35,6 +35,8 @@ interface ModuloRow {
   tuneles: number | null;
   macetas_por_tramo: number | null;
   macetas_totales: number | null;
+  slabs_totales: number | null;
+  plantas_por_slab_objetivo: number | null;
   plantas_totales: number | null;
   merma_umbral_pct: number;
   cajas_por_tarima: number;
@@ -91,6 +93,8 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
   // Editor de densidad de módulo
   const [editMod, setEditMod] = useState<ModuloRow | null>(null);
   const [modMacetasTramo, setModMacetasTramo] = useState("");
+  const [modSlabsTot, setModSlabsTot] = useState("");
+  const [modPlantasSlab, setModPlantasSlab] = useState("");
   const [modPlantasTot, setModPlantasTot] = useState("");
   const [modCajasTarima, setModCajasTarima] = useState("");
   const [modMerma, setModMerma] = useState("");
@@ -156,6 +160,8 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
   const openEditModulo = (m: ModuloRow) => {
     setEditMod(m);
     setModMacetasTramo(m.macetas_por_tramo ? String(m.macetas_por_tramo) : "");
+    setModSlabsTot(m.slabs_totales ? String(m.slabs_totales) : "");
+    setModPlantasSlab(m.plantas_por_slab_objetivo ? String(m.plantas_por_slab_objetivo) : "");
     setModPlantasTot(m.plantas_totales ? String(m.plantas_totales) : "");
     setModCajasTarima(String(m.cajas_por_tarima));
     setModMerma(String(m.merma_umbral_pct));
@@ -177,8 +183,15 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
         merma_umbral_pct: Number(modMerma),
         motivo_ajuste: modMotivo.trim(),
       };
-      if (modMacetasTramo) body.macetas_por_tramo = Number(modMacetasTramo);
-      else if (modPlantasTot) body.plantas_totales = Number(modPlantasTot);
+      const isSlabMod = editMod.cultivo_codigo === "FRESA" || (editMod.slabs_totales ?? 0) > 0;
+      if (isSlabMod) {
+        if (modSlabsTot) body.slabs_totales = Number(modSlabsTot);
+        if (modPlantasSlab) body.plantas_por_slab_objetivo = Number(modPlantasSlab);
+      } else if (modMacetasTramo) {
+        body.macetas_por_tramo = Number(modMacetasTramo);
+      } else if (modPlantasTot) {
+        body.plantas_totales = Number(modPlantasTot);
+      }
 
       await apiRequest(`/api/v1/config-operativa/modulos/${editMod.id}/ajustar-densidad`, {
         method: "PUT",
@@ -341,7 +354,29 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
                 </button>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                {editMod.macetas_por_tramo ? (
+                {editMod.cultivo_codigo === "FRESA" || (editMod.slabs_totales ?? 0) > 0 ? (
+                  <>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Slabs totales (Fresa)</label>
+                      <input
+                        type="number"
+                        value={modSlabsTot}
+                        onChange={(e) => setModSlabsTot(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Plantas / slab</label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        value={modPlantasSlab}
+                        onChange={(e) => setModPlantasSlab(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+                      />
+                    </div>
+                  </>
+                ) : editMod.macetas_por_tramo ? (
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">Macetas / tramo</label>
                     <input
@@ -411,7 +446,7 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
                     <th className="px-4 py-2.5">Módulo</th>
                     <th className="px-4 py-2.5">Empresa / Cultivo</th>
                     <th className="px-4 py-2.5">Túneles</th>
-                    <th className="px-4 py-2.5">Macetas</th>
+                    <th className="px-4 py-2.5">Macetas / Slabs</th>
                     <th className="px-4 py-2.5">Plantas</th>
                     <th className="px-4 py-2.5">Tarima</th>
                     <th className="px-4 py-2.5">Ver.</th>
@@ -427,7 +462,9 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
                       </td>
                       <td className="px-4 py-2.5">{m.tuneles ?? "—"}</td>
                       <td className="px-4 py-2.5 font-mono">
-                        {(m.macetas_totales ?? 0).toLocaleString("es-MX")}
+                        {m.cultivo_codigo === "FRESA" || (m.slabs_totales ?? 0) > 0
+                          ? `${(m.slabs_totales ?? 0).toLocaleString("es-MX")} slabs`
+                          : `${(m.macetas_totales ?? 0).toLocaleString("es-MX")} macetas`}
                       </td>
                       <td className="px-4 py-2.5 font-mono font-bold text-emerald-800">
                         {(m.plantas_totales ?? 0).toLocaleString("es-MX")}
