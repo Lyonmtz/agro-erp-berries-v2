@@ -63,6 +63,9 @@ export async function apiRequest<T>(
   }
 
   if (!resp.ok) {
+    if (resp.status === 401 && options.token && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("agro:session-expired"));
+    }
     const msg = extractErrorMessage(parsed, `HTTP ${resp.status}`);
     throw new ApiError(resp.status, msg, parsed);
   }

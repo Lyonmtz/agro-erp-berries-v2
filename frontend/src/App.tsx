@@ -208,11 +208,17 @@ function AuthenticatedApp() {
 
     const onOnline = () => setNavigatorOnline(true);
     const onOffline = () => setNavigatorOnline(false);
+    const onSessionExpired = () => {
+      localStorage.removeItem(SESSION_KEY);
+      setSession(null);
+    };
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+    window.addEventListener("agro:session-expired", onSessionExpired);
     return () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
+      window.removeEventListener("agro:session-expired", onSessionExpired);
     };
   }, [refreshHealth, reloadLocalState]);
 
