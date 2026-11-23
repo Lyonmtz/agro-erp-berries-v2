@@ -51,6 +51,7 @@ services:
       - ./database/17_schema_perfil_completo_solicitud_rh.sql:/docker-entrypoint-initdb.d/17_schema_perfil_completo_solicitud_rh.sql:ro
       - ./database/18_schema_politicas_aumentos_expedientes_rh.sql:/docker-entrypoint-initdb.d/18_schema_politicas_aumentos_expedientes_rh.sql:ro
       - ./database/19_schema_config_maestra_erp.sql:/docker-entrypoint-initdb.d/19_schema_config_maestra_erp.sql:ro
+      - ./database/20_schema_ciclo_vida_personal.sql:/docker-entrypoint-initdb.d/20_schema_ciclo_vida_personal.sql:ro
       - ./database_test_init/99_mark_disposable_test.sql:/docker-entrypoint-initdb.d/99_mark_disposable_test.sql:ro
     ports:
       - "${TEST_POSTGRES_HOST_PORT:-5436}:5432"

@@ -14,6 +14,7 @@ import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
 import { exportObjectsToCsv } from "../utils/exportCsv";
 import { AumentosFiniquitoExpedientePanel } from "./AumentosFiniquitoExpedientePanel";
+import { CicloVidaPersonalPanel } from "./CicloVidaPersonalPanel";
 
 interface TrabajadorRow {
   relacion_id: string;
@@ -43,7 +44,9 @@ interface TabuladorRow {
 }
 
 export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
-  const [innerTab, setInnerTab] = useState<"directorio" | "aumentos" | "finiquito" | "expedientes">("directorio");
+  const [innerTab, setInnerTab] = useState<
+    "directorio" | "alta_induccion" | "movimientos" | "incidencias" | "aumentos" | "baja_finiquito"
+  >("directorio");
   const [trabajadores, setTrabajadores] = useState<TrabajadorRow[]>([]);
   const [resumen, setResumen] = useState({
     total_activos: 0,
@@ -187,13 +190,15 @@ export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
         </div>
       </div>
 
-      {/* Selector interno Administración de Personal */}
+      {/* Selector interno Ciclo de Vida Completo: Contratación -> Baja */}
       <div className="flex flex-wrap gap-1.5 bg-slate-100 p-1.5 rounded-xl border border-slate-200 text-xs font-bold">
         {[
           { id: "directorio", label: "Plantilla y Tabulador" },
-          { id: "aumentos", label: "Políticas y Cálculo de Aumentos" },
-          { id: "finiquito", label: "Calculadora Finiquito LFT" },
-          { id: "expedientes", label: "Expedientes de Personal" },
+          { id: "alta_induccion", label: "1. Contratación e Inducción" },
+          { id: "movimientos", label: "2. Movimientos y Expediente" },
+          { id: "incidencias", label: "3. Incidencias y Actas" },
+          { id: "aumentos", label: "4. Políticas y Aumentos" },
+          { id: "baja_finiquito", label: "5. Baja Formal y Finiquito LFT" },
         ].map((t) => (
           <button
             key={t.id}
@@ -207,12 +212,54 @@ export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
         ))}
       </div>
 
-      {innerTab !== "directorio" ? (
+      {innerTab === "alta_induccion" ? (
+        <CicloVidaPersonalPanel
+          session={session}
+          trabajadores={trabajadores}
+          mode="alta_induccion"
+          onRefreshPlantilla={loadAll}
+        />
+      ) : innerTab === "movimientos" ? (
+        <div className="space-y-5">
+          <CicloVidaPersonalPanel
+            session={session}
+            trabajadores={trabajadores}
+            mode="movimientos"
+            onRefreshPlantilla={loadAll}
+          />
+          <AumentosFiniquitoExpedientePanel
+            session={session}
+            trabajadores={trabajadores}
+            mode="expedientes"
+          />
+        </div>
+      ) : innerTab === "incidencias" ? (
+        <CicloVidaPersonalPanel
+          session={session}
+          trabajadores={trabajadores}
+          mode="incidencias"
+          onRefreshPlantilla={loadAll}
+        />
+      ) : innerTab === "aumentos" ? (
         <AumentosFiniquitoExpedientePanel
           session={session}
           trabajadores={trabajadores}
-          mode={innerTab}
+          mode="aumentos"
         />
+      ) : innerTab === "baja_finiquito" ? (
+        <div className="space-y-5">
+          <CicloVidaPersonalPanel
+            session={session}
+            trabajadores={trabajadores}
+            mode="baja_formal"
+            onRefreshPlantilla={loadAll}
+          />
+          <AumentosFiniquitoExpedientePanel
+            session={session}
+            trabajadores={trabajadores}
+            mode="finiquito"
+          />
+        </div>
       ) : (
         <>
       {/* Plantilla de Trabajadores */}
