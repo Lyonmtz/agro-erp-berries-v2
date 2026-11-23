@@ -102,6 +102,11 @@ class AjustarDensidadModuloIn(BaseModel):
     tipo_tarima: Optional[str] = Field(None, min_length=2, max_length=30)
     tipo_contenedor_id: Optional[int] = Field(None, gt=0)
     sustrato_id: Optional[int] = Field(None, gt=0)
+    dimensiones_texto: Optional[str] = Field(None, max_length=60)
+    superficie_m2: Optional[float] = Field(None, gt=0)
+    lineas_totales: Optional[int] = Field(None, gt=0)
+    largo_norte_m: Optional[float] = Field(None, gt=0)
+    largo_sur_m: Optional[float] = Field(None, gt=0)
     vigente_desde: date = Field(default_factory=date.today)
     motivo_ajuste: str = Field(..., min_length=4)
     metadata_json: Optional[Dict[str, Any]] = None
@@ -362,6 +367,8 @@ async def listar_config_modulos(
                     tc.volumen_litros::float AS contenedor_volumen_litros,
                     cm.sustrato_id, cs.nombre AS sustrato_nombre,
                     cs.material_base AS sustrato_material, cs.condicion_uso AS sustrato_condicion,
+                    cm.dimensiones_texto, cm.superficie_m2::float, cm.lineas_totales,
+                    cm.largo_norte_m::float, cm.largo_sur_m::float,
                     cm.version_num, cm.vigente_desde::text, cm.vigente_hasta::text,
                     cm.activo, cm.motivo_ajuste, cm.metadata_json, cm.creado_en::text
                 FROM config_modulos_cultivo cm
@@ -657,6 +664,7 @@ async def ajustar_densidad_modulo(
                     merma_recepcion_min_pct, merma_recepcion_max_pct, merma_umbral_pct,
                     merma_ajustable_por_embarque, cajas_por_tarima, tipo_tarima,
                     tipo_contenedor_id, sustrato_id,
+                    dimensiones_texto, superficie_m2, lineas_totales, largo_norte_m, largo_sur_m,
                     version_num, vigente_desde, activo, motivo_ajuste, metadata_json, creado_por_usuario_id
                 ) VALUES (
                     :emp, :cid_cult, :lid, :mcod, :mnom, :ciclo,
@@ -670,6 +678,7 @@ async def ajustar_densidad_modulo(
                     :mmin, :mmax, :mumb,
                     :maj, :cpt, :ttar,
                     :tcid, :sid_sust,
+                    :dimtxt, :supm2, :lintot, :lnorte, :lsur,
                     :vnum, :vdesde, TRUE, :motivo, CAST(:meta AS JSONB), CAST(:uid AS UUID)
                 )
                 RETURNING
@@ -720,6 +729,11 @@ async def ajustar_densidad_modulo(
                 "cpt": data.cajas_por_tarima if data.cajas_por_tarima is not None else prev["cajas_por_tarima"],
                 "tcid": data.tipo_contenedor_id if data.tipo_contenedor_id is not None else prev.get("tipo_contenedor_id"),
                 "sid_sust": data.sustrato_id if data.sustrato_id is not None else prev.get("sustrato_id"),
+                "dimtxt": data.dimensiones_texto if data.dimensiones_texto is not None else prev.get("dimensiones_texto"),
+                "supm2": data.superficie_m2 if data.superficie_m2 is not None else prev.get("superficie_m2"),
+                "lintot": data.lineas_totales if data.lineas_totales is not None else prev.get("lineas_totales"),
+                "lnorte": data.largo_norte_m if data.largo_norte_m is not None else prev.get("largo_norte_m"),
+                "lsur": data.largo_sur_m if data.largo_sur_m is not None else prev.get("largo_sur_m"),
                 "ttar": data.tipo_tarima if data.tipo_tarima is not None else prev["tipo_tarima"],
                 "vnum": next_version,
                 "vdesde": cierre_fecha,

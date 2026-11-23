@@ -25,17 +25,24 @@ async def test_modulo_1_1_calculo_base_y_recalculo_dinamico_con_historial_y_audi
     admin = await _login(async_client, "admin.dir", "AdminBerries2026!")
     h = _auth(admin["access_token"])
 
-    # 1) Verificar gran total Frambuesa (M1-M8 + M9-M11 + M1.1 = 12 modulos, 92,644 macetas y 185,288 plantas)
+    # 1) Verificar gran total Frambuesa actualizado oficial Grower (M1-M8 + M9-M11 + M1.1 = 12 modulos, 100,992 macetas y 201,984 plantas)
     r_all_framb = await async_client.get(
         "/api/v1/config-operativa/modulos?cultivo_codigo=FRAMB&ciclo_clave=2026-2027",
         headers=h,
     )
     assert r_all_framb.status_code == 200, r_all_framb.text
     assert r_all_framb.json()["count"] == 12
-    assert r_all_framb.json()["resumen_totales"]["total_macetas"] == 92644
-    assert r_all_framb.json()["resumen_totales"]["total_plantas"] == 185288
+    assert r_all_framb.json()["resumen_totales"]["total_macetas"] == 100992
+    assert r_all_framb.json()["resumen_totales"]["total_plantas"] == 201984
 
-    # 2) Consultar Modulo 1.1 Frambuesa Diamond Jubilee (base 34,008 macetas y 68,016 plantas)
+    # Verificar detalle Norte 36m / Sur 40m en Frambuesa M01
+    m01 = next(x for x in r_all_framb.json()["items"] if x["modulo_codigo"] == "NFA-FRAMB-M01")
+    assert m01["largo_norte_m"] == 36.0
+    assert m01["largo_sur_m"] == 40.0
+    assert m01["lineas_totales"] == 40
+    assert m01["superficie_m2"] == 7680.0
+
+    # 2) Consultar Modulo 1.1 Frambuesa Diamond Jubilee (oficial Grower: 26,520 macetas y 53,040 plantas, 65 lineas)
     r_m11 = await async_client.get(
         "/api/v1/config-operativa/modulos?modulo_codigo=NFA-FRAMB-M1.1&ciclo_clave=2026-2027",
         headers=h,
@@ -47,17 +54,11 @@ async def test_modulo_1_1_calculo_base_y_recalculo_dinamico_con_historial_y_audi
 
     assert m11["variedad_nombre"] == "Diamond Jubilee"
     assert m11["tuneles"] == 13
-    assert m11["lineas_por_tunel"] == 4
-    assert m11["lados_por_linea"] == 2
-    assert m11["tramos_por_tunel"] == 8
-    assert m11["largo_tramo_m"] == 180.0
-    assert m11["espaciamiento_m"] == 0.55
-    assert m11["criterio_calculo_densidad"] == "FLOOR_BASE_327"
-    assert m11["macetas_por_tramo"] == 327
-    assert m11["macetas_por_tunel"] == 2616
-    assert m11["macetas_totales"] == 34008
+    assert m11["lineas_totales"] == 65
+    assert m11["superficie_m2"] == 27565.0
+    assert m11["macetas_totales"] == 26520
     assert m11["plantas_por_maceta"] == 2.0
-    assert m11["plantas_totales"] == 68016
+    assert m11["plantas_totales"] == 53040
     assert m11["merma_recepcion_min_pct"] == 3.0
     assert m11["merma_recepcion_max_pct"] == 5.0
     assert m11["merma_ajustable_por_embarque"] is True
@@ -136,7 +137,7 @@ async def test_estandar_240_arandano_66000_orden_2_1_1_2_2_2_y_fresa_victor_pres
     ).scalar()
     assert cajas_framb == 240
 
-    # 2) Arandano BIO: 100% Azra Blue, 66,000 plantas (3 x 22,000), merma 1.0%, orden 2.1 -> 1.2 -> 2.2
+    # 2) Arandano BIO oficial Grower: 100% Azra Blue, 60,790 plantas (20,020 + 20,020 + 20,750), orden 2.1 -> 1.2 -> 2.2
     r_arand = await async_client.get(
         "/api/v1/config-operativa/modulos?cultivo_codigo=ARAND&ciclo_clave=2026-2027",
         headers=h,
@@ -144,7 +145,7 @@ async def test_estandar_240_arandano_66000_orden_2_1_1_2_2_2_y_fresa_victor_pres
     assert r_arand.status_code == 200, r_arand.text
     body_arand = r_arand.json()
     assert body_arand["count"] == 3
-    assert body_arand["resumen_totales"]["total_plantas"] == 66000
+    assert body_arand["resumen_totales"]["total_plantas"] == 60790
     assert body_arand["resumen_totales"]["secuencia_entrada_cosecha"] == [
         "BIO-ARAND-M2.1",
         "BIO-ARAND-M1.2",
@@ -155,7 +156,7 @@ async def test_estandar_240_arandano_66000_orden_2_1_1_2_2_2_y_fresa_victor_pres
         assert mod["variedad_nombre"] == "Azra Blue"
         assert mod["porcentaje_variedad"] == 100.0
         assert mod["sistema_cultivo"] == "MACETA_35L"
-        assert mod["plantas_totales"] == 22000
+        assert mod["plantas_totales"] in (20020, 20750)
         assert mod["merma_umbral_pct"] == 1.0
 
     # 3) Fresa NFA: 100% Victor en M21 y M22, 8-9 plantas/slab, merma 5.0% y presentaciones nacionales 0.5 lb y 1.0 lb

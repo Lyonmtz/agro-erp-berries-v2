@@ -51,6 +51,11 @@ interface ModuloRow {
   sustrato_id: number | null;
   sustrato_nombre: string | null;
   sustrato_condicion: string | null;
+  dimensiones_texto: string | null;
+  superficie_m2: number | null;
+  lineas_totales: number | null;
+  largo_norte_m: number | null;
+  largo_sur_m: number | null;
   orden_entrada_cosecha: number | null;
   version_num: number;
   vigente_desde: string;
@@ -500,10 +505,10 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 text-slate-600 uppercase text-[10px]">
                   <tr>
-                    <th className="px-4 py-2.5">Módulo</th>
+                    <th className="px-4 py-2.5">Módulo / Dim.</th>
                     <th className="px-4 py-2.5">Empresa / Cultivo</th>
                     <th className="px-4 py-2.5">Contenedor / Sustrato</th>
-                    <th className="px-4 py-2.5">Túneles</th>
+                    <th className="px-4 py-2.5">Tún. / Lín.</th>
                     <th className="px-4 py-2.5">Unidades</th>
                     <th className="px-4 py-2.5">Plantas</th>
                     <th className="px-4 py-2.5">Tarima</th>
@@ -514,7 +519,19 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
                 <tbody className="divide-y divide-slate-100">
                   {filteredModulos.map((m) => (
                     <tr key={m.id} className="hover:bg-slate-50">
-                      <td className="px-4 py-2.5 font-bold text-slate-900">{m.modulo_nombre}</td>
+                      <td className="px-4 py-2.5">
+                        <div className="font-bold text-slate-900">{m.modulo_nombre}</div>
+                        {m.dimensiones_texto && (
+                          <div className="text-[10px] text-slate-500">
+                            {m.dimensiones_texto} ({m.superficie_m2?.toLocaleString("es-MX")} m²)
+                          </div>
+                        )}
+                        {(m.largo_norte_m || m.largo_sur_m) && (
+                          <div className="text-[10px] font-bold text-indigo-700">
+                            N: {m.largo_norte_m}m · S: {m.largo_sur_m}m
+                          </div>
+                        )}
+                      </td>
                       <td className="px-4 py-2.5">
                         {m.empresa_clave} · {m.cultivo_codigo}
                       </td>
@@ -524,7 +541,9 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
                           {m.sustrato_nombre ? `${m.sustrato_nombre} (${m.sustrato_condicion})` : "Sin sustrato"}
                         </div>
                       </td>
-                      <td className="px-4 py-2.5">{m.tuneles ?? "—"}</td>
+                      <td className="px-4 py-2.5 font-mono">
+                        {m.tuneles ?? "—"} / {m.lineas_totales ?? "—"}
+                      </td>
                       <td className="px-4 py-2.5 font-mono">
                         {m.cultivo_codigo === "FRESA" || (m.slabs_totales ?? 0) > 0
                           ? `${(m.slabs_totales ?? 0).toLocaleString("es-MX")} ${(m.unidad_conteo || "SLAB").toLowerCase()}s`

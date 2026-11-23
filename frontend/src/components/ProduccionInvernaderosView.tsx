@@ -48,6 +48,11 @@ interface ModuloConfig {
   unidad_conteo: string | null;
   sustrato_nombre: string | null;
   sustrato_condicion: string | null;
+  dimensiones_texto: string | null;
+  superficie_m2: number | null;
+  lineas_totales: number | null;
+  largo_norte_m: number | null;
+  largo_sur_m: number | null;
   version_num: number;
 }
 
@@ -183,7 +188,8 @@ export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilt
     const slabs = filtered.reduce((acc, m) => acc + (m.slabs_totales ?? 0), 0);
     const plantas = filtered.reduce((acc, m) => acc + (m.plantas_totales ?? 0), 0);
     const tuneles = filtered.reduce((acc, m) => acc + (m.tuneles ?? 0), 0);
-    return { macetas, slabs, plantas, tuneles };
+    const superficieM2 = filtered.reduce((acc, m) => acc + (m.superficie_m2 ?? 0), 0);
+    return { macetas, slabs, plantas, tuneles, superficieM2 };
   }, [filtered]);
 
   const guides = AGRONOMIC_GUIDES.filter(
@@ -322,7 +328,9 @@ export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilt
             <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
               <div className="text-xs font-semibold text-slate-500">Módulos Activos en Pantalla</div>
               <div className="text-2xl font-black text-emerald-950 mt-1">{filtered.length}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{totals.tuneles} túneles configurados</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                {totals.tuneles} túneles · {totals.superficieM2.toLocaleString("es-MX")} m² ({(totals.superficieM2 / 10000).toFixed(2)} ha)
+              </div>
             </div>
             <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
               <div className="text-xs font-semibold text-slate-500">
@@ -413,7 +421,15 @@ export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilt
                       )}
                     </div>
                     <div className="grid grid-cols-2 gap-1.5 text-[11px] pt-1 border-t border-slate-200/70">
-                      <div>Túneles: <strong>{m.tuneles ?? "—"}</strong></div>
+                      <div>
+                        Dimensiones: <strong>{m.dimensiones_texto || "—"}</strong>
+                      </div>
+                      <div>
+                        Superficie: <strong>{m.superficie_m2 ? `${m.superficie_m2.toLocaleString("es-MX")} m²` : "—"}</strong>
+                      </div>
+                      <div>
+                        Túneles / Líneas: <strong>{m.tuneles ?? "—"} / {m.lineas_totales ?? "—"}</strong>
+                      </div>
                       <div>Tarima: <strong>{m.cajas_por_tarima} {m.tipo_tarima}</strong></div>
                       {m.cultivo_codigo === "FRESA" || (m.slabs_totales ?? 0) > 0 ? (
                         <div>
@@ -424,6 +440,11 @@ export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilt
                         <div>Macetas: <strong>{(m.macetas_totales ?? 0).toLocaleString("es-MX")}</strong></div>
                       )}
                       <div>Plantas: <strong>{(m.plantas_totales ?? 0).toLocaleString("es-MX")}</strong></div>
+                      {(m.largo_norte_m || m.largo_sur_m) && (
+                        <div className="col-span-2 text-[10px] font-bold text-indigo-800 bg-indigo-50 px-2 py-0.5 rounded-md">
+                          Largo diferenciado: Norte {m.largo_norte_m} m · Sur {m.largo_sur_m} m
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}
