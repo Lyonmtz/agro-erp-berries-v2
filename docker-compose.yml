@@ -55,6 +55,7 @@ services:
       - ./database/21_schema_rh_industrias_multiempresa.sql:/docker-entrypoint-initdb.d/21_schema_rh_industrias_multiempresa.sql:ro
       - ./database/22_schema_sustratos_contenedores.sql:/docker-entrypoint-initdb.d/22_schema_sustratos_contenedores.sql:ro
       - ./database/23_schema_actualizacion_grower_modulos.sql:/docker-entrypoint-initdb.d/23_schema_actualizacion_grower_modulos.sql:ro
+      - ./database/24_schema_grower_v2_contenedores_sustratos.sql:/docker-entrypoint-initdb.d/24_schema_grower_v2_contenedores_sustratos.sql:ro
       - ./database_test_init/99_mark_disposable_test.sql:/docker-entrypoint-initdb.d/99_mark_disposable_test.sql:ro
     ports:
       - "${TEST_POSTGRES_HOST_PORT:-5436}:5432"

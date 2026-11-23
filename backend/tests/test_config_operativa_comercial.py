@@ -55,7 +55,10 @@ async def test_modulo_1_1_calculo_base_y_recalculo_dinamico_con_historial_y_audi
     assert m11["variedad_nombre"] == "Diamond Jubilee"
     assert m11["tuneles"] == 13
     assert m11["lineas_totales"] == 65
-    assert m11["superficie_m2"] == 27565.0
+    assert m11["superficie_m2"] == 27657.5
+    assert m11["espaciamiento_m"] == 0.44
+    assert m11["contenedores_linea_norte"] == 204
+    assert m11["contenedores_linea_sur"] == 204
     assert m11["macetas_totales"] == 26520
     assert m11["plantas_por_maceta"] == 2.0
     assert m11["plantas_totales"] == 53040

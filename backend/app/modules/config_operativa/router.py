@@ -369,6 +369,7 @@ async def listar_config_modulos(
                     cs.material_base AS sustrato_material, cs.condicion_uso AS sustrato_condicion,
                     cm.dimensiones_texto, cm.superficie_m2::float, cm.lineas_totales,
                     cm.largo_norte_m::float, cm.largo_sur_m::float,
+                    cm.contenedores_linea_norte, cm.contenedores_linea_sur,
                     cm.version_num, cm.vigente_desde::text, cm.vigente_hasta::text,
                     cm.activo, cm.motivo_ajuste, cm.metadata_json, cm.creado_en::text
                 FROM config_modulos_cultivo cm

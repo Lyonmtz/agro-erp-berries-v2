@@ -53,6 +53,9 @@ interface ModuloConfig {
   lineas_totales: number | null;
   largo_norte_m: number | null;
   largo_sur_m: number | null;
+  espaciamiento_m: number | null;
+  contenedores_linea_norte: number | null;
+  contenedores_linea_sur: number | null;
   version_num: number;
 }
 
@@ -433,13 +436,25 @@ export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilt
                       <div>Tarima: <strong>{m.cajas_por_tarima} {m.tipo_tarima}</strong></div>
                       {m.cultivo_codigo === "FRESA" || (m.slabs_totales ?? 0) > 0 ? (
                         <div>
-                          Slabs: <strong>{(m.slabs_totales ?? 0).toLocaleString("es-MX")}</strong>
-                          {m.plantas_por_slab_objetivo ? ` (${m.plantas_por_slab_objetivo} pl/slab)` : ""}
+                          {(m.unidad_conteo || "BOLI")}s:{" "}
+                          <strong>{(m.slabs_totales ?? 0).toLocaleString("es-MX")}</strong>
+                          {m.plantas_por_slab_objetivo ? ` (${m.plantas_por_slab_objetivo} pl)` : ""}
                         </div>
                       ) : (
-                        <div>Macetas: <strong>{(m.macetas_totales ?? 0).toLocaleString("es-MX")}</strong></div>
+                        <div>
+                          {(m.unidad_conteo || "MACETA")}s:{" "}
+                          <strong>{(m.macetas_totales ?? 0).toLocaleString("es-MX")}</strong>
+                        </div>
                       )}
                       <div>Plantas: <strong>{(m.plantas_totales ?? 0).toLocaleString("es-MX")}</strong></div>
+                      {m.espaciamiento_m && (
+                        <div>Distancia: <strong>{Math.round(m.espaciamiento_m * 100)} cm</strong></div>
+                      )}
+                      {(m.contenedores_linea_norte || m.contenedores_linea_sur) && (
+                        <div>
+                          Línea N/S: <strong>{m.contenedores_linea_norte} / {m.contenedores_linea_sur}</strong>
+                        </div>
+                      )}
                       {(m.largo_norte_m || m.largo_sur_m) && (
                         <div className="col-span-2 text-[10px] font-bold text-indigo-800 bg-indigo-50 px-2 py-0.5 rounded-md">
                           Largo diferenciado: Norte {m.largo_norte_m} m · Sur {m.largo_sur_m} m
