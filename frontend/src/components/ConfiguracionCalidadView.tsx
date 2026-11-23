@@ -2,18 +2,22 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   CheckCircle2,
   ClipboardList,
+  Database,
   Edit3,
   History,
+  KeyRound,
   Landmark,
   Save,
   Settings,
   ShieldCheck,
+  Sliders,
   Wrench,
   X,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
 import { AlmacenMantenimientoPanel } from "./AlmacenMantenimientoPanel";
+import { ConfigMaestraPanel } from "./ConfigMaestraPanel";
 
 interface Props {
   session: AuthSession;
@@ -66,7 +70,7 @@ interface AuditItem {
   creado_en: string;
 }
 
-type SubTab = "modulos" | "contratos" | "soporte" | "calidad";
+type SubTab = "seguridad" | "rh_config" | "modulos" | "contratos" | "costos_merqry" | "soporte" | "calidad";
 
 const PRIMUS_CHECKLIST = [
   "Lavado y desinfección de manos al ingreso de módulos y empaque (100% obligatorio C3)",
@@ -241,48 +245,67 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
     <div className="space-y-5">
       <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-sm">
         <button
+          onClick={() => setSubTab("seguridad")}
+          className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "seguridad" ? "bg-emerald-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <KeyRound className="w-4 h-4" />
+          Usuarios y Matriz RBAC
+        </button>
+        <button
+          onClick={() => setSubTab("rh_config")}
+          className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "rh_config" ? "bg-emerald-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <Sliders className="w-4 h-4" />
+          RH, Horarios y Baterías
+        </button>
+        <button
           onClick={() => setSubTab("modulos")}
-          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
-            subTab === "modulos"
-              ? "bg-emerald-900 text-white shadow-sm"
-              : "text-slate-600 hover:bg-slate-100"
+          className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "modulos" ? "bg-emerald-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
           }`}
         >
           <Settings className="w-4 h-4" />
-          Parámetros de Módulos y Túneles
+          Módulos y Cultivos
         </button>
         <button
           onClick={() => setSubTab("contratos")}
-          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
-            subTab === "contratos"
-              ? "bg-emerald-900 text-white shadow-sm"
-              : "text-slate-600 hover:bg-slate-100"
+          className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "contratos" ? "bg-emerald-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
           }`}
         >
           <Landmark className="w-4 h-4" />
-          Reglas Comerciales por Cliente
+          Contratos Comerciales
+        </button>
+        <button
+          onClick={() => setSubTab("costos_merqry")}
+          className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "costos_merqry" ? "bg-emerald-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <Database className="w-4 h-4" />
+          Presentaciones, Costos y Merqry
         </button>
         <button
           onClick={() => setSubTab("soporte")}
-          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
-            subTab === "soporte"
-              ? "bg-emerald-900 text-white shadow-sm"
-              : "text-slate-600 hover:bg-slate-100"
+          className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "soporte" ? "bg-emerald-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
           }`}
         >
           <Wrench className="w-4 h-4" />
-          Almacén, Mantenimiento y 3.5t
+          Almacén y 3.5t
         </button>
         <button
           onClick={() => setSubTab("calidad")}
-          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
-            subTab === "calidad"
-              ? "bg-emerald-900 text-white shadow-sm"
-              : "text-slate-600 hover:bg-slate-100"
+          className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "calidad" ? "bg-emerald-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
           }`}
         >
           <ShieldCheck className="w-4 h-4" />
-          Calidad PrimusGFS y Bitácora
+          PrimusGFS y Auditoría
         </button>
       </div>
 
@@ -296,6 +319,10 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
         <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold">
           {error}
         </div>
+      )}
+
+      {(subTab === "seguridad" || subTab === "rh_config" || subTab === "costos_merqry") && (
+        <ConfigMaestraPanel session={session} mode={subTab} />
       )}
 
       {subTab === "modulos" && (
