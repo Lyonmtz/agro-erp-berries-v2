@@ -77,7 +77,7 @@ async def generar_prenomina_semanal(
             },
         )
 
-    # Cargar regla configurable vigente
+    # Cargar regla configurable vigente (prioriza regla con vigencia de fechas o semanas sobre la regla base)
     if data.regla_id:
         regla = (
             await db.execute(
@@ -89,9 +89,27 @@ async def generar_prenomina_semanal(
         regla = (
             await db.execute(
                 text(
-                    "SELECT * FROM prenomina_reglas_semanales WHERE empresa_id = :emp AND activa = TRUE ORDER BY id LIMIT 1"
+                    """
+                    SELECT *
+                    FROM prenomina_reglas_semanales
+                    WHERE empresa_id = :emp
+                      AND activa = TRUE
+                      AND (
+                          (vigente_desde IS NOT NULL AND vigente_hasta IS NOT NULL AND :fi >= vigente_desde AND :ff <= vigente_hasta)
+                          OR (semana_inicio IS NOT NULL AND semana_fin IS NOT NULL AND :sem BETWEEN semana_inicio AND semana_fin)
+                          OR (vigente_desde IS NULL AND vigente_hasta IS NULL AND semana_inicio IS NULL AND semana_fin IS NULL)
+                      )
+                    ORDER BY
+                        CASE
+                            WHEN (vigente_desde IS NOT NULL AND vigente_hasta IS NOT NULL AND :fi >= vigente_desde AND :ff <= vigente_hasta) THEN 1
+                            WHEN (semana_inicio IS NOT NULL AND semana_fin IS NOT NULL AND :sem BETWEEN semana_inicio AND semana_fin) THEN 2
+                            ELSE 3
+                        END,
+                        id DESC
+                    LIMIT 1
+                    """
                 ),
-                {"emp": data.empresa_id},
+                {"emp": data.empresa_id, "fi": data.fecha_inicio, "ff": data.fecha_fin, "sem": data.semana_seah},
             )
         ).first()
     if not regla:
@@ -173,6 +191,9 @@ async def generar_prenomina_semanal(
             cajas_merma=Decimal(str(r.cajas_merma)),
             dias_trabajados=int(r.dias_trabajados),
             tarifa_caja_ls=Decimal(str(regla.tarifa_caja_ls)),
+            meta_cajas_ls=Decimal(str(getattr(regla, "meta_cajas_ls", 0) or 0)),
+            tarifa_caja_ls_meta=Decimal(str(getattr(regla, "tarifa_caja_ls_meta", 30) or 30)),
+            meta_aplica_todo=bool(getattr(regla, "meta_aplica_todo", False)),
             domingo_umbral_cajas=Decimal(str(regla.domingo_umbral_cajas)),
             domingo_tarifa_base=Decimal(str(regla.domingo_tarifa_base)),
             domingo_tarifa_excedente=Decimal(str(regla.domingo_tarifa_excedente)),
@@ -454,4 +475,302 @@ async def consultar_prenomina_semanal_separada(
         "cabecera": dict(pre._mapping),
         "imss_merqry": [r for r in rows if r["circuito_pago"] == "IMSS_MERQRY"],
         "especial_contabilidad": [r for r in rows if r["circuito_pago"] == "ESPECIAL_CONTABILIDAD"],
+    }
+
+
+# ============================================================================
+# REGLAS DE DESTAJO CONFIGURABLES POR CICLO / SEMANAS Y SIMULADOR EN VIVO
+# ============================================================================
+
+
+class ReglaDestajoIn(BaseModel):
+    empresa_id: int = 1
+    nombre: str = Field(..., min_length=3, max_length=120)
+    cultivo_codigo: str = Field("TODOS", max_length=20)
+    vigente_desde: Optional[date] = None
+    vigente_hasta: Optional[date] = None
+    semana_inicio: Optional[int] = Field(None, ge=1, le=53)
+    semana_fin: Optional[int] = Field(None, ge=1, le=53)
+    tarifa_caja_ls: float = Field(28.0, gt=0)
+    meta_cajas_ls: float = Field(0.0, ge=0)
+    tarifa_caja_ls_meta: float = Field(30.0, gt=0)
+    meta_aplica_todo: bool = False
+    domingo_umbral_cajas: float = Field(10.0, ge=0)
+    domingo_tarifa_base: float = Field(28.0, gt=0)
+    domingo_tarifa_excedente: float = Field(40.0, gt=0)
+    minimo_semanal_garantizado: float = Field(2350.0, ge=0)
+    dias_minimos_para_garantia: int = Field(1, ge=1, le=7)
+    alerta_merma_pct: float = Field(7.0, ge=0, le=100)
+    activa: bool = True
+    notas: Optional[str] = None
+
+
+class SimularDestajoIn(BaseModel):
+    regla_id: Optional[int] = None
+    cajas_ls: float = Field(0.0, ge=0)
+    cajas_domingo: float = Field(0.0, ge=0)
+    cajas_merma: float = Field(0.0, ge=0)
+    dias_trabajados: int = Field(6, ge=0, le=7)
+    tarifa_caja_ls: float = Field(28.0, gt=0)
+    meta_cajas_ls: float = Field(0.0, ge=0)
+    tarifa_caja_ls_meta: float = Field(30.0, gt=0)
+    meta_aplica_todo: bool = False
+    domingo_umbral_cajas: float = Field(10.0, ge=0)
+    domingo_tarifa_base: float = Field(28.0, gt=0)
+    domingo_tarifa_excedente: float = Field(40.0, gt=0)
+    minimo_semanal_garantizado: float = Field(2350.0, ge=0)
+    dias_minimos_para_garantia: int = Field(1, ge=1, le=7)
+    alerta_merma_pct: float = Field(7.0, ge=0, le=100)
+
+
+@router.get("/reglas")
+async def listar_reglas_destajo(
+    empresa_id: int = 1,
+    actor: AuthenticatedActor = Depends(require_permission("prenomina.calcular", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id, empresa_id, nombre_regla AS nombre, cultivo_codigo,
+                       vigente_desde::text, vigente_hasta::text,
+                       semana_inicio, semana_fin,
+                       tarifa_caja_ls::float, meta_cajas_ls::float,
+                       tarifa_caja_ls_meta::float, meta_aplica_todo,
+                       domingo_umbral_cajas::float, domingo_tarifa_base::float,
+                       domingo_tarifa_excedente::float,
+                       minimo_semanal_garantizado::float, dias_minimos_para_garantia,
+                       alerta_merma_pct::float, activa, notas
+                FROM prenomina_reglas_semanales
+                WHERE empresa_id = :emp
+                ORDER BY activa DESC,
+                         (vigente_desde IS NOT NULL OR semana_inicio IS NOT NULL) DESC,
+                         id DESC
+                """
+            ),
+            {"emp": empresa_id},
+        )
+    ]
+    return {"empresa_id": empresa_id, "reglas": rows}
+
+
+@router.post("/reglas", status_code=status.HTTP_201_CREATED)
+async def crear_regla_destajo(
+    data: ReglaDestajoIn,
+    actor: AuthenticatedActor = Depends(require_permission("prenomina.autorizar_cerrar", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    if data.vigente_desde and data.vigente_hasta and data.vigente_hasta < data.vigente_desde:
+        raise HTTPException(status_code=400, detail="vigente_hasta debe ser >= vigente_desde.")
+    if data.semana_inicio and data.semana_fin and data.semana_fin < data.semana_inicio:
+        raise HTTPException(status_code=400, detail="semana_fin debe ser >= semana_inicio.")
+
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO prenomina_reglas_semanales (
+                    empresa_id, nombre_regla, cultivo_codigo,
+                    vigente_desde, vigente_hasta, semana_inicio, semana_fin,
+                    tarifa_caja_ls, meta_cajas_ls, tarifa_caja_ls_meta, meta_aplica_todo,
+                    domingo_umbral_cajas, domingo_tarifa_base, domingo_tarifa_excedente,
+                    minimo_semanal_garantizado, dias_minimos_para_garantia,
+                    alerta_merma_pct, activa, notas
+                ) VALUES (
+                    :emp, :nom, :cul,
+                    :vd, :vh, :si, :sf,
+                    :tls, :mls, :tlm, :mat,
+                    :du, :dtb, :dte,
+                    :min_g, :dmg,
+                    :amp, :act, :not
+                )
+                RETURNING id, empresa_id, nombre_regla AS nombre, cultivo_codigo,
+                          vigente_desde::text, vigente_hasta::text,
+                          semana_inicio, semana_fin,
+                          tarifa_caja_ls::float, meta_cajas_ls::float,
+                          tarifa_caja_ls_meta::float, meta_aplica_todo,
+                          domingo_umbral_cajas::float, domingo_tarifa_base::float,
+                          domingo_tarifa_excedente::float,
+                          minimo_semanal_garantizado::float, dias_minimos_para_garantia,
+                          alerta_merma_pct::float, activa, notas
+                """
+            ),
+            {
+                "emp": data.empresa_id,
+                "nom": data.nombre.strip(),
+                "cul": data.cultivo_codigo.strip().upper(),
+                "vd": data.vigente_desde,
+                "vh": data.vigente_hasta,
+                "si": data.semana_inicio,
+                "sf": data.semana_fin,
+                "tls": data.tarifa_caja_ls,
+                "mls": data.meta_cajas_ls,
+                "tlm": data.tarifa_caja_ls_meta,
+                "mat": data.meta_aplica_todo,
+                "du": data.domingo_umbral_cajas,
+                "dtb": data.domingo_tarifa_base,
+                "dte": data.domingo_tarifa_excedente,
+                "min_g": data.minimo_semanal_garantizado,
+                "dmg": data.dias_minimos_para_garantia,
+                "amp": data.alerta_merma_pct,
+                "act": data.activa,
+                "not": data.notas,
+            },
+        )
+    ).mappings().first()
+    created = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="prenomina", accion="CREAR_REGLA_DESTAJO",
+        tipo_entidad="prenomina_reglas_semanales", id_entidad=str(created["id"]),
+        empresa_id=data.empresa_id, datos_despues=created,
+    )
+    await db.commit()
+    return created
+
+
+@router.put("/reglas/{regla_id}")
+async def actualizar_regla_destajo(
+    regla_id: int,
+    data: ReglaDestajoIn,
+    actor: AuthenticatedActor = Depends(require_permission("prenomina.autorizar_cerrar", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    if data.vigente_desde and data.vigente_hasta and data.vigente_hasta < data.vigente_desde:
+        raise HTTPException(status_code=400, detail="vigente_hasta debe ser >= vigente_desde.")
+    if data.semana_inicio and data.semana_fin and data.semana_fin < data.semana_inicio:
+        raise HTTPException(status_code=400, detail="semana_fin debe ser >= semana_inicio.")
+
+    row = (
+        await db.execute(
+            text(
+                """
+                UPDATE prenomina_reglas_semanales
+                   SET nombre_regla = :nom,
+                       cultivo_codigo = :cul,
+                       vigente_desde = :vd,
+                       vigente_hasta = :vh,
+                       semana_inicio = :si,
+                       semana_fin = :sf,
+                       tarifa_caja_ls = :tls,
+                       meta_cajas_ls = :mls,
+                       tarifa_caja_ls_meta = :tlm,
+                       meta_aplica_todo = :mat,
+                       domingo_umbral_cajas = :du,
+                       domingo_tarifa_base = :dtb,
+                       domingo_tarifa_excedente = :dte,
+                       minimo_semanal_garantizado = :min_g,
+                       dias_minimos_para_garantia = :dmg,
+                       alerta_merma_pct = :amp,
+                       activa = :act,
+                       notas = :not
+                 WHERE id = :rid
+                RETURNING id, empresa_id, nombre_regla AS nombre, cultivo_codigo,
+                          vigente_desde::text, vigente_hasta::text,
+                          semana_inicio, semana_fin,
+                          tarifa_caja_ls::float, meta_cajas_ls::float,
+                          tarifa_caja_ls_meta::float, meta_aplica_todo,
+                          domingo_umbral_cajas::float, domingo_tarifa_base::float,
+                          domingo_tarifa_excedente::float,
+                          minimo_semanal_garantizado::float, dias_minimos_para_garantia,
+                          alerta_merma_pct::float, activa, notas
+                """
+            ),
+            {
+                "rid": regla_id,
+                "nom": data.nombre.strip(),
+                "cul": data.cultivo_codigo.strip().upper(),
+                "vd": data.vigente_desde,
+                "vh": data.vigente_hasta,
+                "si": data.semana_inicio,
+                "sf": data.semana_fin,
+                "tls": data.tarifa_caja_ls,
+                "mls": data.meta_cajas_ls,
+                "tlm": data.tarifa_caja_ls_meta,
+                "mat": data.meta_aplica_todo,
+                "du": data.domingo_umbral_cajas,
+                "dtb": data.domingo_tarifa_base,
+                "dte": data.domingo_tarifa_excedente,
+                "min_g": data.minimo_semanal_garantizado,
+                "dmg": data.dias_minimos_para_garantia,
+                "amp": data.alerta_merma_pct,
+                "act": data.activa,
+                "not": data.notas,
+            },
+        )
+    ).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Regla de destajo no encontrada.")
+    updated = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="prenomina", accion="ACTUALIZAR_REGLA_DESTAJO",
+        tipo_entidad="prenomina_reglas_semanales", id_entidad=str(regla_id),
+        empresa_id=updated["empresa_id"], datos_despues=updated,
+    )
+    await db.commit()
+    return updated
+
+
+@router.post("/reglas/simular")
+async def simular_regla_destajo(
+    data: SimularDestajoIn,
+    actor: AuthenticatedActor = Depends(require_permission("prenomina.calcular", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    params = {
+        "tarifa_caja_ls": Decimal(str(data.tarifa_caja_ls)),
+        "meta_cajas_ls": Decimal(str(data.meta_cajas_ls)),
+        "tarifa_caja_ls_meta": Decimal(str(data.tarifa_caja_ls_meta)),
+        "meta_aplica_todo": data.meta_aplica_todo,
+        "domingo_umbral_cajas": Decimal(str(data.domingo_umbral_cajas)),
+        "domingo_tarifa_base": Decimal(str(data.domingo_tarifa_base)),
+        "domingo_tarifa_excedente": Decimal(str(data.domingo_tarifa_excedente)),
+        "minimo_semanal_garantizado": Decimal(str(data.minimo_semanal_garantizado)),
+        "dias_minimos_para_garantia": data.dias_minimos_para_garantia,
+        "alerta_merma_pct": Decimal(str(data.alerta_merma_pct)),
+    }
+    if data.regla_id is not None:
+        r = (
+            await db.execute(
+                text("SELECT * FROM prenomina_reglas_semanales WHERE id = :rid"),
+                {"rid": data.regla_id},
+            )
+        ).first()
+        if not r:
+            raise HTTPException(status_code=404, detail="Regla de destajo no encontrada.")
+        params = {
+            "tarifa_caja_ls": Decimal(str(r.tarifa_caja_ls)),
+            "meta_cajas_ls": Decimal(str(getattr(r, "meta_cajas_ls", 0) or 0)),
+            "tarifa_caja_ls_meta": Decimal(str(getattr(r, "tarifa_caja_ls_meta", 30) or 30)),
+            "meta_aplica_todo": bool(getattr(r, "meta_aplica_todo", False)),
+            "domingo_umbral_cajas": Decimal(str(r.domingo_umbral_cajas)),
+            "domingo_tarifa_base": Decimal(str(r.domingo_tarifa_base)),
+            "domingo_tarifa_excedente": Decimal(str(r.domingo_tarifa_excedente)),
+            "minimo_semanal_garantizado": Decimal(str(r.minimo_semanal_garantizado)),
+            "dias_minimos_para_garantia": int(r.dias_minimos_para_garantia),
+            "alerta_merma_pct": Decimal(str(r.alerta_merma_pct)),
+        }
+
+    calc = calcular_prenomina_trabajador_semanal(
+        cajas_ls=Decimal(str(data.cajas_ls)),
+        cajas_domingo=Decimal(str(data.cajas_domingo)),
+        cajas_merma=Decimal(str(data.cajas_merma)),
+        dias_trabajados=data.dias_trabajados,
+        **params,
+    )
+    return {
+        "cajas_ls": data.cajas_ls,
+        "cajas_domingo": data.cajas_domingo,
+        "cajas_merma": data.cajas_merma,
+        "dias_trabajados": data.dias_trabajados,
+        "meta_superada": float(params["meta_cajas_ls"]) > 0 and data.cajas_ls > float(params["meta_cajas_ls"]),
+        "pago_ls": float(calc["pago_ls"]),
+        "pago_domingo_base": float(calc["pago_domingo_base"]),
+        "pago_domingo_excedente": float(calc["pago_domingo_excedente"]),
+        "subtotal_destajo": float(calc["subtotal_destajo"]),
+        "ajuste_minimo_semanal": float(calc["ajuste_minimo_semanal"]),
+        "total_pagar": float(calc["total_pagar"]),
+        "porcentaje_merma_semanal": float(calc["porcentaje_merma_semanal"]),
+        "alerta_merma": bool(calc["alerta_merma"]),
     }

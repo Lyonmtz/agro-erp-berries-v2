@@ -839,7 +839,18 @@ class FacturaCajaIn(BaseModel):
     tipo_cambio: float = Field(18.0, gt=0)
     comision_pct: float = Field(0.0, ge=0, le=50)
     cuenta_merqry: Optional[str] = Field(None, max_length=60)
+    presentacion_empaque: str = Field("EXP_12OZ", max_length=30)
+    generar_costos_empaque_auto: bool = True
+    incluir_camara_fria_auto: bool = False
     observaciones: Optional[str] = None
+
+
+class RecetaEmpaqueUpdateIn(BaseModel):
+    nombre: str = Field(..., min_length=3, max_length=140)
+    cajas_por_pallet: int = Field(240, ge=1, le=2000)
+    clams_por_caja: int = Field(12, ge=1, le=100)
+    costo_caja_mxn: float = Field(..., gt=0)
+    desglose_notas: Optional[str] = None
 
 
 class RegistrarPagoFacturaIn(BaseModel):
@@ -932,6 +943,7 @@ async def obtener_control_semanal_ciclo(
                        importe_neto_mxn::float, monto_pagado_mxn::float,
                        (importe_neto_mxn - monto_pagado_mxn)::float AS saldo_por_cobrar_mxn,
                        fecha_ultimo_pago::text, estatus_pago, referencia_pago,
+                       presentacion_empaque, costo_empaque_generado_mxn::float,
                        cuenta_merqry, observaciones
                 FROM fin_facturacion_cajas_cobranza
                 WHERE ciclo_id = :cid
@@ -1283,6 +1295,73 @@ async def importar_reporte_merqry_csv(
     }
 
 
+@router.get("/recetas-empaque")
+async def listar_recetas_empaque(
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id, codigo, nombre, canal, cajas_por_pallet, clams_por_caja,
+                       costo_caja_mxn::float, desglose_notas, activo
+                FROM fin_recetas_empaque_presentacion
+                WHERE activo = TRUE
+                ORDER BY canal, codigo
+                """
+            )
+        )
+    ]
+    return {"recetas": rows}
+
+
+@router.put("/recetas-empaque/{codigo}")
+async def actualizar_receta_empaque(
+    codigo: str,
+    data: RecetaEmpaqueUpdateIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    cod = codigo.strip().upper()
+    row = (
+        await db.execute(
+            text(
+                """
+                UPDATE fin_recetas_empaque_presentacion
+                   SET nombre = :nom,
+                       cajas_por_pallet = :cpp,
+                       clams_por_caja = :cpc,
+                       costo_caja_mxn = :ccm,
+                       desglose_notas = :not,
+                       actualizado_en = NOW()
+                 WHERE codigo = :cod
+                RETURNING id, codigo, nombre, canal, cajas_por_pallet, clams_por_caja,
+                          costo_caja_mxn::float, desglose_notas, activo
+                """
+            ),
+            {
+                "cod": cod,
+                "nom": data.nombre.strip(),
+                "cpp": data.cajas_por_pallet,
+                "cpc": data.clams_por_caja,
+                "ccm": data.costo_caja_mxn,
+                "not": data.desglose_notas,
+            },
+        )
+    ).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Receta de empaque {cod} no encontrada.")
+    updated = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="costos_organigrama", accion="ACTUALIZAR_RECETA_EMPAQUE",
+        tipo_entidad="fin_recetas_empaque_presentacion", id_entidad=cod, datos_despues=updated,
+    )
+    await db.commit()
+    return updated
+
+
 @router.post("/ciclos/{ciclo_id}/facturas-cajas", status_code=status.HTTP_201_CREATED)
 async def registrar_factura_cajas(
     ciclo_id: int,
@@ -1296,6 +1375,25 @@ async def registrar_factura_cajas(
     comision_mxn = round(bruto_mxn * (data.comision_pct / 100.0), 2)
     neto_mxn = round(bruto_mxn - comision_mxn, 2)
 
+    pres_cod = (data.presentacion_empaque or ("EXP_12OZ" if data.canal == "EXPORTACION" else "NAC_6OZ")).strip().upper()
+    receta = (
+        await db.execute(
+            text(
+                """
+                SELECT codigo, nombre, costo_caja_mxn::float
+                FROM fin_recetas_empaque_presentacion
+                WHERE codigo = :cod AND activo = TRUE
+                """
+            ),
+            {"cod": pres_cod},
+        )
+    ).mappings().first()
+
+    costo_empaque_mxn = 0.0
+    costo_camara_fria_mxn = 0.0
+    if data.generar_costos_empaque_auto and receta:
+        costo_empaque_mxn = round(data.cajas_facturadas * float(receta["costo_caja_mxn"]), 2)
+
     row = (
         await db.execute(
             text(
@@ -1304,15 +1402,18 @@ async def registrar_factura_cajas(
                     ciclo_id, anio, semana_num, canal, cliente, folio_factura, fecha_emision,
                     cajas_facturadas, precio_unitario_origen, moneda, tipo_cambio,
                     importe_bruto_mxn, comision_descuento_mxn, importe_neto_mxn,
+                    presentacion_empaque, costo_empaque_generado_mxn,
                     cuenta_merqry, observaciones, registrado_por_usuario_id
                 ) VALUES (
                     :cid, :anio, :sem, :can, :cli, :fol, :fem,
                     :caj, :pu, :mon, :tc,
                     :bru, :com, :net,
+                    :pres, :cemp,
                     :cta, :obs, CAST(:uid AS UUID)
                 )
                 RETURNING id::text, folio_factura, canal, cliente, cajas_facturadas::float,
-                          importe_neto_mxn::float, estatus_pago
+                          importe_neto_mxn::float, estatus_pago,
+                          presentacion_empaque, costo_empaque_generado_mxn::float
                 """
             ),
             {
@@ -1330,6 +1431,8 @@ async def registrar_factura_cajas(
                 "bru": bruto_mxn,
                 "com": comision_mxn,
                 "net": neto_mxn,
+                "pres": pres_cod,
+                "cemp": costo_empaque_mxn,
                 "cta": data.cuenta_merqry,
                 "obs": data.observaciones,
                 "uid": actor.usuario_id,
@@ -1345,7 +1448,7 @@ async def registrar_factura_cajas(
                    SET cajas_exportacion = cajas_exportacion + :caj,
                        ingresos_exportacion_mxn = ingresos_exportacion_mxn + :net,
                        actualizado_en = NOW()
-                 WHERE id = :cid
+                  WHERE id = :cid
                 """
             ),
             {"cid": ciclo_id, "caj": data.cajas_facturadas, "net": neto_mxn},
@@ -1358,13 +1461,103 @@ async def registrar_factura_cajas(
                    SET cajas_nacional = cajas_nacional + :caj,
                        ingresos_nacional_neto_mxn = ingresos_nacional_neto_mxn + :net,
                        actualizado_en = NOW()
-                 WHERE id = :cid
+                  WHERE id = :cid
                 """
             ),
             {"cid": ciclo_id, "caj": data.cajas_facturadas, "net": neto_mxn},
         )
 
+    # Auto-generar costo semanal de Empaque (Cap. 4) ligado al envío/factura
+    if costo_empaque_mxn > 0 and receta:
+        await db.execute(
+            text(
+                """
+                INSERT INTO fin_costos_movimientos_semanales (
+                    ciclo_id, anio, semana_num, codigo_capitulo, fuente,
+                    concepto, referencia_poliza,
+                    cantidad, unidad, precio_unitario_mxn, monto_mxn,
+                    observaciones, registrado_por_usuario_id
+                ) VALUES (
+                    :cid, :anio, :sem, 'EMPAQUE', 'CAMPO_ERP',
+                    :con, :ref,
+                    :caj, 'CAJA', :pu, :mto,
+                    :obs, CAST(:uid AS UUID)
+                )
+                """
+            ),
+            {
+                "cid": ciclo_id,
+                "anio": data.anio,
+                "sem": data.semana_num,
+                "con": f"Material de empaque automático ({pres_cod}) - Factura {data.folio_factura.strip().upper()}"[:200],
+                "ref": data.folio_factura.strip().upper()[:80],
+                "caj": data.cajas_facturadas,
+                "pu": float(receta["costo_caja_mxn"]),
+                "mto": costo_empaque_mxn,
+                "obs": f"Generado desde logística/facturación ({data.cliente.strip()})",
+                "uid": actor.usuario_id,
+            },
+        )
+        await db.execute(
+            text(
+                """
+                UPDATE fin_costos_ciclo_capitulos
+                   SET monto_erp_efectivo_mxn = monto_erp_efectivo_mxn + :mto,
+                       actualizado_en = NOW()
+                 WHERE ciclo_id = :cid AND codigo_capitulo = 'EMPAQUE'
+                """
+            ),
+            {"cid": ciclo_id, "mto": costo_empaque_mxn},
+        )
+
+    # Opcional: Auto-generar Cámara Fría ($0.77 USD/caja × TC) para Exportación
+    if data.incluir_camara_fria_auto and data.canal == "EXPORTACION":
+        tc_cf = data.tipo_cambio if data.moneda == "USD" else 18.0
+        pu_cf_mxn = round(0.77 * tc_cf, 4)
+        costo_camara_fria_mxn = round(data.cajas_facturadas * pu_cf_mxn, 2)
+        await db.execute(
+            text(
+                """
+                INSERT INTO fin_costos_movimientos_semanales (
+                    ciclo_id, anio, semana_num, codigo_capitulo, fuente,
+                    concepto, referencia_poliza,
+                    cantidad, unidad, precio_unitario_mxn, monto_mxn,
+                    observaciones, registrado_por_usuario_id
+                ) VALUES (
+                    :cid, :anio, :sem, 'CAMARA_FRIA', 'CAMPO_ERP',
+                    :con, :ref,
+                    :caj, 'CAJA', :pu, :mto,
+                    :obs, CAST(:uid AS UUID)
+                )
+                """
+            ),
+            {
+                "cid": ciclo_id,
+                "anio": data.anio,
+                "sem": data.semana_num,
+                "con": f"Cámara fría automática ($0.77 USD×{tc_cf}) - Factura {data.folio_factura.strip().upper()}"[:200],
+                "ref": data.folio_factura.strip().upper()[:80],
+                "caj": data.cajas_facturadas,
+                "pu": pu_cf_mxn,
+                "mto": costo_camara_fria_mxn,
+                "obs": f"Generado desde envío exportación ({data.cliente.strip()})",
+                "uid": actor.usuario_id,
+            },
+        )
+        await db.execute(
+            text(
+                """
+                UPDATE fin_costos_ciclo_capitulos
+                   SET monto_erp_efectivo_mxn = monto_erp_efectivo_mxn + :mto,
+                       actualizado_en = NOW()
+                 WHERE ciclo_id = :cid AND codigo_capitulo = 'CAMARA_FRIA'
+                """
+            ),
+            {"cid": ciclo_id, "mto": costo_camara_fria_mxn},
+        )
+
     created = dict(row)
+    created["costo_camara_fria_generado_mxn"] = costo_camara_fria_mxn
     await registrar_auditoria(
         db, actor, modulo="costos_organigrama", accion="REGISTRAR_FACTURA_CAJAS",
         tipo_entidad="fin_facturacion_cajas_cobranza", id_entidad=created["id"], datos_despues=created,

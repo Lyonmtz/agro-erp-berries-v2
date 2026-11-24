@@ -130,3 +130,88 @@ async def test_fase15_organigrama_costos_y_17_capitulos(async_client):
     assert r_sem.status_code == 200
     assert len(r_sem.json()["serie_semanal"]) >= 1
     assert r_sem.json()["resumen_cobranza"]["total_cobrado_mxn"] >= 19000.0
+
+
+@pytest.mark.asyncio
+async def test_destajo_meta_vigencia_y_empaque_auto_desde_factura(async_client):
+    headers = await _login_admin(async_client)
+
+    # 1. Crear regla temporal de 2 semanas ($28 base, meta >60 cajas a $30 todas, domingo >10 a $40)
+    r_reg = await async_client.post(
+        "/api/v1/prenomina/reglas",
+        headers=headers,
+        json={
+            "empresa_id": 1,
+            "nombre": f"Tarifa Pico 2 Semanas {uuid.uuid4().hex[:6].upper()}",
+            "cultivo_codigo": "FRAMB",
+            "semana_inicio": 48,
+            "semana_fin": 49,
+            "tarifa_caja_ls": 28.0,
+            "meta_cajas_ls": 60.0,
+            "tarifa_caja_ls_meta": 30.0,
+            "meta_aplica_todo": True,
+            "domingo_umbral_cajas": 10.0,
+            "domingo_tarifa_base": 28.0,
+            "domingo_tarifa_excedente": 40.0,
+            "minimo_semanal_garantizado": 2350.0,
+            "dias_minimos_para_garantia": 5,
+            "alerta_merma_pct": 7.0,
+            "activa": True,
+        },
+    )
+    assert r_reg.status_code == 201
+    rid = r_reg.json()["id"]
+
+    # 2. Simular: 70 cajas L-S (supera meta 60 -> 70*30=2100) + 15 cajas domingo (10*28 + 5*40 = 480) = 2580
+    r_sim = await async_client.post(
+        "/api/v1/prenomina/reglas/simular",
+        headers=headers,
+        json={
+            "regla_id": rid,
+            "cajas_ls": 70,
+            "cajas_domingo": 15,
+            "cajas_merma": 2,
+            "dias_trabajados": 6,
+        },
+    )
+    assert r_sim.status_code == 200
+    sim = r_sim.json()
+    assert sim["meta_superada"] is True
+    assert sim["pago_ls"] == 2100.0
+    assert sim["pago_domingo_base"] == 280.0
+    assert sim["pago_domingo_excedente"] == 200.0
+    assert sim["total_pagar"] == 2580.0
+
+    # 3. Verificar recetas de empaque y auto-costeo al facturar exportación (EXP_12OZ = $30.1972/caja + Cámara Fría)
+    r_rec = await async_client.get("/api/v1/costos-org/recetas-empaque", headers=headers)
+    assert r_rec.status_code == 200
+    cods = {x["codigo"]: x["costo_caja_mxn"] for x in r_rec.json()["recetas"]}
+    assert cods["EXP_6OZ"] == pytest.approx(27.4370, rel=1e-4)
+    assert cods["EXP_12OZ"] == pytest.approx(30.1972, rel=1e-4)
+    assert cods["NAC_6OZ"] == pytest.approx(33.4644, rel=1e-4)
+
+    r_cic = await async_client.get("/api/v1/costos-org/ciclos", headers=headers)
+    fresa = next(c for c in r_cic.json()["ciclos"] if c["cultivo_codigo"] == "FRESA")
+    folio_exp = f"NX-AUTO-{uuid.uuid4().hex[:6].upper()}"
+    r_fac = await async_client.post(
+        f"/api/v1/costos-org/ciclos/{fresa['id']}/facturas-cajas",
+        headers=headers,
+        json={
+            "anio": 2026,
+            "semana_num": 49,
+            "canal": "EXPORTACION",
+            "cliente": "Mastronardi Produce",
+            "folio_factura": folio_exp,
+            "cajas_facturadas": 240,
+            "precio_unitario_origen": 19.0,
+            "moneda": "USD",
+            "tipo_cambio": 18.5,
+            "presentacion_empaque": "EXP_12OZ",
+            "generar_costos_empaque_auto": True,
+            "incluir_camara_fria_auto": True,
+        },
+    )
+    assert r_fac.status_code == 201
+    fac_data = r_fac.json()
+    assert fac_data["costo_empaque_generado_mxn"] == pytest.approx(240 * 30.1972, abs=0.05)
+    assert fac_data["costo_camara_fria_generado_mxn"] == pytest.approx(240 * 0.77 * 18.5, abs=0.1)

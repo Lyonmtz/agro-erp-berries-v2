@@ -60,6 +60,19 @@ interface FacturaRow {
   saldo_por_cobrar_mxn: number;
   estatus_pago: "PENDIENTE" | "PARCIAL" | "PAGADA";
   referencia_pago: string | null;
+  presentacion_empaque?: string;
+  costo_empaque_generado_mxn?: number;
+}
+
+interface RecetaEmpaque {
+  id: number;
+  codigo: string;
+  nombre: string;
+  canal: "EXPORTACION" | "NACIONAL";
+  cajas_por_pallet: number;
+  clams_por_caja: number;
+  costo_caja_mxn: number;
+  desglose_notas: string | null;
 }
 
 interface SemanalResp {
@@ -110,6 +123,7 @@ export function CostosSemanalFacturacionPanel({
   onChanged: () => Promise<void>;
 }) {
   const [data, setData] = useState<SemanalResp | null>(null);
+  const [recetas, setRecetas] = useState<RecetaEmpaque[]>([]);
 
   // Form captura semanal
   const [anio, setAnio] = useState(String(new Date().getFullYear()));
@@ -135,6 +149,9 @@ export function CostosSemanalFacturacionPanel({
   const [fMoneda, setFMoneda] = useState<"USD" | "MXN">("USD");
   const [fTc, setFTc] = useState("18.50");
   const [fComision, setFComision] = useState("0");
+  const [fPresentacion, setFPresentacion] = useState("EXP_12OZ");
+  const [fAutoEmpaque, setFAutoEmpaque] = useState(true);
+  const [fAutoCamaraFria, setFAutoCamaraFria] = useState(false);
 
   // Pago rápido
   const [payFactId, setPayFactId] = useState<string | null>(null);
@@ -146,10 +163,16 @@ export function CostosSemanalFacturacionPanel({
 
   const loadData = useCallback(async () => {
     try {
-      const res = await apiRequest<SemanalResp>(`/api/v1/costos-org/ciclos/${cicloId}/semanal`, {
-        token: session.access_token,
-      });
+      const [res, recRes] = await Promise.all([
+        apiRequest<SemanalResp>(`/api/v1/costos-org/ciclos/${cicloId}/semanal`, {
+          token: session.access_token,
+        }),
+        apiRequest<{ recetas: RecetaEmpaque[] }>("/api/v1/costos-org/recetas-empaque", {
+          token: session.access_token,
+        }),
+      ]);
       setData(res);
+      setRecetas(recRes.recetas);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Error cargando control semanal.");
     }
@@ -228,7 +251,11 @@ export function CostosSemanalFacturacionPanel({
     setMsg(null);
     setErr(null);
     try {
-      await apiRequest(`/api/v1/costos-org/ciclos/${cicloId}/facturas-cajas`, {
+      const resFact = await apiRequest<{
+        folio_factura: string;
+        costo_empaque_generado_mxn: number;
+        costo_camara_fria_generado_mxn: number;
+      }>(`/api/v1/costos-org/ciclos/${cicloId}/facturas-cajas`, {
         method: "POST",
         token: session.access_token,
         body: {
@@ -242,9 +269,20 @@ export function CostosSemanalFacturacionPanel({
           moneda: fMoneda,
           tipo_cambio: Number(fTc),
           comision_pct: Number(fComision) || 0,
+          presentacion_empaque: fPresentacion,
+          generar_costos_empaque_auto: fAutoEmpaque,
+          incluir_camara_fria_auto: fAutoCamaraFria,
         },
       });
-      setMsg(`Factura ${fFolio.toUpperCase()} registrada y sumada a cajas e ingresos del ciclo.`);
+      const extraCostos = [
+        resFact.costo_empaque_generado_mxn > 0 ? `Empaque Cap. 4: ${fmtMxn(resFact.costo_empaque_generado_mxn)}` : null,
+        resFact.costo_camara_fria_generado_mxn > 0 ? `Cámara Fría Cap. 13: ${fmtMxn(resFact.costo_camara_fria_generado_mxn)}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      setMsg(
+        `Factura ${resFact.folio_factura} registrada.${extraCostos ? ` Costos generados automáticamente → ${extraCostos}.` : ""}`
+      );
       setFFolio("");
       await loadData();
       await onChanged();
@@ -514,10 +552,13 @@ export function CostosSemanalFacturacionPanel({
                     setFMoneda("MXN");
                     setFTc("1.0");
                     setFComision("5");
+                    setFPresentacion("NAC_6OZ");
+                    setFAutoCamaraFria(false);
                   } else {
                     setFMoneda("USD");
                     setFTc("18.50");
                     setFComision("0");
+                    setFPresentacion("EXP_12OZ");
                   }
                 }}
                 className="rounded-lg border px-2 py-1.5 bg-white font-bold"
@@ -535,6 +576,39 @@ export function CostosSemanalFacturacionPanel({
               <button type="submit" className="rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white font-extrabold">
                 + Guardar Factura
               </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 pt-1.5 border-t border-slate-100">
+              <label className="inline-flex items-center gap-1.5 font-bold text-slate-700">
+                <span>Presentación / Empaque:</span>
+                <select
+                  value={fPresentacion}
+                  onChange={(e) => setFPresentacion(e.target.value)}
+                  className="rounded-lg border px-2 py-1 bg-white font-bold text-emerald-900"
+                >
+                  {recetas.map((r) => (
+                    <option key={r.codigo} value={r.codigo}>
+                      {r.codigo} ({fmtMxn(r.costo_caja_mxn)}/caja)
+                    </option>
+                  ))}
+                  {recetas.length === 0 && (
+                    <>
+                      <option value="EXP_12OZ">EXP_12OZ ($30.1972/caja)</option>
+                      <option value="EXP_6OZ">EXP_6OZ ($27.4370/caja)</option>
+                      <option value="NAC_6OZ">NAC_6OZ ($33.4644/caja)</option>
+                    </>
+                  )}
+                </select>
+              </label>
+              <label className="inline-flex items-center gap-1.5 font-bold text-emerald-900">
+                <input type="checkbox" checked={fAutoEmpaque} onChange={(e) => setFAutoEmpaque(e.target.checked)} />
+                Auto-cargar Costo Cap. 4 Empaque al guardar
+              </label>
+              {fCanal === "EXPORTACION" && (
+                <label className="inline-flex items-center gap-1.5 font-bold text-indigo-900">
+                  <input type="checkbox" checked={fAutoCamaraFria} onChange={(e) => setFAutoCamaraFria(e.target.checked)} />
+                  Auto-cargar Cámara Fría ($0.77 USD/caja × TC)
+                </label>
+              )}
             </div>
           </form>
 
@@ -580,6 +654,14 @@ export function CostosSemanalFacturacionPanel({
                         <span className="font-bold text-slate-900">{f.cliente}</span>
                         <div className="text-[10px] text-slate-500">
                           {f.canal} · {f.precio_unitario_origen} {f.moneda}/caja
+                          {f.presentacion_empaque && (
+                            <span className="ml-1 text-emerald-800 font-bold">
+                              · {f.presentacion_empaque}
+                              {(f.costo_empaque_generado_mxn ?? 0) > 0
+                                ? ` (Empaque ${fmtMxn(f.costo_empaque_generado_mxn ?? 0)})`
+                                : ""}
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="px-3 py-2 text-right font-mono font-bold">{f.cajas_facturadas.toLocaleString("es-MX")}</td>
