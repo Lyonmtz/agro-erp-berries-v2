@@ -9,7 +9,7 @@ Router FastAPI Fase 7:
 """
 
 from datetime import date
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -353,3 +353,283 @@ async def resumen_alertas_agronomia(
         "alertas_plagas_7d": int(plagas_crit or 0),
         "lotes_bloqueados_phi": lotes_phi,
     }
+
+
+# ============================================================================
+# CURVAS DE PRODUCCIÓN (CAÑA LARGA, PRIMOCAÑA, ARÁNDANO, FRESA) — PROY VS REAL
+# ============================================================================
+
+HISTORICO_PLANTA_GLOBAL_2022_2026 = [
+    {
+        "ciclo": "2022-2023",
+        "plantas_frambuesa": 170314,
+        "precio_planta_usd": 3.50,
+        "cajas_cana_larga_real": 78500,
+        "cajas_primocana_real": 34200,
+        "notas": "Referencia histórica PLANTA GLOBAL 2022-2026",
+    },
+    {
+        "ciclo": "2023-2024",
+        "plantas_frambuesa": 139232,
+        "precio_planta_usd": 2.75,
+        "cajas_cana_larga_real": 69800,
+        "cajas_primocana_real": 31500,
+        "notas": "Referencia histórica PLANTA GLOBAL 2022-2026",
+    },
+    {
+        "ciclo": "2024-2025",
+        "plantas_frambuesa": 136422,
+        "precio_planta_usd": 2.00,
+        "cajas_cana_larga_proy": 67632,
+        "cajas_cana_larga_real": 63696,
+        "cajas_primocana_proy": 33816,
+        "cajas_primocana_real": 31095,
+        "notas": "Real 94,791 cajas (67% Caña Larga / 33% Primocaña)",
+    },
+    {
+        "ciclo": "2025-2026",
+        "plantas_frambuesa": 138404,
+        "precio_planta_usd": 3.50,
+        "cajas_cana_larga_proy": 78723,
+        "cajas_primocana_proy": 31005,
+        "cajas_cana_larga_real": 84594,
+        "cajas_primocana_real": 33934,
+        "notas": "Real combinado 118,528 cajas (Caña Larga + Primocaña)",
+    },
+]
+
+
+class SemanaCurvaIn(BaseModel):
+    semana_num: int = Field(..., ge=1, le=53)
+    orden_semana: int = Field(..., ge=1, le=53)
+    cajas_proyectadas: float = Field(..., ge=0)
+    kg_proyectados: float = Field(..., ge=0)
+    cajas_reales: Optional[float] = Field(None, ge=0)
+    kg_reales: Optional[float] = Field(None, ge=0)
+
+
+class GuardarCurvaCicloIn(BaseModel):
+    ciclo_clave: str = Field("2026-2027", min_length=4, max_length=20)
+    cultivo_codigo: str = Field(..., pattern="^(FRAMB_CL|FRAMB_PRIMO|ARAND|FRESA)$")
+    etiqueta_curva: str = Field(..., min_length=3, max_length=120)
+    plantas_base: int = Field(..., ge=0)
+    kg_por_planta: float = Field(..., gt=0)
+    kg_por_caja: float = Field(..., gt=0)
+    merma_pct: float = Field(5.0, ge=0, le=50)
+    desfase_semanas: int = Field(0, ge=-10, le=10)
+    semanas: List[SemanaCurvaIn]
+
+
+class RegistrarRealSemanaIn(BaseModel):
+    ciclo_clave: str = Field("2026-2027", min_length=4, max_length=20)
+    cultivo_codigo: str = Field(..., pattern="^(FRAMB_CL|FRAMB_PRIMO|ARAND|FRESA)$")
+    semana_num: int = Field(..., ge=1, le=53)
+    cajas_reales: float = Field(..., ge=0)
+    kg_reales: Optional[float] = Field(None, ge=0)
+    observaciones: Optional[str] = None
+
+
+@router.get("/curvas")
+async def obtener_curvas_produccion(
+    ciclo_clave: str = Query("2026-2027"),
+    cultivo_codigo: Optional[str] = Query(None),
+    actor: AuthenticatedActor = Depends(require_permission("agronomia.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    clauses = ["ciclo_clave = :cic"]
+    params: Dict[str, Any] = {"cic": ciclo_clave.strip()}
+    if cultivo_codigo:
+        clauses.append("cultivo_codigo = :cult")
+        params["cult"] = cultivo_codigo.strip().upper()
+
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                f"""
+                SELECT id, ciclo_clave, cultivo_codigo, etiqueta_curva,
+                       semana_num, orden_semana, plantas_base,
+                       kg_por_planta::float, kg_por_caja::float,
+                       merma_pct::float, desfase_semanas,
+                       cajas_proyectadas::float, kg_proyectados::float,
+                       cajas_reales::float, kg_reales::float,
+                       observaciones, actualizado_en::text
+                FROM prod_curvas_ciclo_semanal
+                WHERE {' AND '.join(clauses)}
+                ORDER BY cultivo_codigo, orden_semana, semana_num
+                """
+            ),
+            params,
+        )
+    ]
+
+    agrupadas: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        cod = r["cultivo_codigo"]
+        grp = agrupadas.setdefault(
+            cod,
+            {
+                "cultivo_codigo": cod,
+                "etiqueta_curva": r["etiqueta_curva"],
+                "plantas_base": r["plantas_base"],
+                "kg_por_planta": r["kg_por_planta"],
+                "kg_por_caja": r["kg_por_caja"],
+                "merma_pct": r["merma_pct"],
+                "desfase_semanas": r["desfase_semanas"],
+                "total_cajas_proyectadas": 0.0,
+                "total_kg_proyectados": 0.0,
+                "total_cajas_reales": 0.0,
+                "total_kg_reales": 0.0,
+                "semanas": [],
+            },
+        )
+        grp["total_cajas_proyectadas"] = round(grp["total_cajas_proyectadas"] + r["cajas_proyectadas"], 2)
+        grp["total_kg_proyectados"] = round(grp["total_kg_proyectados"] + r["kg_proyectados"], 2)
+        grp["total_cajas_reales"] = round(grp["total_cajas_reales"] + r["cajas_reales"], 2)
+        grp["total_kg_reales"] = round(grp["total_kg_reales"] + r["kg_reales"], 2)
+        grp["semanas"].append(r)
+
+    for grp in agrupadas.values():
+        proy = grp["total_cajas_proyectadas"]
+        real = grp["total_cajas_reales"]
+        grp["cumplimiento_pct"] = round((real / proy) * 100.0, 1) if proy > 0 else 0.0
+
+    return {
+        "ciclo_clave": ciclo_clave,
+        "curvas": list(agrupadas.values()),
+        "historico_2022_2026": HISTORICO_PLANTA_GLOBAL_2022_2026,
+    }
+
+
+@router.put("/curvas/guardar")
+async def guardar_curva_oficial(
+    data: GuardarCurvaCicloIn,
+    actor: AuthenticatedActor = Depends(require_permission("agronomia.escribir", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    if not data.semanas:
+        raise HTTPException(status_code=400, detail="Envía al menos una semana para guardar la curva.")
+
+    # Preservar reales capturados si no se envían en el payload
+    existing = {
+        r.semana_num: (float(r.cajas_reales), float(r.kg_reales))
+        for r in await db.execute(
+            text(
+                """
+                SELECT semana_num, cajas_reales, kg_reales
+                FROM prod_curvas_ciclo_semanal
+                WHERE ciclo_clave = :cic AND cultivo_codigo = :cult
+                """
+            ),
+            {"cic": data.ciclo_clave, "cult": data.cultivo_codigo},
+        )
+    }
+
+    await db.execute(
+        text("DELETE FROM prod_curvas_ciclo_semanal WHERE ciclo_clave = :cic AND cultivo_codigo = :cult"),
+        {"cic": data.ciclo_clave, "cult": data.cultivo_codigo},
+    )
+
+    total_cajas = 0.0
+    for s in data.semanas:
+        prev_c, prev_k = existing.get(s.semana_num, (0.0, 0.0))
+        c_real = s.cajas_reales if s.cajas_reales is not None else prev_c
+        k_real = s.kg_reales if s.kg_reales is not None else (
+            round(c_real * data.kg_por_caja, 2) if s.cajas_reales is not None else prev_k
+        )
+        total_cajas += s.cajas_proyectadas
+        await db.execute(
+            text(
+                """
+                INSERT INTO prod_curvas_ciclo_semanal (
+                    ciclo_clave, cultivo_codigo, etiqueta_curva, semana_num, orden_semana,
+                    plantas_base, kg_por_planta, kg_por_caja, merma_pct, desfase_semanas,
+                    cajas_proyectadas, kg_proyectados, cajas_reales, kg_reales, actualizado_en
+                ) VALUES (
+                    :cic, :cult, :etiq, :sem, :ord,
+                    :pl, :kgp, :kgc, :mer, :desf,
+                    :cp, :kp, :cr, :kr, NOW()
+                )
+                """
+            ),
+            {
+                "cic": data.ciclo_clave,
+                "cult": data.cultivo_codigo,
+                "etiq": data.etiqueta_curva.strip(),
+                "sem": s.semana_num,
+                "ord": s.orden_semana,
+                "pl": data.plantas_base,
+                "kgp": data.kg_por_planta,
+                "kgc": data.kg_por_caja,
+                "mer": data.merma_pct,
+                "desf": data.desfase_semanas,
+                "cp": round(s.cajas_proyectadas, 2),
+                "kp": round(s.kg_proyectados, 2),
+                "cr": round(c_real, 2),
+                "kr": round(k_real, 2),
+            },
+        )
+
+    await registrar_auditoria(
+        db, actor, modulo="agronomia_sanidad", accion="GUARDAR_CURVA_PRODUCCION",
+        tipo_entidad="prod_curvas_ciclo_semanal", id_entidad=f"{data.ciclo_clave}:{data.cultivo_codigo}",
+        datos_despues={"semanas": len(data.semanas), "total_cajas_proyectadas": round(total_cajas, 2)},
+    )
+    await db.commit()
+    return {
+        "ciclo_clave": data.ciclo_clave,
+        "cultivo_codigo": data.cultivo_codigo,
+        "semanas_guardadas": len(data.semanas),
+        "total_cajas_proyectadas": round(total_cajas, 2),
+    }
+
+
+@router.patch("/curvas/real")
+async def registrar_cosecha_real_semana_curva(
+    data: RegistrarRealSemanaIn,
+    actor: AuthenticatedActor = Depends(require_permission("agronomia.escribir", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    cur = (
+        await db.execute(
+            text(
+                """
+                SELECT id, kg_por_caja::float, cajas_proyectadas::float
+                FROM prod_curvas_ciclo_semanal
+                WHERE ciclo_clave = :cic AND cultivo_codigo = :cult AND semana_num = :sem
+                """
+            ),
+            {"cic": data.ciclo_clave, "cult": data.cultivo_codigo, "sem": data.semana_num},
+        )
+    ).mappings().first()
+    if not cur:
+        raise HTTPException(status_code=404, detail="Semana no encontrada en la curva de este cultivo/ciclo.")
+
+    kg_real = data.kg_reales if data.kg_reales is not None else round(data.cajas_reales * float(cur["kg_por_caja"]), 2)
+    row = (
+        await db.execute(
+            text(
+                """
+                UPDATE prod_curvas_ciclo_semanal
+                   SET cajas_reales = :cr,
+                       kg_reales = :kr,
+                       observaciones = COALESCE(:obs, observaciones),
+                       actualizado_en = NOW()
+                 WHERE id = :id
+                RETURNING id, semana_num, cajas_proyectadas::float, cajas_reales::float, kg_reales::float
+                """
+            ),
+            {"id": cur["id"], "cr": round(data.cajas_reales, 2), "kr": round(kg_real, 2), "obs": data.observaciones},
+        )
+    ).mappings().first()
+    updated = dict(row)
+    proy = float(updated["cajas_proyectadas"])
+    updated["desviacion_cajas"] = round(float(updated["cajas_reales"]) - proy, 2)
+    updated["cumplimiento_pct"] = round((float(updated["cajas_reales"]) / proy) * 100.0, 1) if proy > 0 else 0.0
+    await registrar_auditoria(
+        db, actor, modulo="agronomia_sanidad", accion="REGISTRAR_REAL_CURVA_SEMANA",
+        tipo_entidad="prod_curvas_ciclo_semanal", id_entidad=str(cur["id"]),
+        datos_despues=updated,
+    )
+    await db.commit()
+    return updated

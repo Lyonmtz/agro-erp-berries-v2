@@ -265,3 +265,44 @@ async def test_fase7_fertirrigacion_priva_alertas_ph_ce_y_monitoreo_plagas_bloqu
     assert res["alertas_fertirrigacion_7d"] >= 1
     assert res["alertas_plagas_7d"] >= 1
     assert any(l["id"] == lote_id and l["estatus_fitosanitario"] == "BLOQUEADO_INTERVALO_SEGURIDAD" for l in res["lotes_bloqueados_phi"])
+
+
+@pytest.mark.asyncio
+async def test_fase7_curvas_primocana_proyeccion_vs_real_y_historico_2022_2026(
+    async_client: AsyncClient,
+):
+    headers = await _login_admin(async_client)
+
+    # 1) Consultar las 4 curvas sembradas (Caña Larga, Primocaña, Arándano, Fresa) + histórico 2022-2026
+    r_cur = await async_client.get(
+        "/api/v1/agronomia/curvas",
+        params={"ciclo_clave": "2026-2027"},
+        headers=headers,
+    )
+    assert r_cur.status_code == 200, r_cur.text
+    body = r_cur.json()
+    curvas_map = {c["cultivo_codigo"]: c for c in body["curvas"]}
+    assert {"FRAMB_CL", "FRAMB_PRIMO", "ARAND", "FRESA"}.issubset(curvas_map.keys())
+    assert curvas_map["FRAMB_CL"]["total_cajas_proyectadas"] == pytest.approx(120765.6, abs=1.0)
+    assert curvas_map["FRAMB_PRIMO"]["total_cajas_proyectadas"] == pytest.approx(33934.0, abs=1.0)
+    assert curvas_map["ARAND"]["total_cajas_proyectadas"] == pytest.approx(59602.0, abs=1.0)
+    assert curvas_map["FRESA"]["total_cajas_proyectadas"] == pytest.approx(18010.0, abs=1.0)
+    assert len(body["historico_2022_2026"]) == 4
+
+    # 2) Capturar cosecha real en Semana 30 de Primocaña y validar desviación y cumplimiento
+    r_real = await async_client.patch(
+        "/api/v1/agronomia/curvas/real",
+        headers=headers,
+        json={
+            "ciclo_clave": "2026-2027",
+            "cultivo_codigo": "FRAMB_PRIMO",
+            "semana_num": 30,
+            "cajas_reales": 5000.0,
+            "observaciones": "Pico de primocaña superó proyección",
+        },
+    )
+    assert r_real.status_code == 200, r_real.text
+    data_real = r_real.json()
+    assert data_real["cajas_reales"] == 5000.0
+    assert data_real["desviacion_cajas"] > 0
+    assert data_real["cumplimiento_pct"] > 100.0
