@@ -2,11 +2,14 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   Award,
+  BadgeDollarSign,
+  Briefcase,
   CheckCircle2,
   Download,
   Eye,
   FileSignature,
   FileText,
+  GraduationCap,
   History,
   QrCode,
   RefreshCw,
@@ -18,6 +21,8 @@ import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
 import { exportObjectsToCsv } from "../utils/exportCsv";
 import { PersonalTabuladorPanel } from "./PersonalTabuladorPanel";
+import { RhCapacitacionPanel } from "./RhCapacitacionPanel";
+import { RhEntrevistasPerfilesPanel } from "./RhEntrevistasPerfilesPanel";
 
 interface Props {
   session: AuthSession;
@@ -121,7 +126,7 @@ interface PlantillaRh {
   fuente_documento: string | null;
 }
 
-type SubView = "pipeline" | "personal" | "plantillas";
+type SubView = "pipeline" | "entrevistas" | "personal" | "capacitacion" | "presupuestos" | "plantillas";
 
 const DOC_STATUSES = ["PENDIENTE", "RECIBIDO", "VALIDADO", "NO_APLICA"] as const;
 const ESTADOS = [
@@ -459,7 +464,7 @@ export function RhRecruitmentView({ session }: Props) {
           </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             onClick={() => setSubView("pipeline")}
             className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
@@ -469,7 +474,18 @@ export function RhRecruitmentView({ session }: Props) {
             }`}
           >
             <QrCode className="w-4 h-4" />
-            Reclutamiento &amp; Canales QR
+            Reclutamiento &amp; QR
+          </button>
+          <button
+            onClick={() => setSubView("entrevistas")}
+            className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+              subView === "entrevistas"
+                ? "bg-emerald-800 text-white"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            <Briefcase className="w-4 h-4" />
+            Entrevistas y Perfiles
           </button>
           <button
             onClick={() => setSubView("personal")}
@@ -480,7 +496,29 @@ export function RhRecruitmentView({ session }: Props) {
             }`}
           >
             <Users className="w-4 h-4" />
-            Administración de Personal
+            Administración de Personal (1 a 1)
+          </button>
+          <button
+            onClick={() => setSubView("capacitacion")}
+            className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+              subView === "capacitacion"
+                ? "bg-emerald-800 text-white"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            <GraduationCap className="w-4 h-4" />
+            Capacitación
+          </button>
+          <button
+            onClick={() => setSubView("presupuestos")}
+            className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+              subView === "presupuestos"
+                ? "bg-emerald-800 text-white"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            <BadgeDollarSign className="w-4 h-4" />
+            Presupuestos y Proyecciones
           </button>
           <button
             onClick={() => setSubView("plantillas")}
@@ -491,7 +529,7 @@ export function RhRecruitmentView({ session }: Props) {
             }`}
           >
             <FileSignature className="w-4 h-4" />
-            Plantillas Legales y Formatos ({plantillas.length})
+            Plantillas Legales ({plantillas.length})
           </button>
         </div>
       </div>
@@ -510,7 +548,13 @@ export function RhRecruitmentView({ session }: Props) {
       )}
 
       {subView === "personal" ? (
-        <PersonalTabuladorPanel session={session} />
+        <PersonalTabuladorPanel session={session} scope="personal_1a1" />
+      ) : subView === "presupuestos" ? (
+        <PersonalTabuladorPanel session={session} scope="presupuestos_empresa" />
+      ) : subView === "capacitacion" ? (
+        <RhCapacitacionPanel session={session} />
+      ) : subView === "entrevistas" ? (
+        <RhEntrevistasPerfilesPanel session={session} />
       ) : subView === "pipeline" ? (
         <div className="space-y-4">
           {/* KPIs por canal QR */}

@@ -501,6 +501,99 @@ async def descargar_documento_expediente_digital(
 # ============================================================================
 
 
+class RegistrarCapacitacionGrupalIn(BaseModel):
+    relaciones_laborales_ids: List[str] = Field(..., min_length=1)
+    curso_nombre: str = Field(..., min_length=3, max_length=160)
+    categoria: str = Field("INOCUIDAD_PRIMUSGFS", max_length=40)
+    fecha_curso: date = Field(default_factory=date.today)
+    fecha_vencimiento: Optional[date] = None
+    estatus: str = Field("COMPLETADA", pattern="^(COMPLETADA|PENDIENTE|VENCIDA)$")
+    calificacion: Optional[float] = Field(None, ge=0, le=100)
+    instructor: Optional[str] = Field(None, max_length=120)
+    constancia_folio: Optional[str] = Field(None, max_length=60)
+
+
+@router.get("/capacitaciones")
+async def listar_capacitaciones_empresa(
+    categoria: Optional[str] = Query(None),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    clauses = ["1=1"]
+    params: Dict[str, Any] = {}
+    if categoria:
+        clauses.append("c.categoria = :cat")
+        params["cat"] = categoria.strip().upper()
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                f"""
+                SELECT c.id::text, c.relacion_laboral_id::text, rl.numero_empleado,
+                       TRIM(p.nombre || ' ' || p.apellido_paterno) AS nombre_completo,
+                       e.clave AS empresa_clave, rl.circuito_pago,
+                       c.curso_nombre, c.categoria, c.fecha_curso::text,
+                       c.fecha_vencimiento::text, c.estatus, c.calificacion::float,
+                       c.instructor, c.constancia_folio
+                FROM rh_capacitaciones_personal c
+                JOIN relaciones_laborales rl ON rl.id = c.relacion_laboral_id
+                JOIN personas p ON p.id = rl.persona_id
+                JOIN empresas e ON e.id = rl.empresa_id
+                WHERE {' AND '.join(clauses)}
+                ORDER BY c.fecha_curso DESC, c.creado_en DESC
+                LIMIT 200
+                """
+            ),
+            params,
+        )
+    ]
+    return {"count": len(rows), "items": rows}
+
+
+@router.post("/capacitaciones/grupal", status_code=status.HTTP_201_CREATED)
+async def registrar_capacitacion_grupal(
+    data: RegistrarCapacitacionGrupalIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    creados = 0
+    for raw_rid in data.relaciones_laborales_ids:
+        rid = _uuid(raw_rid, "relacion_laboral_id")
+        await db.execute(
+            text(
+                """
+                INSERT INTO rh_capacitaciones_personal (
+                    relacion_laboral_id, curso_nombre, categoria, fecha_curso, fecha_vencimiento,
+                    estatus, calificacion, instructor, constancia_folio, registrado_por_usuario_id
+                ) VALUES (
+                    CAST(:rid AS UUID), :nom, :cat, :fcur, :fven,
+                    :est, :cal, :inst, :fol, CAST(:uid AS UUID)
+                )
+                """
+            ),
+            {
+                "rid": rid,
+                "nom": data.curso_nombre.strip(),
+                "cat": data.categoria.strip().upper(),
+                "fcur": data.fecha_curso,
+                "fven": data.fecha_vencimiento,
+                "est": data.estatus,
+                "cal": data.calificacion,
+                "inst": data.instructor,
+                "fol": data.constancia_folio,
+                "uid": actor.usuario_id,
+            },
+        )
+        creados += 1
+    await registrar_auditoria(
+        db, actor, modulo="rh_integral", accion="REGISTRAR_CAPACITACION_GRUPAL",
+        tipo_entidad="rh_capacitaciones_personal", id_entidad=data.curso_nombre.strip()[:60],
+        datos_despues={"curso": data.curso_nombre, "participantes": creados},
+    )
+    await db.commit()
+    return {"curso_nombre": data.curso_nombre, "participantes_registrados": creados}
+
+
 @router.post("/capacitaciones/{relacion_id}", status_code=status.HTTP_201_CREATED)
 async def registrar_capacitacion_personal(
     relacion_id: str,

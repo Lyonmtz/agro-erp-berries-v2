@@ -16,7 +16,6 @@ import { exportObjectsToCsv } from "../utils/exportCsv";
 import { AumentosFiniquitoExpedientePanel } from "./AumentosFiniquitoExpedientePanel";
 import { CicloVidaPersonalPanel } from "./CicloVidaPersonalPanel";
 import { IndustriaMultiEmpresaPanel, type EmpresaTropicalizada } from "./IndustriaMultiEmpresaPanel";
-import { RhEntrevistasPerfilesPanel } from "./RhEntrevistasPerfilesPanel";
 import { RhFicha360Panel } from "./RhFicha360Panel";
 import { RhPresupuestoFiniquitoPanel } from "./RhPresupuestoFiniquitoPanel";
 
@@ -47,20 +46,30 @@ interface TabuladorRow {
   descripcion_reglas: string | null;
 }
 
-export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
+export function PersonalTabuladorPanel({
+  session,
+  scope = "personal_1a1",
+}: {
+  session: AuthSession;
+  scope?: "personal_1a1" | "presupuestos_empresa";
+}) {
   const [innerTab, setInnerTab] = useState<
     | "directorio"
     | "ficha_360"
-    | "entrevistas_perfiles"
-    | "presupuesto_finiquito"
     | "alta_induccion"
     | "movimientos"
     | "incidencias"
-    | "aumentos"
     | "baja_finiquito"
+    | "presupuesto_finiquito"
+    | "tabulador_sueldos"
+    | "aumentos"
     | "industrias"
-  >("directorio");
+  >(scope === "presupuestos_empresa" ? "presupuesto_finiquito" : "directorio");
   const [empresas, setEmpresas] = useState<EmpresaTropicalizada[]>([]);
+
+  useEffect(() => {
+    setInnerTab(scope === "presupuestos_empresa" ? "presupuesto_finiquito" : "directorio");
+  }, [scope]);
   const [trabajadores, setTrabajadores] = useState<TrabajadorRow[]>([]);
   const [resumen, setResumen] = useState({
     total_activos: 0,
@@ -208,20 +217,24 @@ export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
         </div>
       </div>
 
-      {/* Selector interno Ciclo de Vida Completo: Contratación -> Baja */}
+      {/* Selector interno separado: 1-a-1 (Persona) vs Presupuestos/Proyecciones (Empresa) */}
       <div className="flex flex-wrap gap-1.5 bg-slate-100 p-1.5 rounded-xl border border-slate-200 text-xs font-bold">
-        {[
-          { id: "directorio", label: "Plantilla y Tabulador" },
-          { id: "ficha_360", label: "Ficha 360° / Salud / Docs / Capacitación" },
-          { id: "entrevistas_perfiles", label: "Entrevistas, VoBo y Perfiles" },
-          { id: "presupuesto_finiquito", label: "Presupuesto Gente, CONASAMI y Negociador" },
-          { id: "alta_induccion", label: "1. Contratación e Inducción" },
-          { id: "movimientos", label: "2. Movimientos y Expediente" },
-          { id: "incidencias", label: "3. Incidencias y Actas" },
-          { id: "aumentos", label: "4. Políticas y Aumentos" },
-          { id: "baja_finiquito", label: "5. Baja Formal y Finiquito LFT" },
-          { id: "industrias", label: "Empresas e Industrias" },
-        ].map((t) => (
+        {(scope === "presupuestos_empresa"
+          ? [
+              { id: "presupuesto_finiquito", label: "Plantilla Autorizada, CONASAMI y Proyector Finiquitos" },
+              { id: "tabulador_sueldos", label: "Tabulador de Sueldos (10 niveles)" },
+              { id: "aumentos", label: "Políticas y Cálculo de Aumentos" },
+              { id: "industrias", label: "Multi-Empresa e Industrias" },
+            ]
+          : [
+              { id: "directorio", label: "Directorio de Personal (IMSS / Efectivo)" },
+              { id: "ficha_360", label: "Ficha 360° / Emergencia / Docs / Cursos" },
+              { id: "alta_induccion", label: "1. Alta e Inducción" },
+              { id: "movimientos", label: "2. Movimientos y Expediente" },
+              { id: "incidencias", label: "3. Incidencias y Actas" },
+              { id: "baja_finiquito", label: "4. Baja Formal y Finiquito" },
+            ]
+        ).map((t) => (
           <button
             key={t.id}
             onClick={() => setInnerTab(t.id as typeof innerTab)}
@@ -236,8 +249,6 @@ export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
 
       {innerTab === "ficha_360" ? (
         <RhFicha360Panel session={session} trabajadores={trabajadores} />
-      ) : innerTab === "entrevistas_perfiles" ? (
-        <RhEntrevistasPerfilesPanel session={session} />
       ) : innerTab === "presupuesto_finiquito" ? (
         <RhPresupuestoFiniquitoPanel session={session} trabajadores={trabajadores} />
       ) : innerTab === "industrias" ? (
@@ -293,7 +304,8 @@ export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
         </div>
       ) : (
         <>
-      {/* Plantilla de Trabajadores */}
+      {/* Plantilla de Trabajadores (solo en vista 1-a-1 directorio) */}
+      {innerTab === "directorio" && (
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-4 py-3 bg-slate-50 border-b flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 flex items-center gap-2">
@@ -440,8 +452,10 @@ export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
           </table>
         </div>
       </div>
+      )}
 
-      {/* Tabulador de Sueldos y Niveles Salariales */}
+      {/* Tabulador de Sueldos y Niveles Salariales (en vista Presupuestos) */}
+      {innerTab === "tabulador_sueldos" && (
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-4 py-3 bg-slate-50 border-b flex items-center justify-between">
           <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 flex items-center gap-2">
@@ -553,6 +567,7 @@ export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
           </table>
         </div>
       </div>
+      )}
         </>
       )}
     </div>
