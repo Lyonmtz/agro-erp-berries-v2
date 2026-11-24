@@ -9,15 +9,19 @@ Router FastAPI Fase 14 — RH Integral (12 Puntos del Usuario):
   - Plantilla Autorizada por Departamento con Presupuesto Semanal y Mensual (cruce con Curvas MO)
 """
 
-from datetime import date
+import csv
+from datetime import date, datetime
 from decimal import Decimal
+import io
 import json
 from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional
+import unicodedata
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
+import openpyxl
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1396,3 +1400,415 @@ async def guardar_plaza_autorizada(
     )
     await db.commit()
     return saved
+
+
+# ============================================================================
+# 8. IMPORTADORES MASIVOS EXCEL/CSV:
+#    A) PERSONAL IMSS DESDE MERQRY (conciliado por CURP)
+#    B) HISTÓRICOS POR FUERA / EFECTIVO -> PROSPECTOS LISTOS PARA CONFIRMAR
+# ============================================================================
+
+
+def _norm_header(raw: Any) -> str:
+    txt = str(raw or "").strip()
+    txt = unicodedata.normalize("NFKD", txt).encode("ascii", "ignore").decode("ascii")
+    txt = re.sub(r"[^A-Za-z0-9]+", "_", txt).strip("_").upper()
+    return txt
+
+
+def _leer_tabla_excel_o_csv(filename: str, raw: bytes) -> List[Dict[str, str]]:
+    if not raw:
+        raise HTTPException(status_code=422, detail="El archivo está vacío.")
+    fn = (filename or "").lower()
+    rows_out: List[Dict[str, str]] = []
+    if fn.endswith(".xlsx") or fn.endswith(".xlsm"):
+        wb = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+        ws = wb.active
+        it = ws.iter_rows(values_only=True)
+        headers_raw = next(it, None)
+        if not headers_raw:
+            return []
+        headers = [_norm_header(h) for h in headers_raw]
+        for r in it:
+            if not any(v is not None and str(v).strip() for v in r):
+                continue
+            item: Dict[str, str] = {}
+            for idx, h in enumerate(headers):
+                if not h:
+                    continue
+                val = r[idx] if idx < len(r) else ""
+                if isinstance(val, (datetime, date)):
+                    item[h] = val.strftime("%Y-%m-%d")
+                else:
+                    item[h] = str(val).strip() if val is not None else ""
+            rows_out.append(item)
+        wb.close()
+    else:
+        text_data = raw.decode("utf-8-sig", errors="replace")
+        reader = csv.DictReader(io.StringIO(text_data))
+        for r in reader:
+            norm = {_norm_header(k): (v or "").strip() for k, v in r.items() if k}
+            if any(norm.values()):
+                rows_out.append(norm)
+    return rows_out
+
+
+def _pick(row: Dict[str, str], *keys: str) -> str:
+    for k in keys:
+        if row.get(k):
+            return row[k].strip()
+    return ""
+
+
+def _split_nombre(full: str) -> tuple[str, str, str]:
+    parts = [p for p in full.strip().split() if p]
+    if len(parts) == 0:
+        return ("SIN NOMBRE", "N/D", "")
+    if len(parts) == 1:
+        return (parts[0], "N/D", "")
+    if len(parts) == 2:
+        return (parts[0], parts[1], "")
+    return (" ".join(parts[:-2]), parts[-2], parts[-1])
+
+
+def _parse_date_safe(raw: str) -> date:
+    s = (raw or "").strip()
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d"):
+        try:
+            return datetime.strptime(s[:10], fmt).date()
+        except ValueError:
+            continue
+    return date.today()
+
+
+@router.post("/importar/merqry-personal", status_code=status.HTTP_201_CREATED)
+async def importar_personal_merqry_rh(
+    file: UploadFile = File(...),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Importa personal IMSS desde Excel (.xlsx) o CSV exportado de Merqry RH.
+    Concilia estrictamente por CURP (actualiza sin duplicar; circuito IMSS_MERQRY).
+    """
+    rows = _leer_tabla_excel_o_csv(file.filename or "merqry.csv", await file.read())
+    if not rows:
+        raise HTTPException(status_code=422, detail="No se encontraron filas válidas en el archivo.")
+
+    emp_map = {
+        r["clave"]: r["id"]
+        for r in (await db.execute(text("SELECT id, clave FROM empresas"))).mappings()
+    }
+    default_emp_id = emp_map.get("NFA") or next(iter(emp_map.values()))
+    default_puesto_id = (await db.execute(text("SELECT id FROM puestos ORDER BY id LIMIT 1"))).scalar()
+    default_unidad_id = (await db.execute(text("SELECT id FROM unidades_operativas ORDER BY id LIMIT 1"))).scalar()
+
+    nuevos = 0
+    actualizados = 0
+    errores: List[Dict[str, Any]] = []
+
+    for idx, r in enumerate(rows, start=2):
+        curp = re.sub(r"\s+", "", _pick(r, "CURP")).upper()
+        if len(curp) != 18:
+            errores.append({"fila": idx, "motivo": f"CURP inválida o faltante ('{curp}')."})
+            continue
+
+        nom = _pick(r, "NOMBRE", "NOMBRES")
+        ap_pat = _pick(r, "APELLIDO_PATERNO", "PATERNO", "AP_PATERNO")
+        ap_mat = _pick(r, "APELLIDO_MATERNO", "MATERNO", "AP_MATERNO")
+        if not nom or not ap_pat:
+            full = _pick(r, "NOMBRE_COMPLETO", "EMPLEADO", "TRABAJADOR")
+            if full:
+                nom, ap_pat, ap_mat = _split_nombre(full)
+            else:
+                errores.append({"fila": idx, "motivo": "Falta nombre del empleado."})
+                continue
+
+        num_emp = _pick(r, "NUMERO_EMPLEADO", "NO_EMP", "NO_EMPLEADO", "CLAVE", "ID_MERQRY") or f"MQ-{curp[:6]}-{idx}"
+        rfc = _pick(r, "RFC") or None
+        nss = _pick(r, "NSS", "IMSS", "NUMERO_IMSS") or None
+        tel_em = _pick(r, "TELEFONO_EMERGENCIA", "TEL_EMERGENCIA") or None
+        nom_em = _pick(r, "CONTACTO_EMERGENCIA", "EMERGENCIA_NOMBRE") or None
+        emp_clave = _pick(r, "EMPRESA", "EMPRESA_CLAVE").upper()
+        emp_id = emp_map.get(emp_clave, default_emp_id)
+        f_ing = _parse_date_safe(_pick(r, "FECHA_INGRESO", "INGRESO", "FECHA_ALTA"))
+        estatus_raw = _pick(r, "ESTATUS", "STATUS").upper()
+        estatus = estatus_raw if estatus_raw in {"ACTIVO", "BAJA", "INCAPACIDAD", "SUSPENDIDO"} else "ACTIVO"
+
+        existing_p = (
+            await db.execute(
+                text("SELECT id::text FROM personas WHERE UPPER(curp) = :curp"),
+                {"curp": curp},
+            )
+        ).mappings().first()
+
+        if existing_p:
+            pid = existing_p["id"]
+            await db.execute(
+                text(
+                    """
+                    UPDATE personas
+                       SET rfc = COALESCE(:rfc, rfc),
+                           nss = COALESCE(:nss, nss),
+                           contacto_emergencia_nombre = COALESCE(:nem, contacto_emergencia_nombre),
+                           contacto_emergencia_telefono = COALESCE(:tem, contacto_emergencia_telefono),
+                           actualizado_en = NOW()
+                     WHERE id = CAST(:pid AS UUID)
+                    """
+                ),
+                {"pid": pid, "rfc": rfc, "nss": nss, "nem": nom_em, "tem": tel_em},
+            )
+            has_rel = (
+                await db.execute(
+                    text("SELECT id::text FROM relaciones_laborales WHERE persona_id = CAST(:pid AS UUID) LIMIT 1"),
+                    {"pid": pid},
+                )
+            ).mappings().first()
+            if has_rel:
+                actualizados += 1
+                continue
+        else:
+            prow = (
+                await db.execute(
+                    text(
+                        """
+                        INSERT INTO personas (
+                            curp, rfc, nss, nombre, apellido_paterno, apellido_materno,
+                            clave_interna_qr, contacto_emergencia_nombre, contacto_emergencia_telefono
+                        ) VALUES (
+                            :curp, :rfc, :nss, :nom, :app, :apm,
+                            :qr, :nem, :tem
+                        )
+                        RETURNING id::text
+                        """
+                    ),
+                    {
+                        "curp": curp,
+                        "rfc": rfc,
+                        "nss": nss,
+                        "nom": nom[:80],
+                        "app": ap_pat[:80],
+                        "apm": ap_mat[:80] or None,
+                        "qr": f"QR-{num_emp[:20]}",
+                        "nem": nom_em,
+                        "tem": tel_em,
+                    },
+                )
+            ).mappings().first()
+            pid = prow["id"]
+
+        await db.execute(
+            text(
+                """
+                INSERT INTO relaciones_laborales (
+                    persona_id, empresa_id, numero_empleado, circuito_pago,
+                    puesto_nominal_id, unidad_operativa_id, fecha_ingreso, estatus
+                ) VALUES (
+                    CAST(:pid AS UUID), :emp, :nemp, 'IMSS_MERQRY',
+                    :pto, :uni, :fing, :est
+                )
+                ON CONFLICT (empresa_id, numero_empleado) DO NOTHING
+                """
+            ),
+            {
+                "pid": pid,
+                "emp": emp_id,
+                "nemp": num_emp[:30],
+                "pto": default_puesto_id,
+                "uni": default_unidad_id,
+                "fing": f_ing,
+                "est": estatus,
+            },
+        )
+        nuevos += 1
+
+    await registrar_auditoria(
+        db, actor, modulo="rh_integral", accion="IMPORTAR_MERQRY_PERSONAL_IMSS",
+        tipo_entidad="relaciones_laborales", id_entidad=(file.filename or "merqry")[:60],
+        datos_despues={"nuevos": nuevos, "actualizados": actualizados, "errores": len(errores)},
+    )
+    await db.commit()
+    return {
+        "archivo": file.filename,
+        "procesados": len(rows),
+        "nuevos": nuevos,
+        "actualizados": actualizados,
+        "errores_count": len(errores),
+        "errores": errores[:30],
+    }
+
+
+@router.post("/importar/prospectos-efectivo", status_code=status.HTTP_201_CREATED)
+async def importar_prospectos_efectivo_temporada(
+    file: UploadFile = File(...),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Importa Excel (.xlsx) o CSV de personal histórico que trabajó en efectivo/por fuera.
+    Los registra como PROSPECTOS DE REINGRESO (solicitudes_empleo estado=DOCUMENTACION,
+    es_reingreso=TRUE, esquema=ESPECIAL_EFECTIVO) con expediente listo para subir documentos
+    y solo confirmar su regreso al arrancar temporada.
+    """
+    rows = _leer_tabla_excel_o_csv(file.filename or "efectivo.xlsx", await file.read())
+    if not rows:
+        raise HTTPException(status_code=422, detail="No se encontraron filas válidas en el archivo.")
+
+    puestos_db = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text("SELECT id, nombre, area_funcional FROM puestos_perfiles WHERE activo = TRUE ORDER BY id")
+        )
+    ]
+    default_puesto = next((p for p in puestos_db if p["area_funcional"] == "COSECHA"), puestos_db[0])
+
+    nuevos = 0
+    actualizados = 0
+    errores: List[Dict[str, Any]] = []
+    periodo = f"TEMP-{date.today().year}"
+
+    for idx, r in enumerate(rows, start=2):
+        curp = re.sub(r"\s+", "", _pick(r, "CURP")).upper()
+        if len(curp) != 18:
+            errores.append({"fila": idx, "motivo": f"CURP inválida o faltante ('{curp}')."})
+            continue
+
+        nombre_comp = _pick(r, "NOMBRE_COMPLETO", "TRABAJADOR", "NOMBRE")
+        ap_pat = _pick(r, "APELLIDO_PATERNO", "PATERNO")
+        ap_mat = _pick(r, "APELLIDO_MATERNO", "MATERNO")
+        if ap_pat and ap_pat.upper() not in nombre_comp.upper():
+            nombre_comp = f"{nombre_comp} {ap_pat} {ap_mat}".strip()
+        if len(nombre_comp) < 3:
+            errores.append({"fila": idx, "motivo": "Falta nombre completo."})
+            continue
+
+        tel = _pick(r, "TELEFONO", "TELEFONO_WHATSAPP", "CELULAR", "WHATSAPP") or "0000000000"
+        loc = _pick(r, "LOCALIDAD", "COMUNIDAD", "MUNICIPIO", "DOMICILIO") or None
+        esc = _pick(r, "ESCOLARIDAD") or None
+        exp = _pick(r, "EXPERIENCIA", "EXPERIENCIA_BERRIES", "CULTIVO", "NOTAS") or "Trabajó temporada anterior en efectivo"
+        emp_pref = _pick(r, "EMPRESA", "EMPRESA_PREFERIDA").upper()
+        if emp_pref not in {"NFA", "BIO", "AMBAS"}:
+            emp_pref = "AMBAS"
+
+        puesto_txt = _pick(r, "PUESTO", "AREA", "AREA_INTERES").lower()
+        puesto_match = next(
+            (p for p in puestos_db if puesto_txt and (puesto_txt in p["nombre"].lower() or puesto_txt in p["area_funcional"].lower())),
+            default_puesto,
+        )
+
+        transp = _pick(r, "TRANSPORTE", "REQUIERE_TRANSPORTE").upper() in {"SI", "SÍ", "TRUE", "1", "X"}
+        villas = _pick(r, "VILLAS", "REQUIERE_VILLAS").upper() in {"SI", "SÍ", "TRUE", "1", "X"}
+
+        existente = (
+            await db.execute(
+                text(
+                    """
+                    SELECT id::text FROM solicitudes_empleo
+                    WHERE UPPER(curp) = :curp AND estado NOT IN ('CONTRATADO', 'DESCARTADO')
+                    ORDER BY creado_en DESC LIMIT 1
+                    """
+                ),
+                {"curp": curp},
+            )
+        ).mappings().first()
+
+        if existente:
+            await db.execute(
+                text(
+                    """
+                    UPDATE solicitudes_empleo
+                       SET nombre_completo = :nom,
+                           telefono = COALESCE(NULLIF(:tel, '0000000000'), telefono),
+                           localidad = COALESCE(:loc, localidad),
+                           escolaridad = COALESCE(:esc, escolaridad),
+                           experiencia_berries = COALESCE(:exp, experiencia_berries),
+                           requiere_transporte = :tr,
+                           requiere_villas = :vi,
+                           es_reingreso = TRUE,
+                           alerta_reingreso = 'Histórico temporada anterior (efectivo) — expediente listo para confirmar regreso.',
+                           actualizado_en = NOW()
+                     WHERE id = CAST(:sid AS UUID)
+                    """
+                ),
+                {
+                    "sid": existente["id"],
+                    "nom": nombre_comp[:180],
+                    "tel": tel[:30],
+                    "loc": loc,
+                    "esc": esc,
+                    "exp": exp,
+                    "tr": transp,
+                    "vi": villas,
+                },
+            )
+            actualizados += 1
+        else:
+            folio = f"HIST-{date.today().year}-{idx:04d}-{curp[:4]}"
+            srow = (
+                await db.execute(
+                    text(
+                        """
+                        INSERT INTO solicitudes_empleo (
+                            folio, empresa_preferida, nombre_completo, telefono, curp,
+                            localidad, escolaridad, requiere_transporte, requiere_villas,
+                            experiencia_berries, area_interes, puesto_id, canal_origen,
+                            esquema_pago_propuesto, estado, es_reingreso, alerta_reingreso,
+                            periodo_clave
+                        ) VALUES (
+                            :fol, :emp, :nom, :tel, :curp,
+                            :loc, :esc, :tr, :vi,
+                            :exp, :area, :pid, 'IMPORTACION_HISTORICO_EFECTIVO',
+                            'ESPECIAL_EFECTIVO', 'DOCUMENTACION', TRUE,
+                            'Histórico temporada anterior (efectivo) — expediente listo para confirmar regreso.',
+                            :per
+                        )
+                        RETURNING id::text
+                        """
+                    ),
+                    {
+                        "fol": folio[:40],
+                        "emp": emp_pref,
+                        "nom": nombre_comp[:180],
+                        "tel": tel[:30],
+                        "curp": curp,
+                        "loc": loc,
+                        "esc": esc,
+                        "tr": transp,
+                        "vi": villas,
+                        "exp": exp,
+                        "area": puesto_match["area_funcional"],
+                        "pid": puesto_match["id"],
+                        "per": periodo,
+                    },
+                )
+            ).mappings().first()
+            sid = srow["id"]
+            # Inicializar checklist de documentos para que puedan subir archivos antes de que lleguen
+            for tdoc in ("INE", "CURP", "ACTA_NACIMIENTO", "COMPROBANTE_DOMICILIO", "CERTIFICADO_MEDICO"):
+                await db.execute(
+                    text(
+                        """
+                        INSERT INTO expedientes_documentos (
+                            solicitud_id, tipo_documento, estatus, obligatorio_segun_esquema
+                        ) VALUES (CAST(:sid AS UUID), :tdoc, 'PENDIENTE', TRUE)
+                        ON CONFLICT (solicitud_id, tipo_documento) DO NOTHING
+                        """
+                    ),
+                    {"sid": sid, "tdoc": tdoc},
+                )
+            nuevos += 1
+
+    await registrar_auditoria(
+        db, actor, modulo="rh_integral", accion="IMPORTAR_PROSPECTOS_HISTORICO_EFECTIVO",
+        tipo_entidad="solicitudes_empleo", id_entidad=(file.filename or "efectivo")[:60],
+        datos_despues={"prospectos_nuevos": nuevos, "actualizados": actualizados, "errores": len(errores)},
+    )
+    await db.commit()
+    return {
+        "archivo": file.filename,
+        "procesados": len(rows),
+        "prospectos_nuevos": nuevos,
+        "actualizados": actualizados,
+        "errores_count": len(errores),
+        "errores": errores[:30],
+    }

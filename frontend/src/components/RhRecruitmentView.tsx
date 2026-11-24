@@ -15,6 +15,7 @@ import {
   QrCode,
   RefreshCw,
   Save,
+  Upload,
   UserCheck,
   Users,
 } from "lucide-react";
@@ -24,6 +25,7 @@ import { exportObjectsToCsv } from "../utils/exportCsv";
 import { PersonalTabuladorPanel } from "./PersonalTabuladorPanel";
 import { RhCapacitacionPanel } from "./RhCapacitacionPanel";
 import { RhEntrevistasPerfilesPanel } from "./RhEntrevistasPerfilesPanel";
+import { RhImportadoresPanel } from "./RhImportadoresPanel";
 import { RhPerfilesPuestoPanel } from "./RhPerfilesPuestoPanel";
 import { RhPsicometriaPanel } from "./RhPsicometriaPanel";
 
@@ -129,7 +131,7 @@ interface PlantillaRh {
   fuente_documento: string | null;
 }
 
-type SubView = "pipeline" | "psicometria" | "entrevistas" | "perfiles" | "personal" | "capacitacion" | "presupuestos" | "plantillas";
+type SubView = "pipeline" | "importar" | "psicometria" | "entrevistas" | "perfiles" | "personal" | "capacitacion" | "presupuestos" | "plantillas";
 
 const DOC_STATUSES = ["PENDIENTE", "RECIBIDO", "VALIDADO", "NO_APLICA"] as const;
 const ESTADOS = [
@@ -480,6 +482,17 @@ export function RhRecruitmentView({ session }: Props) {
             Reclutamiento &amp; QR
           </button>
           <button
+            onClick={() => setSubView("importar")}
+            className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+              subView === "importar"
+                ? "bg-emerald-800 text-white"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            <Upload className="w-4 h-4" />
+            Importar Excel / Merqry
+          </button>
+          <button
             onClick={() => setSubView("psicometria")}
             className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
               subView === "psicometria"
@@ -578,6 +591,15 @@ export function RhRecruitmentView({ session }: Props) {
         <PersonalTabuladorPanel session={session} scope="presupuestos_empresa" />
       ) : subView === "capacitacion" ? (
         <RhCapacitacionPanel session={session} />
+      ) : subView === "importar" ? (
+        <RhImportadoresPanel
+          session={session}
+          onGoToPipeline={() => {
+            void loadPipeline();
+            setSubView("pipeline");
+          }}
+          onGoToPersonal={() => setSubView("personal")}
+        />
       ) : subView === "psicometria" ? (
         <RhPsicometriaPanel session={session} initialSolicitudId={selectedId} />
       ) : subView === "entrevistas" ? (

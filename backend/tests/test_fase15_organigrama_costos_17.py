@@ -7,6 +7,7 @@ Pruebas de integración Fase 15 — Organigrama con Costos + Estado de Costos 17
   - Checklist de mapeo Merqry
 """
 
+import uuid
 import pytest
 
 
@@ -96,6 +97,7 @@ async def test_fase15_organigrama_costos_y_17_capitulos(async_client):
     assert r_imp.json()["movimientos_costos_importados"] == 1
     assert r_imp.json()["facturas_ingresos_importadas"] == 1
 
+    folio_unico = f"F-TEST-{uuid.uuid4().hex[:6].upper()}"
     r_fac = await async_client.post(
         f"/api/v1/costos-org/ciclos/{fresa['id']}/facturas-cajas",
         headers=headers,
@@ -104,7 +106,7 @@ async def test_fase15_organigrama_costos_y_17_capitulos(async_client):
             "semana_num": 48,
             "canal": "NACIONAL",
             "cliente": "Patricia Vega Perez",
-            "folio_factura": "F-TEST-4801",
+            "folio_factura": folio_unico,
             "cajas_facturadas": 100,
             "precio_unitario_origen": 200.0,
             "moneda": "MXN",

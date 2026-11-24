@@ -221,3 +221,28 @@ async def test_fase14_rh_integral_12_puntos(async_client):
         assert r_aplic.status_code == 201
         assert r_aplic.json()["porcentaje"] >= 0
         assert r_aplic.json()["resultado"] in {"APTO", "APTO_CON_OBSERVACIONES", "NO_APTO"}
+
+    # 11. Importadores masivos Excel/CSV: Merqry Personal IMSS + Prospectos Históricos Efectivo
+    csv_mq = (
+        "NUMERO_EMPLEADO,NOMBRE_COMPLETO,CURP,RFC,NSS,EMPRESA,FECHA_INGRESO,TELEFONO_EMERGENCIA\n"
+        "MQ-IMP-01,Roberto Carlos Lopez Diaz,LODR920115HHGRRN01,LODR920115AB1,12345678901,NFA,2026-01-10,7721112233\n"
+    ).encode("utf-8")
+    r_imp_mq = await async_client.post(
+        "/api/v1/rh/integral/importar/merqry-personal",
+        headers=headers,
+        files={"file": ("merqry_rh.csv", csv_mq, "text/csv")},
+    )
+    assert r_imp_mq.status_code == 201, r_imp_mq.text
+    assert r_imp_mq.json()["nuevos"] + r_imp_mq.json()["actualizados"] >= 1
+
+    csv_efec = (
+        "NOMBRE_COMPLETO,CURP,TELEFONO,LOCALIDAD,PUESTO,TRANSPORTE,VILLAS,EXPERIENCIA\n"
+        "Juana Perez Hernandez,PEHJ950320MGTLRR02,7725551234,Actopan,Cosechador,SI,NO,Cosecha frambuesa 2025\n"
+    ).encode("utf-8")
+    r_imp_ef = await async_client.post(
+        "/api/v1/rh/integral/importar/prospectos-efectivo",
+        headers=headers,
+        files={"file": ("historico_efectivo.csv", csv_efec, "text/csv")},
+    )
+    assert r_imp_ef.status_code == 201, r_imp_ef.text
+    assert r_imp_ef.json()["prospectos_nuevos"] + r_imp_ef.json()["actualizados"] >= 1
