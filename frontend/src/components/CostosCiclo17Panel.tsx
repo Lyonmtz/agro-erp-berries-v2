@@ -14,6 +14,7 @@ import {
 import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
 import { exportObjectsToCsv } from "../utils/exportCsv";
+import { CostosSemanalFacturacionPanel } from "./CostosSemanalFacturacionPanel";
 
 interface CicloLite {
   id: number;
@@ -113,6 +114,7 @@ export function CostosCiclo17Panel({ session }: { session: AuthSession }) {
   const [ciclos, setCiclos] = useState<CicloLite[]>([]);
   const [selCicloId, setSelCicloId] = useState<number | null>(null);
   const [det, setDet] = useState<CicloDetalle | null>(null);
+  const [viewMode, setViewMode] = useState<"resumen_17" | "semanal" | "facturacion">("resumen_17");
 
   // Edición de capítulo
   const [editCap, setEditCap] = useState<CapituloRow | null>(null);
@@ -326,6 +328,54 @@ export function CostosCiclo17Panel({ session }: { session: AuthSession }) {
 
       {det && (
         <>
+          {/* Sub-pestañas de operación en tiempo real */}
+          <div className="flex flex-wrap gap-1.5 bg-slate-100 p-1.5 rounded-xl border border-slate-200 text-xs font-bold">
+            {(
+              [
+                { id: "resumen_17", label: "1. Resumen 17 Capítulos, Sensibilidad y Checklist Merqry" },
+                { id: "semanal", label: "2. Captura Semanal e Importador CSV Merqry (Tiempo Real)" },
+                { id: "facturacion", label: "3. Facturación en Cajas y Pagos (Cobranza)" },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setViewMode(t.id)}
+                className={`px-3.5 py-1.5 rounded-lg transition ${
+                  viewMode === t.id ? "bg-white text-emerald-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {viewMode === "semanal" && (
+            <CostosSemanalFacturacionPanel
+              session={session}
+              cicloId={det.cabecera.id}
+              mode="semanal"
+              onChanged={async () => {
+                await loadDetalle(det.cabecera.id);
+                await loadCiclos();
+              }}
+            />
+          )}
+
+          {viewMode === "facturacion" && (
+            <CostosSemanalFacturacionPanel
+              session={session}
+              cicloId={det.cabecera.id}
+              mode="facturacion"
+              onChanged={async () => {
+                await loadDetalle(det.cabecera.id);
+                await loadCiclos();
+              }}
+            />
+          )}
+
+          {viewMode === "resumen_17" && (
+            <>
           {/* KPIs Ejecutivos del Estado de Resultados del Ciclo */}
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
             <div className="bg-white rounded-xl p-3.5 border border-slate-200">
@@ -633,6 +683,8 @@ export function CostosCiclo17Panel({ session }: { session: AuthSession }) {
               ))}
             </div>
           </div>
+            </>
+          )}
         </>
       )}
     </div>

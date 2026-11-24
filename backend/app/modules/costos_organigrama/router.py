@@ -10,9 +10,13 @@ Router FastAPI — Organigrama con Costos en Vivo + Estado de Costos 17 Capítul
   - POST /api/v1/costos-org/ciclos/{ciclo_id}/simular-sensibilidad
 """
 
+import csv
+from datetime import date, datetime
+import io
+import uuid
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -799,3 +803,636 @@ async def simular_sensibilidad_ciclo(
         "apoyo_bio_pct": data.apoyo_bio_pct,
         "escenarios": esc,
     }
+
+
+# ============================================================================
+# 3. CONTROL SEMANAL EN TIEMPO REAL, IMPORTADOR CSV MERQRY Y FACTURACIÓN CAJAS
+# ============================================================================
+
+
+class MovimientoSemanalIn(BaseModel):
+    anio: int = Field(default_factory=lambda: date.today().year, ge=2020, le=2040)
+    semana_num: int = Field(default_factory=lambda: date.today().isocalendar()[1], ge=1, le=53)
+    codigo_capitulo: str = Field(..., min_length=3, max_length=40)
+    fuente: str = Field("CAPTURA_MANUAL", pattern="^(MERQRY_IMPORT|ERP_EFECTIVO|CAMPO_ERP|CAPTURA_MANUAL)$")
+    modulo_clave: Optional[str] = Field(None, max_length=40)
+    concepto: str = Field(..., min_length=3, max_length=200)
+    cuenta_merqry: Optional[str] = Field(None, max_length=60)
+    referencia_poliza: Optional[str] = Field(None, max_length=80)
+    cantidad: float = Field(1.0, gt=0)
+    unidad: str = Field("PZA", max_length=30)
+    precio_unitario_mxn: Optional[float] = Field(None, ge=0)
+    monto_mxn: Optional[float] = Field(None, ge=0)
+    observaciones: Optional[str] = None
+
+
+class FacturaCajaIn(BaseModel):
+    anio: int = Field(default_factory=lambda: date.today().year, ge=2020, le=2040)
+    semana_num: int = Field(default_factory=lambda: date.today().isocalendar()[1], ge=1, le=53)
+    canal: str = Field("EXPORTACION", pattern="^(EXPORTACION|NACIONAL)$")
+    cliente: str = Field(..., min_length=2, max_length=140)
+    folio_factura: str = Field(..., min_length=2, max_length=60)
+    fecha_emision: date = Field(default_factory=date.today)
+    cajas_facturadas: float = Field(..., gt=0)
+    precio_unitario_origen: float = Field(..., gt=0)
+    moneda: str = Field("USD", pattern="^(USD|MXN)$")
+    tipo_cambio: float = Field(18.0, gt=0)
+    comision_pct: float = Field(0.0, ge=0, le=50)
+    cuenta_merqry: Optional[str] = Field(None, max_length=60)
+    observaciones: Optional[str] = None
+
+
+class RegistrarPagoFacturaIn(BaseModel):
+    monto_abono_mxn: float = Field(..., gt=0)
+    fecha_pago: date = Field(default_factory=date.today)
+    referencia_pago: Optional[str] = Field(None, max_length=100)
+
+
+def _parse_fecha_flexible(raw: str) -> date:
+    s = (raw or "").strip()
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d"):
+        try:
+            return datetime.strptime(s[:10], fmt).date()
+        except ValueError:
+            continue
+    return date.today()
+
+
+def _clasificar_cuenta_merqry(cuenta: str, desc: str) -> str:
+    c = (cuenta or "").strip()
+    d = (desc or "").upper()
+    if c.startswith("400-"):
+        return "INGRESO_EXPORTACION"
+    if c == "490-002-004" or "DIFERENCIA DE PRECIO" in d:
+        return "DESC_DIF_PRECIO"
+    if c == "490-002-006" or "CLIENTE POR FLETE" in d or "TRASPORTACION" in d:
+        return "GASTOS_FLETE_CLIENTE"
+    if c == "490-002-007" or "CONSOLIDACION" in d:
+        return "GASTOS_CONSOLIDACION"
+    if "PLANTA" in d:
+        return "PLANTA"
+    if "MACETA" in d or "BOLI" in d:
+        return "MACETAS"
+    if "COCO" in d or "SUSTRATO" in d:
+        return "SUSTRATO"
+    if "EMPAQUE" in d or "CLAM" in d or "TARIMA" in d or "CAJA" in d:
+        return "EMPAQUE"
+    if "AGROQUIM" in d or "PLAGA" in d or "FUNGIC" in d:
+        return "AGROQUIMICOS"
+    if "FERTILIZ" in d or "NUTRITIV" in d:
+        return "FERTILIZANTES"
+    if "COLMENA" in d or "POLINIZ" in d:
+        return "POLINIZACION"
+    if "NOMINA" in d and "ADM" in d:
+        return "PERSONAL_ADMIN"
+    if "NOMINA" in d:
+        return "LABORES_CULTURALES"
+    if "COMIDA" in d or "ALIMENT" in d:
+        return "ALIMENTACION"
+    if "FRIA" in d or "PREENFRIO" in d:
+        return "CAMARA_FRIA"
+    return "GASTOS_INDIRECTOS"
+
+
+@router.get("/ciclos/{ciclo_id}/semanal")
+async def obtener_control_semanal_ciclo(
+    ciclo_id: int,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    await _ensure_seeded(db)
+    movs = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id::text, anio, semana_num, codigo_capitulo, fuente, modulo_clave,
+                       concepto, cuenta_merqry, referencia_poliza,
+                       cantidad::float, unidad, precio_unitario_mxn::float,
+                       monto_mxn::float, observaciones, creado_en::text
+                FROM fin_costos_movimientos_semanales
+                WHERE ciclo_id = :cid
+                ORDER BY anio DESC, semana_num DESC, creado_en DESC
+                LIMIT 300
+                """
+            ),
+            {"cid": ciclo_id},
+        )
+    ]
+
+    facturas = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id::text, anio, semana_num, canal, cliente, folio_factura,
+                       fecha_emision::text, cajas_facturadas::float,
+                       precio_unitario_origen::float, moneda, tipo_cambio::float,
+                       importe_bruto_mxn::float, comision_descuento_mxn::float,
+                       importe_neto_mxn::float, monto_pagado_mxn::float,
+                       (importe_neto_mxn - monto_pagado_mxn)::float AS saldo_por_cobrar_mxn,
+                       fecha_ultimo_pago::text, estatus_pago, referencia_pago,
+                       cuenta_merqry, observaciones
+                FROM fin_facturacion_cajas_cobranza
+                WHERE ciclo_id = :cid
+                ORDER BY fecha_emision DESC, creado_en DESC
+                LIMIT 300
+                """
+            ),
+            {"cid": ciclo_id},
+        )
+    ]
+
+    # Construir serie semana a semana (ingresos facturados, cobrado, costos reales, utilidad semanal y YTD)
+    semanas_map: Dict[tuple[int, int], Dict[str, Any]] = {}
+    for m in movs:
+        key = (m["anio"], m["semana_num"])
+        slot = semanas_map.setdefault(
+            key,
+            {
+                "anio": m["anio"],
+                "semana_num": m["semana_num"],
+                "cajas_facturadas": 0.0,
+                "ingresos_facturados_mxn": 0.0,
+                "cobrado_mxn": 0.0,
+                "costos_merqry_mxn": 0.0,
+                "costos_efectivo_erp_mxn": 0.0,
+                "costos_totales_mxn": 0.0,
+            },
+        )
+        if m["fuente"] == "MERQRY_IMPORT":
+            slot["costos_merqry_mxn"] = round(slot["costos_merqry_mxn"] + m["monto_mxn"], 2)
+        else:
+            slot["costos_efectivo_erp_mxn"] = round(slot["costos_efectivo_erp_mxn"] + m["monto_mxn"], 2)
+        slot["costos_totales_mxn"] = round(slot["costos_totales_mxn"] + m["monto_mxn"], 2)
+
+    for f in facturas:
+        key = (f["anio"], f["semana_num"])
+        slot = semanas_map.setdefault(
+            key,
+            {
+                "anio": f["anio"],
+                "semana_num": f["semana_num"],
+                "cajas_facturadas": 0.0,
+                "ingresos_facturados_mxn": 0.0,
+                "cobrado_mxn": 0.0,
+                "costos_merqry_mxn": 0.0,
+                "costos_efectivo_erp_mxn": 0.0,
+                "costos_totales_mxn": 0.0,
+            },
+        )
+        slot["cajas_facturadas"] = round(slot["cajas_facturadas"] + f["cajas_facturadas"], 2)
+        slot["ingresos_facturados_mxn"] = round(slot["ingresos_facturados_mxn"] + f["importe_neto_mxn"], 2)
+        slot["cobrado_mxn"] = round(slot["cobrado_mxn"] + f["monto_pagado_mxn"], 2)
+
+    serie_semanal = []
+    acum_ing = 0.0
+    acum_cost = 0.0
+    acum_cajas = 0.0
+    for key in sorted(semanas_map.keys()):
+        s = semanas_map[key]
+        util_sem = round(s["ingresos_facturados_mxn"] - s["costos_totales_mxn"], 2)
+        acum_ing = round(acum_ing + s["ingresos_facturados_mxn"], 2)
+        acum_cost = round(acum_cost + s["costos_totales_mxn"], 2)
+        acum_cajas = round(acum_cajas + s["cajas_facturadas"], 2)
+        util_ytd = round(acum_ing - acum_cost, 2)
+        serie_semanal.append(
+            {
+                **s,
+                "utilidad_semanal_mxn": util_sem,
+                "cajas_acumuladas_ytd": acum_cajas,
+                "ingresos_acumulados_ytd_mxn": acum_ing,
+                "costos_acumulados_ytd_mxn": acum_cost,
+                "utilidad_acumulada_ytd_mxn": util_ytd,
+                "margen_ytd_pct": round((util_ytd / acum_ing) * 100.0, 2) if acum_ing > 0 else 0.0,
+            }
+        )
+
+    tot_fact = round(sum(f["importe_neto_mxn"] for f in facturas), 2)
+    tot_cob = round(sum(f["monto_pagado_mxn"] for f in facturas), 2)
+    tot_cajas_f = round(sum(f["cajas_facturadas"] for f in facturas), 2)
+    return {
+        "resumen_cobranza": {
+            "total_facturas": len(facturas),
+            "cajas_facturadas_total": tot_cajas_f,
+            "total_facturado_mxn": tot_fact,
+            "total_cobrado_mxn": tot_cob,
+            "saldo_por_cobrar_mxn": round(tot_fact - tot_cob, 2),
+        },
+        "serie_semanal": serie_semanal,
+        "movimientos": movs,
+        "facturas": facturas,
+    }
+
+
+@router.post("/ciclos/{ciclo_id}/movimiento-semanal", status_code=status.HTTP_201_CREATED)
+async def registrar_movimiento_semanal(
+    ciclo_id: int,
+    data: MovimientoSemanalIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    await _ensure_seeded(db)
+    cod_cap = data.codigo_capitulo.strip().upper()
+    cap = (
+        await db.execute(
+            text(
+                "SELECT id FROM fin_costos_ciclo_capitulos "
+                "WHERE ciclo_id = :cid AND codigo_capitulo = :cod"
+            ),
+            {"cid": ciclo_id, "cod": cod_cap},
+        )
+    ).mappings().first()
+    if not cap:
+        raise HTTPException(status_code=404, detail=f"Capítulo '{cod_cap}' no existe en este ciclo.")
+
+    if data.monto_mxn is not None and data.monto_mxn > 0:
+        monto = round(float(data.monto_mxn), 2)
+        p_unit = round(monto / data.cantidad, 4) if data.cantidad > 0 else monto
+    elif data.precio_unitario_mxn is not None:
+        p_unit = float(data.precio_unitario_mxn)
+        monto = round(data.cantidad * p_unit, 2)
+    else:
+        raise HTTPException(status_code=422, detail="Captura monto_mxn o precio_unitario_mxn.")
+
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO fin_costos_movimientos_semanales (
+                    ciclo_id, anio, semana_num, codigo_capitulo, fuente, modulo_clave,
+                    concepto, cuenta_merqry, referencia_poliza, cantidad, unidad,
+                    precio_unitario_mxn, monto_mxn, observaciones, registrado_por_usuario_id
+                ) VALUES (
+                    :cid, :anio, :sem, :cod, :fue, :mod,
+                    :con, :cta, :ref, :cant, :uni,
+                    :pu, :mto, :obs, CAST(:uid AS UUID)
+                )
+                RETURNING id::text, anio, semana_num, codigo_capitulo, fuente, concepto, monto_mxn::float
+                """
+            ),
+            {
+                "cid": ciclo_id,
+                "anio": data.anio,
+                "sem": data.semana_num,
+                "cod": cod_cap,
+                "fue": data.fuente,
+                "mod": data.modulo_clave,
+                "con": data.concepto.strip(),
+                "cta": data.cuenta_merqry,
+                "ref": data.referencia_poliza,
+                "cant": data.cantidad,
+                "uni": data.unidad,
+                "pu": p_unit,
+                "mto": monto,
+                "obs": data.observaciones,
+                "uid": actor.usuario_id,
+            },
+        )
+    ).mappings().first()
+
+    # Acumular automáticamente en el capítulo del ciclo en tiempo real
+    col = (
+        "monto_merqry_mxn"
+        if data.fuente == "MERQRY_IMPORT"
+        else ("monto_erp_efectivo_mxn" if data.fuente in {"ERP_EFECTIVO", "CAMPO_ERP"} else "monto_ajuste_manual_mxn")
+    )
+    await db.execute(
+        text(
+            f"""
+            UPDATE fin_costos_ciclo_capitulos
+               SET {col} = {col} + :mto,
+                   actualizado_en = NOW()
+             WHERE id = :kid
+            """
+        ),
+        {"mto": monto, "kid": cap["id"]},
+    )
+
+    created = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="costos_organigrama", accion="REGISTRAR_COSTO_SEMANAL",
+        tipo_entidad="fin_costos_movimientos_semanales", id_entidad=created["id"], datos_despues=created,
+    )
+    await db.commit()
+    return created
+
+
+@router.post("/ciclos/{ciclo_id}/importar-merqry-csv", status_code=status.HTTP_201_CREATED)
+async def importar_reporte_merqry_csv(
+    ciclo_id: int,
+    file: UploadFile = File(...),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Importador de reportes CSV exportados de Merqry (columnas CUENTA, FECHAEMISION,
+    REFERENCIA, OBSERVACIONES, CARGO, ABONO, DESCRIPCION).
+    Clasifica automáticamente por cuenta/descripción y actualiza la semana ISO y el acumulado real.
+    """
+    await _ensure_seeded(db)
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=422, detail="El archivo CSV está vacío.")
+    text_data = raw.decode("utf-8-sig", errors="replace")
+    reader = csv.DictReader(io.StringIO(text_data))
+
+    caps_map = {
+        r["codigo_capitulo"]: r["id"]
+        for r in (
+            await db.execute(
+                text("SELECT id, codigo_capitulo FROM fin_costos_ciclo_capitulos WHERE ciclo_id = :cid"),
+                {"cid": ciclo_id},
+            )
+        ).mappings()
+    }
+
+    movs_creados = 0
+    facturas_creadas = 0
+    total_costos_mxn = 0.0
+    total_ingresos_mxn = 0.0
+
+    for row in reader:
+        norm = {(k or "").strip().upper(): (v or "").strip() for k, v in row.items()}
+        cuenta = norm.get("CUENTA", "")
+        desc = norm.get("DESCRIPCION", "") or norm.get("CONCEPTO", "")
+        obs = norm.get("OBSERVACIONES", "")
+        ref = norm.get("REFERENCIA", "") or norm.get("MOV", "")
+        fecha_raw = norm.get("FECHAEMISION", "") or norm.get("FECHA", "")
+        cargo = float((norm.get("CARGO", "0") or "0").replace(",", "").replace("$", "") or 0)
+        abono = float((norm.get("ABONO", "0") or "0").replace(",", "").replace("$", "") or 0)
+
+        if cargo <= 0 and abono <= 0:
+            continue
+
+        f_em = _parse_fecha_flexible(fecha_raw)
+        iso_y, iso_w, _ = f_em.isocalendar()
+        destino = _clasificar_cuenta_merqry(cuenta, f"{desc} {obs}")
+
+        if destino == "INGRESO_EXPORTACION" and abono > 0:
+            folio = ref or f"MQ-{iso_y}S{iso_w}-{facturas_creadas + 1}"
+            cajas_est = float(norm.get("CAJAS", "0") or 0) or round(abono / 342.0, 2)
+            await db.execute(
+                text(
+                    """
+                    INSERT INTO fin_facturacion_cajas_cobranza (
+                        ciclo_id, anio, semana_num, canal, cliente, folio_factura, fecha_emision,
+                        cajas_facturadas, precio_unitario_origen, moneda, tipo_cambio,
+                        importe_bruto_mxn, comision_descuento_mxn, importe_neto_mxn,
+                        cuenta_merqry, observaciones, registrado_por_usuario_id
+                    ) VALUES (
+                        :cid, :anio, :sem, 'EXPORTACION', :cli, :fol, :fem,
+                        :caj, :pu, 'MXN', 1.0,
+                        :mto, 0, :mto,
+                        :cta, :obs, CAST(:uid AS UUID)
+                    )
+                    ON CONFLICT (ciclo_id, folio_factura) DO NOTHING
+                    """
+                ),
+                {
+                    "cid": ciclo_id,
+                    "anio": iso_y,
+                    "sem": iso_w,
+                    "cli": norm.get("EMPRESANOMBRE") or "Cliente Exportación Merqry",
+                    "fol": folio[:60],
+                    "fem": f_em,
+                    "caj": cajas_est,
+                    "pu": round(abono / cajas_est, 4) if cajas_est > 0 else abono,
+                    "mto": round(abono, 2),
+                    "cta": cuenta[:60] or None,
+                    "obs": obs or desc,
+                    "uid": actor.usuario_id,
+                },
+            )
+            await db.execute(
+                text(
+                    """
+                    UPDATE fin_costos_ciclo_cabecera
+                       SET cajas_exportacion = cajas_exportacion + :caj,
+                           ingresos_exportacion_mxn = ingresos_exportacion_mxn + :mto,
+                           actualizado_en = NOW()
+                     WHERE id = :cid
+                    """
+                ),
+                {"cid": ciclo_id, "caj": cajas_est, "mto": round(abono, 2)},
+            )
+            facturas_creadas += 1
+            total_ingresos_mxn = round(total_ingresos_mxn + abono, 2)
+        elif cargo > 0 and destino in caps_map:
+            await db.execute(
+                text(
+                    """
+                    INSERT INTO fin_costos_movimientos_semanales (
+                        ciclo_id, anio, semana_num, codigo_capitulo, fuente,
+                        concepto, cuenta_merqry, referencia_poliza,
+                        cantidad, unidad, precio_unitario_mxn, monto_mxn,
+                        observaciones, registrado_por_usuario_id
+                    ) VALUES (
+                        :cid, :anio, :sem, :cod, 'MERQRY_IMPORT',
+                        :con, :cta, :ref,
+                        1, 'POLIZA', :mto, :mto,
+                        :obs, CAST(:uid AS UUID)
+                    )
+                    """
+                ),
+                {
+                    "cid": ciclo_id,
+                    "anio": iso_y,
+                    "sem": iso_w,
+                    "cod": destino,
+                    "con": (desc or obs or f"Póliza Merqry {ref}")[:200],
+                    "cta": cuenta[:60] or None,
+                    "ref": ref[:80] or None,
+                    "mto": round(cargo, 2),
+                    "obs": obs or None,
+                    "uid": actor.usuario_id,
+                },
+            )
+            await db.execute(
+                text(
+                    """
+                    UPDATE fin_costos_ciclo_capitulos
+                       SET monto_merqry_mxn = monto_merqry_mxn + :mto,
+                           actualizado_en = NOW()
+                     WHERE id = :kid
+                    """
+                ),
+                {"mto": round(cargo, 2), "kid": caps_map[destino]},
+            )
+            movs_creados += 1
+            total_costos_mxn = round(total_costos_mxn + cargo, 2)
+
+    await registrar_auditoria(
+        db, actor, modulo="costos_organigrama", accion="IMPORTAR_MERQRY_CSV",
+        tipo_entidad="fin_costos_ciclo_cabecera", id_entidad=str(ciclo_id),
+        datos_despues={
+            "archivo": file.filename,
+            "movimientos_costos": movs_creados,
+            "facturas_ingresos": facturas_creadas,
+            "total_costos_mxn": total_costos_mxn,
+            "total_ingresos_mxn": total_ingresos_mxn,
+        },
+    )
+    await db.commit()
+    return {
+        "archivo": file.filename,
+        "movimientos_costos_importados": movs_creados,
+        "facturas_ingresos_importadas": facturas_creadas,
+        "total_costos_mxn": total_costos_mxn,
+        "total_ingresos_mxn": total_ingresos_mxn,
+    }
+
+
+@router.post("/ciclos/{ciclo_id}/facturas-cajas", status_code=status.HTTP_201_CREATED)
+async def registrar_factura_cajas(
+    ciclo_id: int,
+    data: FacturaCajaIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    await _ensure_seeded(db)
+    tc = data.tipo_cambio if data.moneda == "USD" else 1.0
+    bruto_mxn = round(data.cajas_facturadas * data.precio_unitario_origen * tc, 2)
+    comision_mxn = round(bruto_mxn * (data.comision_pct / 100.0), 2)
+    neto_mxn = round(bruto_mxn - comision_mxn, 2)
+
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO fin_facturacion_cajas_cobranza (
+                    ciclo_id, anio, semana_num, canal, cliente, folio_factura, fecha_emision,
+                    cajas_facturadas, precio_unitario_origen, moneda, tipo_cambio,
+                    importe_bruto_mxn, comision_descuento_mxn, importe_neto_mxn,
+                    cuenta_merqry, observaciones, registrado_por_usuario_id
+                ) VALUES (
+                    :cid, :anio, :sem, :can, :cli, :fol, :fem,
+                    :caj, :pu, :mon, :tc,
+                    :bru, :com, :net,
+                    :cta, :obs, CAST(:uid AS UUID)
+                )
+                RETURNING id::text, folio_factura, canal, cliente, cajas_facturadas::float,
+                          importe_neto_mxn::float, estatus_pago
+                """
+            ),
+            {
+                "cid": ciclo_id,
+                "anio": data.anio,
+                "sem": data.semana_num,
+                "can": data.canal,
+                "cli": data.cliente.strip(),
+                "fol": data.folio_factura.strip().upper(),
+                "fem": data.fecha_emision,
+                "caj": data.cajas_facturadas,
+                "pu": data.precio_unitario_origen,
+                "mon": data.moneda,
+                "tc": tc,
+                "bru": bruto_mxn,
+                "com": comision_mxn,
+                "net": neto_mxn,
+                "cta": data.cuenta_merqry,
+                "obs": data.observaciones,
+                "uid": actor.usuario_id,
+            },
+        )
+    ).mappings().first()
+
+    if data.canal == "EXPORTACION":
+        await db.execute(
+            text(
+                """
+                UPDATE fin_costos_ciclo_cabecera
+                   SET cajas_exportacion = cajas_exportacion + :caj,
+                       ingresos_exportacion_mxn = ingresos_exportacion_mxn + :net,
+                       actualizado_en = NOW()
+                 WHERE id = :cid
+                """
+            ),
+            {"cid": ciclo_id, "caj": data.cajas_facturadas, "net": neto_mxn},
+        )
+    else:
+        await db.execute(
+            text(
+                """
+                UPDATE fin_costos_ciclo_cabecera
+                   SET cajas_nacional = cajas_nacional + :caj,
+                       ingresos_nacional_neto_mxn = ingresos_nacional_neto_mxn + :net,
+                       actualizado_en = NOW()
+                 WHERE id = :cid
+                """
+            ),
+            {"cid": ciclo_id, "caj": data.cajas_facturadas, "net": neto_mxn},
+        )
+
+    created = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="costos_organigrama", accion="REGISTRAR_FACTURA_CAJAS",
+        tipo_entidad="fin_facturacion_cajas_cobranza", id_entidad=created["id"], datos_despues=created,
+    )
+    await db.commit()
+    return created
+
+
+@router.patch("/ciclos/{ciclo_id}/facturas-cajas/{factura_id}/pago")
+async def registrar_pago_factura_cajas(
+    ciclo_id: int,
+    factura_id: str,
+    data: RegistrarPagoFacturaIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        fid = str(uuid.UUID(factura_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="factura_id inválido.") from exc
+
+    cur = (
+        await db.execute(
+            text(
+                """
+                SELECT id::text, folio_factura, importe_neto_mxn::float, monto_pagado_mxn::float
+                FROM fin_facturacion_cajas_cobranza
+                WHERE id = CAST(:fid AS UUID) AND ciclo_id = :cid
+                """
+            ),
+            {"fid": fid, "cid": ciclo_id},
+        )
+    ).mappings().first()
+    if not cur:
+        raise HTTPException(status_code=404, detail="Factura no encontrada.")
+
+    nuevo_pagado = round(cur["monto_pagado_mxn"] + data.monto_abono_mxn, 2)
+    estatus = "PAGADA" if nuevo_pagado >= cur["importe_neto_mxn"] - 0.05 else "PARCIAL"
+
+    row = (
+        await db.execute(
+            text(
+                """
+                UPDATE fin_facturacion_cajas_cobranza
+                   SET monto_pagado_mxn = :pag,
+                       fecha_ultimo_pago = :fp,
+                       estatus_pago = :est,
+                       referencia_pago = COALESCE(:ref, referencia_pago)
+                 WHERE id = CAST(:fid AS UUID)
+                RETURNING id::text, folio_factura, importe_neto_mxn::float,
+                          monto_pagado_mxn::float,
+                          (importe_neto_mxn - monto_pagado_mxn)::float AS saldo_por_cobrar_mxn,
+                          estatus_pago
+                """
+            ),
+            {
+                "fid": fid,
+                "pag": nuevo_pagado,
+                "fp": data.fecha_pago,
+                "est": estatus,
+                "ref": data.referencia_pago,
+            },
+        )
+    ).mappings().first()
+    updated = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="costos_organigrama", accion="REGISTRAR_PAGO_FACTURA_CAJAS",
+        tipo_entidad="fin_facturacion_cajas_cobranza", id_entidad=fid, datos_despues=updated,
+    )
+    await db.commit()
+    return updated

@@ -62,3 +62,69 @@ async def test_fase15_organigrama_costos_y_17_capitulos(async_client):
     assert r_sim.status_code == 200
     assert len(r_sim.json()["escenarios"]) == 3
     assert r_sim.json()["escenarios"][0]["precio_objetivo_20_usd"] > 0
+
+    # 5. Control semanal en tiempo real (Fresa): movimiento semanal + importador CSV Merqry + factura cajas + pago
+    fresa = next(c for c in ciclos if c["cultivo_codigo"] == "FRESA")
+    r_mov = await async_client.post(
+        f"/api/v1/costos-org/ciclos/{fresa['id']}/movimiento-semanal",
+        headers=headers,
+        json={
+            "anio": 2026,
+            "semana_num": 48,
+            "codigo_capitulo": "MO_COSECHA",
+            "fuente": "ERP_EFECTIVO",
+            "concepto": "Destajo cosecha fresa semana 48",
+            "cantidad": 400,
+            "unidad": "CAJA",
+            "precio_unitario_mxn": 28.0,
+        },
+    )
+    assert r_mov.status_code == 201
+    assert r_mov.json()["monto_mxn"] == 11200.0
+
+    csv_merqry = (
+        "CUENTA,MOV,FECHAEMISION,REFERENCIA,OBSERVACIONES,CARGO,ABONO,DESCRIPCION,EMPRESANOMBRE\n"
+        "490-002-006,Diario D999,2026-11-23,NC999,FLETE TEST,15000.00,0,DESCUENTO DE CLIENTE POR FLETE,NFA\n"
+        "400-003-006,Ventas V999,2026-11-23,NX999,VENTA EXP TEST,0,180000.00,INGRESOS FRESA EXT,NFA\n"
+    ).encode("utf-8")
+    r_imp = await async_client.post(
+        f"/api/v1/costos-org/ciclos/{fresa['id']}/importar-merqry-csv",
+        headers=headers,
+        files={"file": ("merqry_sem48.csv", csv_merqry, "text/csv")},
+    )
+    assert r_imp.status_code == 201, r_imp.text
+    assert r_imp.json()["movimientos_costos_importados"] == 1
+    assert r_imp.json()["facturas_ingresos_importadas"] == 1
+
+    r_fac = await async_client.post(
+        f"/api/v1/costos-org/ciclos/{fresa['id']}/facturas-cajas",
+        headers=headers,
+        json={
+            "anio": 2026,
+            "semana_num": 48,
+            "canal": "NACIONAL",
+            "cliente": "Patricia Vega Perez",
+            "folio_factura": "F-TEST-4801",
+            "cajas_facturadas": 100,
+            "precio_unitario_origen": 200.0,
+            "moneda": "MXN",
+            "tipo_cambio": 1.0,
+            "comision_pct": 5.0,
+        },
+    )
+    assert r_fac.status_code == 201
+    fid = r_fac.json()["id"]
+    assert r_fac.json()["importe_neto_mxn"] == 19000.0
+
+    r_pago = await async_client.patch(
+        f"/api/v1/costos-org/ciclos/{fresa['id']}/facturas-cajas/{fid}/pago",
+        headers=headers,
+        json={"monto_abono_mxn": 19000.0, "referencia_pago": "SPEI-4801"},
+    )
+    assert r_pago.status_code == 200
+    assert r_pago.json()["estatus_pago"] == "PAGADA"
+
+    r_sem = await async_client.get(f"/api/v1/costos-org/ciclos/{fresa['id']}/semanal", headers=headers)
+    assert r_sem.status_code == 200
+    assert len(r_sem.json()["serie_semanal"]) >= 1
+    assert r_sem.json()["resumen_cobranza"]["total_cobrado_mxn"] >= 19000.0
