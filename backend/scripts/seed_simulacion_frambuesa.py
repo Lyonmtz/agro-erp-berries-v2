@@ -18,6 +18,9 @@ import sys
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
+sys.path.insert(0, "/app")
+from app.core.security import hash_secret
+
 
 MODULOS_FRAMB = [
     "M1.1", "M01", "M02", "M03", "M04", "M05",
@@ -178,6 +181,24 @@ async def seed(conn) -> None:
                     },
                 )
             ).scalar()
+
+        # Asignar NIP de simulación bcrypt (SIM-FRAMB-001 -> 1001, ..., SIM-FRAMB-070 -> 1070)
+        nip_plain = f"{1000 + i}"
+        nip_hash = hash_secret(nip_plain)
+        await conn.execute(
+            text(
+                """
+                INSERT INTO nips_personal (persona_id, nip_hash, intentos_fallidos, bloqueado_hasta, actualizado_en)
+                VALUES (CAST(:pid AS UUID), :nh, 0, NULL, NOW())
+                ON CONFLICT (persona_id) DO UPDATE SET
+                    nip_hash = EXCLUDED.nip_hash,
+                    intentos_fallidos = 0,
+                    bloqueado_hasta = NULL,
+                    actualizado_en = NOW()
+                """
+            ),
+            {"pid": pid, "nh": nip_hash},
+        )
 
         # Verificar si ya existe la relación SIM-FRAMB-XXX
         prev_rl = (

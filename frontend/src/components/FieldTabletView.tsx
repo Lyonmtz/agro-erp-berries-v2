@@ -4,7 +4,9 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  Delete,
   History,
+  KeyRound,
   Minus,
   Plus,
   QrCode,
@@ -12,11 +14,13 @@ import {
   RotateCcw,
   Scissors,
   Search,
+  ShieldCheck,
   Sun,
   Truck,
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { apiRequest } from "../api/client";
 import type {
   AuthSession,
   CachedCatalogs,
@@ -99,6 +103,72 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
   const [feedback, setFeedback] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(
     null
   );
+
+  // Modal de Firma Electrónica con NIP (obligatoria para Cosecha, Culturales y Cierre)
+  const [nipModal, setNipModal] = useState<{
+    title: string;
+    summary: string;
+    worker: DailyEligibleWorker;
+    onAuthorized: () => Promise<void>;
+  } | null>(null);
+  const [nipDigits, setNipDigits] = useState("");
+  const [nipError, setNipError] = useState<string | null>(null);
+  const [nipChecking, setNipChecking] = useState(false);
+
+  const openNipModal = (
+    title: string,
+    summary: string,
+    worker: DailyEligibleWorker,
+    onAuthorized: () => Promise<void>
+  ) => {
+    setNipDigits("");
+    setNipError(null);
+    setNipModal({ title, summary, worker, onAuthorized });
+  };
+
+  const handleConfirmNip = async () => {
+    if (!nipModal) return;
+    if (nipDigits.length < 4) {
+      setNipError("Ingresa los 4 dígitos de tu NIP.");
+      if (soundEnabled) playFeedbackTone("err");
+      return;
+    }
+    setNipError(null);
+    setNipChecking(true);
+    try {
+      if (!simulatedOffline) {
+        const res = await apiRequest<{
+          valido: boolean;
+          intentos_fallidos?: number;
+          bloqueado?: boolean;
+        }>("/api/v1/auth/nips/verificar", {
+          method: "POST",
+          token: session.access_token,
+          body: { persona_id: nipModal.worker.person_id, nip: nipDigits },
+        });
+        if (!res.valido) {
+          if (soundEnabled) playFeedbackTone("err");
+          setNipDigits("");
+          setNipError(
+            res.bloqueado
+              ? "NIP bloqueado 15 minutos por 5 intentos fallidos."
+              : `NIP incorrecto (intento ${res.intentos_fallidos ?? 1} de 5). Intenta de nuevo.`
+          );
+          return;
+        }
+      }
+      const action = nipModal.onAuthorized;
+      setNipModal(null);
+      setNipDigits("");
+      await action();
+    } catch (err2) {
+      if (soundEnabled) playFeedbackTone("err");
+      setNipDigits("");
+      setNipError(err2 instanceof Error ? err2.message : "Error validando NIP.");
+    } finally {
+      setNipChecking(false);
+    }
+  };
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -283,25 +353,32 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
       return;
     }
     selectWorker(activeWorker);
-    await dispatchViaOutbox(
-      "COSECHA_CAPTURA",
-      "/api/v1/cosecha/capturas",
-      `Cosecha ${activeWorker.numero_empleado} · ${cajasExp}E/${cajasNac}N/${cajasMerma}M (${activeLote.codigo_lote})`,
-      {
-        fecha: todayIso,
-        lote_id: activeLote.id,
-        persona_id: activeWorker.person_id,
-        relacion_laboral_id: activeWorker.relacion_laboral_id,
-        modo_captura: "VIVO",
-        codigo_trazabilidad_caja: codigoCaja.trim(),
-        cajas_exportacion: cajasExp,
-        cajas_nacional: cajasNac,
-        cajas_merma_rezaga: cajasMerma,
-        nip_confirmado: true,
-      },
-      totalCajas
+    openNipModal(
+      "Firma Electrónica de Cosecha / Recolección",
+      `${cajasExp} Exp · ${cajasNac} Nac · ${cajasMerma} Merma (${totalCajas} cajas) en ${activeLote.codigo_lote}`,
+      activeWorker,
+      async () => {
+        await dispatchViaOutbox(
+          "COSECHA_CAPTURA",
+          "/api/v1/cosecha/capturas",
+          `✓ NIP · Cosecha ${activeWorker.numero_empleado} · ${cajasExp}E/${cajasNac}N/${cajasMerma}M (${activeLote.codigo_lote})`,
+          {
+            fecha: todayIso,
+            lote_id: activeLote.id,
+            persona_id: activeWorker.person_id,
+            relacion_laboral_id: activeWorker.relacion_laboral_id,
+            modo_captura: "VIVO",
+            codigo_trazabilidad_caja: codigoCaja.trim(),
+            cajas_exportacion: cajasExp,
+            cajas_nacional: cajasNac,
+            cajas_merma_rezaga: cajasMerma,
+            nip_confirmado: true,
+          },
+          totalCajas
+        );
+        setCodigoCaja(`CAJA-${todayIso.replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`);
+      }
     );
-    setCodigoCaja(`CAJA-${todayIso.replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`);
   };
 
   const handleCaptureCultural = async (e: React.FormEvent) => {
@@ -316,21 +393,28 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
       return;
     }
     selectWorker(activeWorker);
-    await dispatchViaOutbox(
-      "CULTURAL_DIARIO",
-      "/api/v1/cosecha/culturales",
-      `Cultural ${laborCodigo} · ${activeWorker.numero_empleado} (${cantidadRealizada} ${unidadMedida})`,
-      {
-        fecha: todayIso,
-        lote_id: activeLote.id,
-        persona_id: activeWorker.person_id,
-        relacion_laboral_id: activeWorker.relacion_laboral_id,
-        labor_codigo: laborCodigo.trim().toUpperCase(),
-        unidad_medida: unidadMedida,
-        meta_diaria: metaDiaria,
-        cantidad_realizada: cantidadRealizada,
-        minutos_trabajados: minutosTrabajados,
-        minutos_pausa: minutosPausa,
+    openNipModal(
+      "Firma Electrónica de Labor Cultural / Llegada",
+      `${laborCodigo} · ${cantidadRealizada} ${unidadMedida} en ${activeLote.codigo_lote}`,
+      activeWorker,
+      async () => {
+        await dispatchViaOutbox(
+          "CULTURAL_DIARIO",
+          "/api/v1/cosecha/culturales",
+          `✓ NIP · Cultural ${laborCodigo} · ${activeWorker.numero_empleado} (${cantidadRealizada} ${unidadMedida})`,
+          {
+            fecha: todayIso,
+            lote_id: activeLote.id,
+            persona_id: activeWorker.person_id,
+            relacion_laboral_id: activeWorker.relacion_laboral_id,
+            labor_codigo: laborCodigo.trim().toUpperCase(),
+            unidad_medida: unidadMedida,
+            meta_diaria: metaDiaria,
+            cantidad_realizada: cantidadRealizada,
+            minutos_trabajados: minutosTrabajados,
+            minutos_pausa: minutosPausa,
+          }
+        );
       }
     );
   };
@@ -362,26 +446,32 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
   };
 
   const handleCierreTecnicoUnidad = async () => {
-    if (!confirmCierre) {
-      setConfirmCierre(true);
-      setTimeout(() => setConfirmCierre(false), 6000);
+    if (!activeWorker) {
+      setFeedback({ kind: "err", text: "Selecciona el Supervisor o responsable que firma el Cierre con su NIP." });
       return;
     }
-    setConfirmCierre(false);
-    setFeedback(null);
     const unidad =
       catalogs?.unidades.find((u) => u.id === selectedUnidadId) ?? catalogs?.unidades[0];
     if (!unidad) return;
-    await dispatchViaOutbox(
-      "CIERRE_OPERATIVO",
-      "/api/v1/cosecha/cierres",
-      `Cierre Técnico UNIDAD ${unidad.clave} (${todayIso})`,
-      {
-        empresa_id: unidad.empresa_id,
-        sucursal_id: unidad.sucursal_id,
-        unidad_operativa_id: unidad.id,
-        fecha: todayIso,
-        alcance_cierre: "UNIDAD",
+    openNipModal(
+      "Firma Electrónica de Cierre Técnico de Módulo/Unidad",
+      `Cierre Técnico ${unidad.clave} (${todayIso}) — responsable ${activeWorker.numero_empleado}`,
+      activeWorker,
+      async () => {
+        setConfirmCierre(false);
+        setFeedback(null);
+        await dispatchViaOutbox(
+          "CIERRE_OPERATIVO",
+          "/api/v1/cosecha/cierres",
+          `✓ NIP · Cierre Técnico UNIDAD ${unidad.clave} (${todayIso})`,
+          {
+            empresa_id: unidad.empresa_id,
+            sucursal_id: unidad.sucursal_id,
+            unidad_operativa_id: unidad.id,
+            fecha: todayIso,
+            alcance_cierre: "UNIDAD",
+          }
+        );
       }
     );
   };
@@ -756,7 +846,7 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
               ? "Guardando captura..."
               : loteBloqueadoPhi
               ? "CAPTURA BLOQUEADA POR INTERVALO PHI"
-              : `GUARDAR ${totalCajas} CAJAS · ${activeWorker?.numero_empleado ?? "TRABAJADOR"}`}
+              : `FIRMAR CON NIP Y GUARDAR ${totalCajas} CAJAS · ${activeWorker?.numero_empleado ?? "TRABAJADOR"}`}
           </button>
         </form>
       )}
@@ -952,6 +1042,97 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
                 </span>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+      {/* MODAL TÁCTIL DE FIRMA ELECTRÓNICA CON NIP (4 DÍGITOS) */}
+      {nipModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border-2 border-emerald-700 shadow-2xl w-full max-w-md p-5 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-[11px] font-black uppercase tracking-wide text-emerald-700 flex items-center gap-1">
+                  <ShieldCheck className="w-4 h-4" /> Firma Electrónica con NIP
+                </div>
+                <h3 className="text-base font-black text-slate-950 mt-0.5">{nipModal.title}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNipModal(null)}
+                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold"
+              >
+                Cancelar
+              </button>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1 text-xs">
+              <div className="font-black text-emerald-950 text-sm">
+                {nipModal.worker.numero_empleado} · {nipModal.worker.nombre_operativo}
+              </div>
+              <div className="text-emerald-900 font-semibold">{nipModal.summary}</div>
+            </div>
+
+            {/* Indicador visual de 4 dígitos */}
+            <div className="flex items-center justify-center gap-3 py-1">
+              {[0, 1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className={`w-12 h-12 rounded-2xl border-2 flex items-center justify-center text-2xl font-black ${
+                    nipDigits.length > i
+                      ? "border-emerald-700 bg-emerald-50 text-emerald-900"
+                      : "border-slate-300 bg-slate-50 text-slate-300"
+                  }`}
+                >
+                  {nipDigits.length > i ? "●" : "○"}
+                </div>
+              ))}
+            </div>
+
+            {nipError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold text-center">
+                {nipError}
+              </div>
+            )}
+
+            {/* Teclado numérico táctil grande */}
+            <div className="grid grid-cols-3 gap-2">
+              {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => {
+                    if (nipDigits.length < 6) setNipDigits((p) => p + d);
+                  }}
+                  className="min-h-[56px] rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-950 text-xl font-black touch-manipulation"
+                >
+                  {d}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setNipDigits((p) => p.slice(0, -1))}
+                className="min-h-[56px] rounded-2xl bg-rose-50 hover:bg-rose-100 active:scale-95 text-rose-800 text-sm font-black inline-flex items-center justify-center gap-1 touch-manipulation"
+              >
+                <Delete className="w-5 h-5" /> Borrar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (nipDigits.length < 6) setNipDigits((p) => p + "0");
+                }}
+                className="min-h-[56px] rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-950 text-xl font-black touch-manipulation"
+              >
+                0
+              </button>
+              <button
+                type="button"
+                disabled={nipChecking || nipDigits.length < 4}
+                onClick={() => void handleConfirmNip()}
+                className="min-h-[56px] rounded-2xl bg-emerald-800 hover:bg-emerald-900 disabled:bg-slate-300 text-white text-sm font-black inline-flex items-center justify-center gap-1 touch-manipulation"
+              >
+                <KeyRound className="w-4 h-4" /> {nipChecking ? "..." : "Firmar"}
+              </button>
+            </div>
           </div>
         </div>
       )}
