@@ -1,5 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Briefcase, CheckCircle2, Edit3, Plus, Save, Search, Trash2, X } from "lucide-react";
+import {
+  Brain,
+  Briefcase,
+  CheckCircle2,
+  Edit3,
+  Plus,
+  Save,
+  Search,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
 
@@ -25,11 +36,39 @@ export interface PaqueteEntrevista {
   minimo_preguntas_recomendado?: number;
 }
 
+interface ExamenLite {
+  id: number;
+  codigo: string;
+  nombre: string;
+  categoria: string;
+}
+
+interface RecomendacionItem {
+  codigo: string;
+  nombre: string;
+  justificacion: string;
+}
+
 export function RhPerfilesPuestoPanel({ session }: { session: AuthSession }) {
   const [puestos, setPuestos] = useState<PuestoPerfil[]>([]);
   const [paquetes, setPaquetes] = useState<PaqueteEntrevista[]>([]);
+  const [examenesCatalogo, setExamenesCatalogo] = useState<ExamenLite[]>([]);
   const [searchQ, setSearchQ] = useState("");
   const [filterArea, setFilterArea] = useState("");
+
+  // Crear nuevo puesto + recomendación de exámenes
+  const [showCreate, setShowCreate] = useState(false);
+  const [newCod, setNewCod] = useState("");
+  const [newNom, setNewNom] = useState("");
+  const [newArea, setNewArea] = useState<"PRODUCCION" | "COSECHA" | "MANTENIMIENTO" | "ADMINISTRATIVO">(
+    "ADMINISTRATIVO"
+  );
+  const [newEmp, setNewEmp] = useState<"AMBAS" | "NFA" | "BIO">("AMBAS");
+  const [newEsq, setNewEsq] = useState<"SUELDO_FIJO" | "JORNAL" | "DESTAJO" | "ESPECIAL_EFECTIVO">("SUELDO_FIJO");
+  const [newResp, setNewResp] = useState("");
+  const [newReq, setNewReq] = useState("");
+  const [selExams, setSelExams] = useState<string[]>(["PSI_INTEGRIDAD", "PSI_PERSONALIDAD_IPIP"]);
+  const [recomendaciones, setRecomendaciones] = useState<RecomendacionItem[]>([]);
 
   // Editor de banco de preguntas por paquete
   const [editingPaq, setEditingPaq] = useState<PaqueteEntrevista | null>(null);
@@ -42,6 +81,12 @@ export function RhPerfilesPuestoPanel({ session }: { session: AuthSession }) {
 
   const loadAll = useCallback(async () => {
     try {
+      // Llamar catalogo primero para asegurar que los 4 puestos adicionales queden sembrados
+      const catRes = await apiRequest<{ examenes: ExamenLite[] }>("/api/v1/rh/psicometria/catalogo", {
+        token: session.access_token,
+      });
+      setExamenesCatalogo(catRes.examenes ?? []);
+
       const [pRes, eRes] = await Promise.all([
         apiRequest<{ puestos?: PuestoPerfil[]; items?: PuestoPerfil[] }>("/api/v1/rh/puestos", {
           token: session.access_token,
@@ -80,6 +125,89 @@ export function RhPerfilesPuestoPanel({ session }: { session: AuthSession }) {
       );
     });
   }, [puestos, filterArea, searchQ]);
+
+  const handleRecomendarExamenes = async () => {
+    if (!newNom.trim()) {
+      setErr("Escribe al menos el nombre del puesto para recomendar exámenes.");
+      return;
+    }
+    setErr(null);
+    try {
+      const res = await apiRequest<{ recomendados: RecomendacionItem[] }>(
+        "/api/v1/rh/psicometria/recomendar-perfil",
+        {
+          method: "POST",
+          token: session.access_token,
+          body: {
+            nombre: newNom.trim(),
+            area_funcional: newArea,
+            responsabilidades: newResp.trim(),
+            requisitos: newReq.trim(),
+          },
+        }
+      );
+      const list = res.recomendados ?? [];
+      setRecomendaciones(list);
+      setSelExams(list.map((r) => r.codigo));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Error generando recomendación de exámenes.");
+    }
+  };
+
+  const toggleExam = (cod: string) => {
+    setSelExams((prev) => (prev.includes(cod) ? prev.filter((x) => x !== cod) : [...prev, cod]));
+  };
+
+  const handleCreatePuesto = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    setErr(null);
+    try {
+      const autoCode =
+        newCod.trim().toUpperCase() ||
+        `${newArea.slice(0, 3)}-${newNom
+          .trim()
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, "-")
+          .slice(0, 14)}`;
+
+      const created = await apiRequest<{ id: number; nombre: string }>("/api/v1/rh/puestos", {
+        method: "POST",
+        token: session.access_token,
+        body: {
+          codigo: autoCode,
+          nombre: newNom.trim(),
+          area_funcional: newArea,
+          empresa_aplicable: newEmp,
+          esquema_pago_base: newEsq,
+          responsabilidades: newResp.trim(),
+          requisitos: newReq.trim(),
+          vacante_publica_activa: true,
+        },
+      });
+
+      await apiRequest(`/api/v1/rh/psicometria/config-puestos/${created.id}`, {
+        method: "PUT",
+        token: session.access_token,
+        body: {
+          examenes: selExams.map((c) => ({ examen_codigo: c, obligatorio: true })),
+        },
+      });
+
+      setMsg(
+        `Perfil "${created.nombre}" creado y configurado con ${selExams.length} examen(es) psicométrico(s).`
+      );
+      setShowCreate(false);
+      setNewCod("");
+      setNewNom("");
+      setNewResp("");
+      setNewReq("");
+      setRecomendaciones([]);
+      await loadAll();
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "Error creando nuevo perfil de puesto.");
+    }
+  };
 
   const openEditPaquete = (paq: PaqueteEntrevista) => {
     setEditingPaq(paq);
@@ -132,6 +260,181 @@ export function RhPerfilesPuestoPanel({ session }: { session: AuthSession }) {
       )}
       {err && <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold">{err}</div>}
 
+      {/* Formulario Crear Nuevo Perfil de Puesto + Asistente de Recomendación de Exámenes */}
+      {showCreate && (
+        <form
+          onSubmit={handleCreatePuesto}
+          className="bg-white rounded-2xl border-2 border-emerald-600 p-5 space-y-4 text-xs shadow-sm"
+        >
+          <div className="flex items-center justify-between border-b pb-2.5">
+            <h3 className="text-sm font-black text-emerald-950 flex items-center gap-2">
+              <Plus className="w-4 h-4 text-emerald-700" />
+              Crear Nuevo Perfil de Puesto y Asignar Exámenes Psicométricos
+            </h3>
+            <button
+              type="button"
+              onClick={() => setShowCreate(false)}
+              className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Código (opcional)</label>
+              <input
+                value={newCod}
+                onChange={(e) => setNewCod(e.target.value.toUpperCase())}
+                placeholder="Ej. ADM-CONT-01"
+                className="w-full mt-0.5 rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Nombre del Puesto *</label>
+              <input
+                value={newNom}
+                onChange={(e) => setNewNom(e.target.value)}
+                placeholder="Ej. Auxiliar Contable / Coordinador de Exportación"
+                required
+                className="w-full mt-0.5 rounded-lg border border-slate-300 px-2.5 py-1.5 font-bold"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Área Funcional</label>
+              <select
+                value={newArea}
+                onChange={(e) => setNewArea(e.target.value as typeof newArea)}
+                className="w-full mt-0.5 rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white font-bold"
+              >
+                <option value="ADMINISTRATIVO">ADMINISTRATIVO</option>
+                <option value="COSECHA">COSECHA</option>
+                <option value="PRODUCCION">PRODUCCIÓN</option>
+                <option value="MANTENIMIENTO">MANTENIMIENTO</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Empresa Aplicable</label>
+              <select
+                value={newEmp}
+                onChange={(e) => setNewEmp(e.target.value as typeof newEmp)}
+                className="w-full mt-0.5 rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+              >
+                <option value="AMBAS">AMBAS (NFA y BIO)</option>
+                <option value="NFA">Solo NFA</option>
+                <option value="BIO">Solo BIO</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Esquema de Pago Base</label>
+              <select
+                value={newEsq}
+                onChange={(e) => setNewEsq(e.target.value as typeof newEsq)}
+                className="w-full mt-0.5 rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white"
+              >
+                <option value="SUELDO_FIJO">SUELDO FIJO</option>
+                <option value="JORNAL">JORNAL</option>
+                <option value="DESTAJO">DESTAJO</option>
+                <option value="ESPECIAL_EFECTIVO">ESPECIAL / EFECTIVO</option>
+              </select>
+            </div>
+            <div className="sm:col-span-3">
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Responsabilidades del Puesto *</label>
+              <textarea
+                rows={2}
+                value={newResp}
+                onChange={(e) => setNewResp(e.target.value)}
+                required
+                placeholder="Describe funciones principales (ej. pólizas, conciliaciones, embarques, liderazgo de cuadrilla, inocuidad...)"
+                className="w-full mt-0.5 rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label className="text-[10px] font-bold text-slate-500 uppercase">Requisitos del Puesto *</label>
+              <textarea
+                rows={2}
+                value={newReq}
+                onChange={(e) => setNewReq(e.target.value)}
+                required
+                placeholder="Escolaridad, experiencia, licencias, manejo de Excel/ERP..."
+                className="w-full mt-0.5 rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </div>
+          </div>
+
+          {/* Asistente de recomendación automática de exámenes */}
+          <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className="text-emerald-950 flex items-center gap-1.5">
+                <Brain className="w-4 h-4 text-emerald-700" />
+                Exámenes Psicométricos para este Puesto ({selExams.length} seleccionados)
+              </strong>
+              <button
+                type="button"
+                onClick={() => void handleRecomendarExamenes()}
+                className="px-3 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold inline-flex items-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5" /> Analizar Perfil y Recomendar Exámenes
+              </button>
+            </div>
+
+            {recomendaciones.length > 0 && (
+              <div className="bg-white rounded-xl p-3 border border-indigo-200 space-y-1">
+                <div className="text-[10px] font-black uppercase text-indigo-800">
+                  Recomendación sugerida según el perfil capturado:
+                </div>
+                {recomendaciones.map((r) => (
+                  <div key={r.codigo} className="text-[11px] text-slate-700">
+                    <strong className="text-slate-900">• {r.nombre}:</strong> {r.justificacion}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              {examenesCatalogo.map((ex) => {
+                const checked = selExams.includes(ex.codigo);
+                return (
+                  <label
+                    key={ex.codigo}
+                    className={`flex items-start gap-2 p-2.5 rounded-xl border cursor-pointer transition ${
+                      checked ? "bg-white border-emerald-500 ring-1 ring-emerald-400" : "bg-slate-50 border-slate-200"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleExam(ex.codigo)}
+                      className="mt-0.5 accent-emerald-700"
+                    />
+                    <div>
+                      <div className="font-bold text-slate-900">{ex.nombre}</div>
+                      <div className="text-[10px] font-mono text-slate-500">{ex.codigo}</div>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowCreate(false)}
+              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-extrabold inline-flex items-center gap-1.5"
+            >
+              <Save className="w-4 h-4" /> Crear Puesto y Asignar Exámenes
+            </button>
+          </div>
+        </form>
+      )}
+
       {/* Catálogo Independiente de Perfiles de Puesto */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -141,7 +444,7 @@ export function RhPerfilesPuestoPanel({ session }: { session: AuthSession }) {
               Catálogo Independiente de Perfiles de Puesto ({filteredPuestos.length} de {puestos.length})
             </h3>
             <p className="text-xs text-slate-500">
-              Consulta responsabilidades, requisitos y esquema de pago por puesto. Al aplicar una entrevista, este perfil aparece automáticamente a un lado del entrevistador.
+              Consulta, crea nuevos perfiles y asigna sus exámenes psicométricos recomendados. Al entrevistar, este perfil aparece a un lado del entrevistador.
             </p>
           </div>
           <div className="flex flex-wrap gap-2 text-xs">
@@ -151,7 +454,7 @@ export function RhPerfilesPuestoPanel({ session }: { session: AuthSession }) {
                 value={searchQ}
                 onChange={(e) => setSearchQ(e.target.value)}
                 placeholder="Buscar puesto, requisito..."
-                className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 bg-white min-w-[200px]"
+                className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 bg-white min-w-[190px]"
               />
             </div>
             <select
@@ -166,6 +469,13 @@ export function RhPerfilesPuestoPanel({ session }: { session: AuthSession }) {
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              onClick={() => setShowCreate(true)}
+              className="px-3.5 py-1.5 rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white font-extrabold inline-flex items-center gap-1"
+            >
+              <Plus className="w-4 h-4" /> Nuevo Perfil de Puesto
+            </button>
           </div>
         </div>
 

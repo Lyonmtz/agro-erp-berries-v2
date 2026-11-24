@@ -685,34 +685,112 @@ CATALOGO_EXAMENES_LIBRES: List[Dict[str, Any]] = [
 ]
 
 
-def sugerir_examenes_para_puesto(nombre_puesto: str, area_funcional: str) -> List[Dict[str, Any]]:
+PUESTOS_ADICIONALES_SEED: List[Dict[str, Any]] = [
+    {
+        "codigo": "ADM-AUX-CONT",
+        "nombre": "Auxiliar Contable",
+        "area_funcional": "ADMINISTRATIVO",
+        "empresa_aplicable": "AMBAS",
+        "esquema_pago_base": "SUELDO_FIJO",
+        "responsabilidades": "Registro de pólizas contables, conciliaciones bancarias, control de cuentas por pagar/cobrar, facturación, validación de CFDI y apoyo en cierres mensuales NFA/BIO.",
+        "requisitos": "Licenciatura en Contaduría (trunca o titulada), manejo de Excel intermedio-avanzado, COI/CONTPAQi o ERP, alta precisión numérica y confidencialidad.",
+    },
+    {
+        "codigo": "COS-EMP-OP",
+        "nombre": "Operativo de Empaque y Etiquetado",
+        "area_funcional": "COSECHA",
+        "empresa_aplicable": "AMBAS",
+        "esquema_pago_base": "JORNAL",
+        "responsabilidades": "Armado de cajas y clamshells, verificación de peso neto y sobrepeso +3%, etiquetado de trazabilidad MMDDAA+SS, estiba en tarimas (240/100/108) y cumplimiento estricto de BPM PrimusGFS.",
+        "requisitos": "Atención al detalle, rapidez manual, disciplina en higiene e inocuidad, disponibilidad en temporada pico de cosecha.",
+    },
+    {
+        "codigo": "ADM-EMP-LOG",
+        "nombre": "Administrativo de Empaque, Logística y Exportación",
+        "area_funcional": "ADMINISTRATIVO",
+        "empresa_aplicable": "AMBAS",
+        "esquema_pago_base": "SUELDO_FIJO",
+        "responsabilidades": "Programación de embarques de exportación y mercado nacional, emisión de Packing List / Manifiestos, control de tarimas y preenfrío (<=3 días), coordinación con comercializadoras (Hortifrut/Mastronardi) y transportistas.",
+        "requisitos": "Experiencia en logística agroindustrial o exportación de perecederos, Excel avanzado, control documental, liderazgo operativo y manejo de tiempos críticos.",
+    },
+    {
+        "codigo": "MNT-CHO-LOC",
+        "nombre": "Chofer Repartidor / Logística Local y Personal",
+        "area_funcional": "MANTENIMIENTO",
+        "empresa_aplicable": "AMBAS",
+        "esquema_pago_base": "SUELDO_FIJO",
+        "responsabilidades": "Traslado seguro de personal, fruta, insumos y refacciones en rutas locales y regionales, bitácora de combustible, inspección pre-viaje diaria y cuidado de unidad asignada.",
+        "requisitos": "Licencia de conducir vigente tipo chofer/estatal, historial limpio de manejo, puntualidad, honestidad y conocimiento de rutas locales.",
+    },
+]
+
+
+def sugerir_examenes_para_puesto(
+    nombre_puesto: str,
+    area_funcional: str,
+    responsabilidades: str = "",
+    requisitos: str = "",
+) -> List[Dict[str, Any]]:
     """
-    Asigna automáticamente la batería psicométrica recomendada según puesto y área.
-    100% editable después por puesto en la tabla rh_puesto_baterias_config.
+    Analiza nombre, área, responsabilidades y requisitos de un perfil para
+    recomendar la batería psicométrica ideal con justificación clara.
     """
-    nom = (nombre_puesto or "").lower()
+    texto = f"{nombre_puesto or ''} {responsabilidades or ''} {requisitos or ''}".lower()
     area = (area_funcional or "").upper()
 
-    codigos: List[str] = ["PSI_INTEGRIDAD", "PSI_PERSONALIDAD_IPIP"]
+    razones: Dict[str, str] = {
+        "PSI_INTEGRIDAD": "Base obligatoria para todo el personal: valida honestidad, confiabilidad y apego a normas.",
+        "PSI_PERSONALIDAD_IPIP": "Base conductual (Big Five / IPIP): evalúa responsabilidad, trabajo en equipo, estabilidad y adaptabilidad.",
+    }
 
-    if any(k in nom for k in ["gerente", "director", "jefe", "supervisor", "encargado", "coordinador", "lider", "líder"]):
-        codigos.extend(["PSI_LIDERAZGO", "PSI_LOGICO_NUM"])
-    if any(k in nom for k in ["mantenimiento", "electromec", "riego", "chofer", "operador", "aplicador", "fitosanit"]):
-        codigos.append("PSI_SEGURIDAD")
-    if any(k in nom for k in ["cosecha", "empaque", "calidad", "inocuidad", "almacen", "almacén", "captur", "auxiliar", "jornal"]):
-        codigos.append("PSI_ATENCION")
-    if area == "ADMINISTRATIVO" or any(k in nom for k in ["admin", "factur", "nomin", "rh", "recursos", "contador", "agronom", "agrónom", "grower"]):
-        codigos.extend(["PSI_ATENCION", "PSI_LOGICO_NUM"])
-    if area == "MANTENIMIENTO":
-        codigos.append("PSI_SEGURIDAD")
-    if area in {"COSECHA", "PRODUCCION"} and "PSI_SEGURIDAD" not in codigos:
-        codigos.append("PSI_SEGURIDAD")
+    if any(
+        k in texto
+        for k in [
+            "gerente", "director", "jefe", "supervisor", "encargado", "coordinador",
+            "lider", "líder", "cuadrilla", "personal a cargo",
+        ]
+    ):
+        razones["PSI_LIDERAZGO"] = "Recomendado por manejo de cuadrillas, coordinación operativa o liderazgo de personal."
+        razones["PSI_LOGICO_NUM"] = "Recomendado para toma de decisiones, metas, rendimientos y control operativo."
 
-    # Deduplicar manteniendo orden
-    seen = set()
-    res = []
-    for c in codigos:
-        if c not in seen:
-            seen.add(c)
-            res.append({"codigo": c, "obligatorio": True})
-    return res
+    if area == "ADMINISTRATIVO" or any(
+        k in texto
+        for k in [
+            "contab", "póliza", "poliza", "cfdi", "factur", "nomin", "nómina",
+            "almacen", "almacén", "exportaci", "logística", "logistica", "packing",
+            "manifiesto", "excel", "costo", "presupuesto", "riego", "priva", "fitosan", "agronom",
+        ]
+    ):
+        razones["PSI_LOGICO_NUM"] = "Recomendado por cálculo numérico, conciliaciones, logística/exportación, costos o control técnico."
+
+    if area in {"ADMINISTRATIVO", "COSECHA"} or any(
+        k in texto
+        for k in [
+            "empaque", "empacador", "etiqueta", "calidad", "inocuidad", "contab",
+            "factur", "captur", "almacen", "almacén", "cosecha", "exportaci", "logística", "folio", "peso",
+        ]
+    ):
+        razones["PSI_ATENCION"] = "Recomendado por verificación de calidad, etiquetado, pesaje, folios, contabilidad o captura precisa."
+
+    if area in {"MANTENIMIENTO", "COSECHA", "PRODUCCION"} or any(
+        k in texto
+        for k in [
+            "chofer", "vehículo", "vehiculo", "camioneta", "3.5", "loto", "eléctric",
+            "altura", "químic", "quimic", "fitosan", "inocuidad", "bpm", "primus", "empaque", "campo", "invernadero",
+        ]
+    ):
+        razones["PSI_SEGURIDAD"] = "Recomendado por seguridad vial/industrial (LOTO/EPP), inocuidad BPM/PrimusGFS o trabajo en campo/empaque."
+
+    orden = [
+        "PSI_INTEGRIDAD",
+        "PSI_ATENCION",
+        "PSI_PERSONALIDAD_IPIP",
+        "PSI_SEGURIDAD",
+        "PSI_LIDERAZGO",
+        "PSI_LOGICO_NUM",
+    ]
+    return [
+        {"codigo": cod, "obligatorio": True, "justificacion": razones[cod]}
+        for cod in orden
+        if cod in razones
+    ]

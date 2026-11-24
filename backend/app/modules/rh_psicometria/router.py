@@ -21,6 +21,7 @@ from app.core.database import get_db
 from app.core.security import AuthenticatedActor, require_permission
 from app.modules.rh_psicometria.catalogo_libre import (
     CATALOGO_EXAMENES_LIBRES,
+    PUESTOS_ADICIONALES_SEED,
     sugerir_examenes_para_puesto,
 )
 
@@ -58,6 +59,13 @@ class AplicarExamenPsicoIn(BaseModel):
     respuestas: List[RespuestaPsicoIn] = Field(..., min_length=1)
 
 
+class RecomendarPerfilIn(BaseModel):
+    nombre: str = Field(..., min_length=2, max_length=160)
+    area_funcional: str = Field(..., min_length=2, max_length=40)
+    responsabilidades: str = ""
+    requisitos: str = ""
+
+
 async def _ensure_seeded(db: AsyncSession) -> None:
     """Asegura de forma idempotente que los 6 exámenes libres y la matriz por puesto existan."""
     # 1. Upsert de los 6 exámenes libres
@@ -93,7 +101,32 @@ async def _ensure_seeded(db: AsyncSession) -> None:
             },
         )
 
-    # 2. Mapa codigo -> examen_id
+    # 2. Sembrar puestos adicionales (Auxiliar Contable, Empaque Operativo/Admin Logística y Chofer Local)
+    for pa in PUESTOS_ADICIONALES_SEED:
+        await db.execute(
+            text(
+                """
+                INSERT INTO puestos_perfiles (
+                    codigo, nombre, area_funcional, empresa_aplicable, esquema_pago_base,
+                    responsabilidades, requisitos, vacante_publica_activa, activo
+                ) VALUES (
+                    :cod, :nom, :area, :emp, :esq, :resp, :req, TRUE, TRUE
+                )
+                ON CONFLICT (codigo) DO NOTHING
+                """
+            ),
+            {
+                "cod": pa["codigo"],
+                "nom": pa["nombre"],
+                "area": pa["area_funcional"],
+                "emp": pa["empresa_aplicable"],
+                "esq": pa["esquema_pago_base"],
+                "resp": pa["responsabilidades"],
+                "req": pa["requisitos"],
+            },
+        )
+
+    # 3. Mapa codigo -> examen_id
     ex_map = {
         r["codigo"]: r["id"]
         for r in (
@@ -101,13 +134,13 @@ async def _ensure_seeded(db: AsyncSession) -> None:
         ).mappings()
     }
 
-    # 3. Sembrar asignación default para puestos que aún no tienen ninguna configuración
+    # 4. Sembrar asignación default para puestos que aún no tienen ninguna configuración
     puestos_sin_config = [
         dict(r._mapping)
         for r in await db.execute(
             text(
                 """
-                SELECT pp.id, pp.nombre, pp.area_funcional
+                SELECT pp.id, pp.nombre, pp.area_funcional, pp.responsabilidades, pp.requisitos
                 FROM puestos_perfiles pp
                 WHERE pp.activo = TRUE
                   AND NOT EXISTS (
@@ -118,7 +151,12 @@ async def _ensure_seeded(db: AsyncSession) -> None:
         )
     ]
     for p in puestos_sin_config:
-        sugeridos = sugerir_examenes_para_puesto(p["nombre"], p["area_funcional"])
+        sugeridos = sugerir_examenes_para_puesto(
+            p["nombre"],
+            p["area_funcional"],
+            p.get("responsabilidades") or "",
+            p.get("requisitos") or "",
+        )
         for item in sugeridos:
             eid = ex_map.get(item["codigo"])
             if not eid:
@@ -184,6 +222,45 @@ async def listar_catalogo_psicometricos(
         )
     ]
     return {"count": len(rows), "examenes": rows}
+
+
+@router.post("/recomendar-perfil")
+async def recomendar_examenes_para_perfil(
+    data: RecomendarPerfilIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    await _ensure_seeded(db)
+    sugeridos = sugerir_examenes_para_puesto(
+        data.nombre, data.area_funcional, data.responsabilidades, data.requisitos
+    )
+    catalogo = {
+        r["codigo"]: dict(r._mapping)
+        for r in await db.execute(
+            text(
+                "SELECT id, codigo, nombre, categoria, duracion_minutos, puntaje_minimo_aprobatorio::float "
+                "FROM rh_examenes_psicometricos WHERE activo = TRUE"
+            )
+        )
+    }
+    recomendados = []
+    for s in sugeridos:
+        meta = catalogo.get(s["codigo"], {})
+        recomendados.append(
+            {
+                "codigo": s["codigo"],
+                "nombre": meta.get("nombre", s["codigo"]),
+                "categoria": meta.get("categoria", ""),
+                "duracion_minutos": meta.get("duracion_minutos", 10),
+                "puntaje_minimo": meta.get("puntaje_minimo_aprobatorio", 70.0),
+                "obligatorio": s["obligatorio"],
+                "justificacion": s["justificacion"],
+            }
+        )
+    return {
+        "total_recomendados": len(recomendados),
+        "recomendados": recomendados,
+    }
 
 
 @router.get("/config-puestos")
