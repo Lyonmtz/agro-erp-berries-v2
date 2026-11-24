@@ -494,11 +494,96 @@ async def obtener_curvas_produccion(
         real = grp["total_cajas_reales"]
         grp["cumplimiento_pct"] = round((real / proy) * 100.0, 1) if proy > 0 else 0.0
 
+    # Ventanas de precio fijo vigentes desde contratos_comerciales_config (ej. Mastronardi $19 USD)
+    contratos_rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT cc.id::text, cc.codigo_contrato, cc.comprador_nombre AS comercializador_nombre,
+                       c.codigo AS cultivo_codigo, cc.moneda, cc.precio_fijo_caja::float,
+                       cc.semanas_contrato_precio_fijo
+                FROM contratos_comerciales_config cc
+                JOIN cultivos c ON c.id = cc.cultivo_id
+                WHERE cc.activo = TRUE
+                  AND cc.precio_fijo_caja > 0
+                ORDER BY cc.codigo_contrato
+                """
+            )
+        )
+    ]
+    ventanas = []
+    for cr in contratos_rows:
+        raw_sems = cr.get("semanas_contrato_precio_fijo") or []
+        sem_nums = []
+        for item in raw_sems:
+            s = str(item).upper().replace("S", "").replace("W", "").strip()
+            if s.isdigit():
+                sem_nums.append(int(s))
+        ventanas.append(
+            {
+                "contrato_id": cr["id"],
+                "codigo_contrato": cr["codigo_contrato"],
+                "comercializador_nombre": cr["comercializador_nombre"],
+                "cultivo_codigo": cr["cultivo_codigo"],
+                "moneda": cr["moneda"],
+                "precio_fijo_caja": cr["precio_fijo_caja"],
+                "semanas_num": sorted(set(sem_nums)),
+            }
+        )
+
     return {
         "ciclo_clave": ciclo_clave,
         "curvas": list(agrupadas.values()),
+        "ventanas_precio_fijo": ventanas,
         "historico_2022_2026": HISTORICO_PLANTA_GLOBAL_2022_2026,
     }
+
+
+class ActualizarVentanaPrecioFijoIn(BaseModel):
+    codigo_contrato: str = Field("MPL-FRAMB-2026-2027", min_length=3, max_length=60)
+    precio_fijo_caja: float = Field(19.0, gt=0)
+    semanas_num: List[int] = Field(..., min_length=1)
+
+
+@router.patch("/curvas/ventana-precio-fijo")
+async def actualizar_ventana_precio_fijo_contrato(
+    data: ActualizarVentanaPrecioFijoIn,
+    actor: AuthenticatedActor = Depends(require_permission("agronomia.escribir", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    import json
+
+    sems_clean = sorted({int(s) for s in data.semanas_num if 1 <= int(s) <= 53})
+    if not sems_clean:
+        raise HTTPException(status_code=400, detail="Indica al menos una semana válida (1–53).")
+    sems_json = json.dumps([f"S{s:02d}" for s in sems_clean])
+
+    row = (
+        await db.execute(
+            text(
+                """
+                UPDATE contratos_comerciales_config
+                   SET precio_fijo_caja = :precio,
+                       semanas_contrato_precio_fijo = CAST(:sems AS jsonb)
+                 WHERE codigo_contrato = :cod AND activo = TRUE
+                RETURNING id::text, codigo_contrato, comprador_nombre AS comercializador_nombre,
+                          moneda, precio_fijo_caja::float, semanas_contrato_precio_fijo
+                """
+            ),
+            {"precio": data.precio_fijo_caja, "sems": sems_json, "cod": data.codigo_contrato.strip()},
+        )
+    ).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Contrato activo '{data.codigo_contrato}' no encontrado.")
+    updated = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="agronomia_sanidad", accion="ACTUALIZAR_VENTANA_PRECIO_FIJO",
+        tipo_entidad="contratos_comerciales_config", id_entidad=updated["id"],
+        datos_despues={"precio_fijo_caja": data.precio_fijo_caja, "semanas": sems_clean},
+    )
+    await db.commit()
+    return {**updated, "semanas_num": sems_clean}
 
 
 @router.put("/curvas/guardar")

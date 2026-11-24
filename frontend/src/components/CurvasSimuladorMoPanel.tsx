@@ -72,6 +72,16 @@ interface CurvaApi {
   semanas: CurvaSemanaApi[];
 }
 
+interface VentanaPrecioFijo {
+  contrato_id: string;
+  codigo_contrato: string;
+  comercializador_nombre: string;
+  cultivo_codigo: string;
+  moneda: string;
+  precio_fijo_caja: number;
+  semanas_num: number[];
+}
+
 interface HistoricoRow {
   ciclo: string;
   plantas_frambuesa: number;
@@ -162,6 +172,11 @@ export function CurvasSimuladorMoPanel({
   const [cicloClave] = useState<string>("2026-2027");
   const [activeCode, setActiveCode] = useState<CurveCode>(initialCurve);
   const [curvasDb, setCurvasDb] = useState<Record<string, CurvaApi>>({});
+  const [ventanasDb, setVentanasDb] = useState<VentanaPrecioFijo[]>([]);
+  const [ventanaPrecioUsd, setVentanaPrecioUsd] = useState<number>(19.0);
+  const [ventanaSemIni, setVentanaSemIni] = useState<number>(1);
+  const [ventanaSemFin, setVentanaSemFin] = useState<number>(12);
+  const [ventanaContratoCod, setVentanaContratoCod] = useState<string>("MPL-FRAMB-2026-2027");
   const [historico, setHistorico] = useState<HistoricoRow[]>([]);
   const [selectedModCodes, setSelectedModCodes] = useState<string[] | null>(null);
 
@@ -252,7 +267,11 @@ export function CurvasSimuladorMoPanel({
 
   const loadCurvas = useCallback(async () => {
     try {
-      const res = await apiRequest<{ curvas: CurvaApi[]; historico_2022_2026: HistoricoRow[] }>(
+      const res = await apiRequest<{
+        curvas: CurvaApi[];
+        ventanas_precio_fijo?: VentanaPrecioFijo[];
+        historico_2022_2026: HistoricoRow[];
+      }>(
         "/api/v1/agronomia/curvas?ciclo_clave=2026-2027",
         { token: session.access_token }
       );
@@ -261,12 +280,59 @@ export function CurvasSimuladorMoPanel({
         map[c.cultivo_codigo] = c;
       });
       setCurvasDb(map);
+      const vents = res.ventanas_precio_fijo || [];
+      setVentanasDb(vents);
+      const vFramb = vents.find((v) => v.cultivo_codigo === "FRAMB") || vents[0];
+      if (vFramb && vFramb.semanas_num.length > 0) {
+        setVentanaContratoCod(vFramb.codigo_contrato);
+        setVentanaPrecioUsd(vFramb.precio_fijo_caja);
+        setVentanaSemIni(Math.min(...vFramb.semanas_num));
+        setVentanaSemFin(Math.max(...vFramb.semanas_num));
+      }
       setHistorico(res.historico_2022_2026 || []);
       applyCurveFromApi(activeCode, map);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Error cargando curvas oficiales.");
     }
   }, [session.access_token, activeCode, applyCurveFromApi]);
+
+  const isWeekInFixedWindow = useCallback(
+    (sem: number) => {
+      if (ventanaSemIni <= ventanaSemFin) {
+        return sem >= ventanaSemIni && sem <= ventanaSemFin;
+      }
+      return sem >= ventanaSemIni || sem <= ventanaSemFin;
+    },
+    [ventanaSemIni, ventanaSemFin]
+  );
+
+  const handleSaveVentanaContrato = async () => {
+    setErr(null);
+    setMsg(null);
+    const sems: number[] = [];
+    if (ventanaSemIni <= ventanaSemFin) {
+      for (let s = ventanaSemIni; s <= ventanaSemFin; s++) sems.push(s);
+    } else {
+      for (let s = ventanaSemIni; s <= 52; s++) sems.push(s);
+      for (let s = 1; s <= ventanaSemFin; s++) sems.push(s);
+    }
+    try {
+      await apiRequest("/api/v1/agronomia/curvas/ventana-precio-fijo", {
+        method: "PATCH",
+        token: session.access_token,
+        body: {
+          codigo_contrato: ventanaContratoCod,
+          precio_fijo_caja: ventanaPrecioUsd,
+          semanas_num: sems,
+        },
+      });
+      setMsg(
+        `Ventana de precio fijo guardada en contrato ${ventanaContratoCod}: S${String(ventanaSemIni).padStart(2, "0")}–S${String(ventanaSemFin).padStart(2, "0")} a $${ventanaPrecioUsd.toFixed(2)} USD/caja.`
+      );
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "Error guardando ventana de precio fijo.");
+    }
+  };
 
   useEffect(() => {
     void loadCurvas();
@@ -475,6 +541,12 @@ export function CurvasSimuladorMoPanel({
     const peakCajasRow = rows.reduce((best, r) => (r.cajasSemana > (best?.cajasSemana ?? -1) ? r : best), rows[0]);
     const peakMoRow = rows.reduce((best, r) => (r.totalManoObra > (best?.totalManoObra ?? -1) ? r : best), rows[0]);
     const cumplGlobal = totalCajas > 0 ? Number(((totalReales / totalCajas) * 100).toFixed(1)) : 0;
+    const cajasEnVentana = rows
+      .filter((r) => isWeekInFixedWindow(r.semanaNumDesfasada))
+      .reduce((a, r) => a + r.cajasSemana, 0);
+    const cajasFueraVentana = Math.max(0, totalCajas - cajasEnVentana);
+    const pctEnVentana = totalCajas > 0 ? Number(((cajasEnVentana / totalCajas) * 100).toFixed(1)) : 0;
+    const ingresoFijoUsd = Math.round(cajasEnVentana * ventanaPrecioUsd);
     return {
       totalCajas,
       totalReales,
@@ -484,8 +556,12 @@ export function CurvasSimuladorMoPanel({
       totalCostoMo,
       peakCajasRow,
       peakMoRow,
+      cajasEnVentana,
+      cajasFueraVentana,
+      pctEnVentana,
+      ingresoFijoUsd,
     };
-  }, [rows]);
+  }, [rows, isWeekInFixedWindow, ventanaPrecioUsd]);
 
   const handleSaveProjection = async () => {
     if (activeCode === "CONSOLIDADO") return;
@@ -655,6 +731,63 @@ export function CurvasSimuladorMoPanel({
               className="px-3 py-1.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-xs font-bold inline-flex items-center gap-1"
             >
               <Download className="w-3.5 h-3.5" /> CSV
+            </button>
+          </div>
+        </div>
+
+        {/* Barra de Ventana de Precio Fijo Contrato ($19 USD Mastronardi) */}
+        <div className="p-3 rounded-xl bg-amber-50 border-2 border-amber-300 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="text-amber-950">
+            <strong>★ Ventana Precio Fijo Contrato ({ventanasDb.find((v) => v.codigo_contrato === ventanaContratoCod)?.comercializador_nombre || "Mastronardi"}):</strong>{" "}
+            Semanas <strong>S{String(ventanaSemIni).padStart(2, "0")} ({WEEK_MONTHS[ventanaSemIni]})</strong> a{" "}
+            <strong>S{String(ventanaSemFin).padStart(2, "0")} ({WEEK_MONTHS[ventanaSemFin]})</strong> a{" "}
+            <strong>${ventanaPrecioUsd.toFixed(2)} USD/caja</strong>.{" "}
+            {activeCode !== "CONSOLIDADO" && (
+              <span className="ml-1 px-2 py-0.5 rounded-lg bg-amber-200/80 font-black">
+                Dentro de ventana: {summary.cajasEnVentana.toLocaleString("es-MX")} cjs ({summary.pctEnVentana}%) ≈ ${summary.ingresoFijoUsd.toLocaleString("es-MX")} USD · Fuera: {summary.cajasFueraVentana.toLocaleString("es-MX")} cjs
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1 font-bold text-amber-950">
+              <span>Sem. Ini:</span>
+              <input
+                type="number"
+                min={1}
+                max={52}
+                value={ventanaSemIni}
+                onChange={(e) => setVentanaSemIni(Math.max(1, Math.min(52, Number(e.target.value) || 1)))}
+                className="w-14 rounded-lg border border-amber-400 px-1.5 py-1 bg-white font-mono"
+              />
+            </label>
+            <label className="inline-flex items-center gap-1 font-bold text-amber-950">
+              <span>Sem. Fin:</span>
+              <input
+                type="number"
+                min={1}
+                max={52}
+                value={ventanaSemFin}
+                onChange={(e) => setVentanaSemFin(Math.max(1, Math.min(52, Number(e.target.value) || 12)))}
+                className="w-14 rounded-lg border border-amber-400 px-1.5 py-1 bg-white font-mono"
+              />
+            </label>
+            <label className="inline-flex items-center gap-1 font-bold text-amber-950">
+              <span>$ USD:</span>
+              <input
+                type="number"
+                step="0.25"
+                min={1}
+                value={ventanaPrecioUsd}
+                onChange={(e) => setVentanaPrecioUsd(Math.max(1, Number(e.target.value) || 19))}
+                className="w-16 rounded-lg border border-amber-400 px-1.5 py-1 bg-white font-mono font-bold"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={handleSaveVentanaContrato}
+              className="px-2.5 py-1 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-extrabold"
+            >
+              Guardar Ventana
             </button>
           </div>
         </div>
@@ -967,6 +1100,7 @@ export function CurvasSimuladorMoPanel({
                   {consolidatedRows.map((r, i) => {
                     const barW = Math.max(10, cStepX * 0.65);
                     const x = padL + i * cStepX + (cStepX - barW) / 2;
+                    const inWin = isWeekInFixedWindow(r.semanaNum);
                     const hFr = (r.fresa / cMaxCajas) * plotH;
                     const hAr = (r.arand / cMaxCajas) * plotH;
                     const hCl = (r.frambCl / cMaxCajas) * plotH;
@@ -977,6 +1111,20 @@ export function CurvasSimuladorMoPanel({
                     const yPr = yCl - hPr;
                     return (
                       <g key={r.semanaLabel}>
+                        {inWin && (
+                          <rect
+                            x={padL + i * cStepX}
+                            y={padT - 12}
+                            width={cStepX}
+                            height={plotH + 12}
+                            fill="rgba(251, 191, 36, 0.20)"
+                          />
+                        )}
+                        {inWin && (
+                          <text x={padL + i * cStepX + cStepX / 2} y={padT - 16} textAnchor="middle" fontSize="9" fontWeight="800" fill="#b45309">
+                            ${ventanaPrecioUsd}
+                          </text>
+                        )}
                         {hFr > 0 && <rect x={x} y={yFr} width={barW} height={hFr} fill="#f43f5e" />}
                         {hAr > 0 && <rect x={x} y={yAr} width={barW} height={hAr} fill="#0284c7" />}
                         {hCl > 0 && <rect x={x} y={yCl} width={barW} height={hCl} fill="#059669" />}
@@ -1191,6 +1339,7 @@ export function CurvasSimuladorMoPanel({
 
               {rows.map((r, i) => {
                 const hasReal = r.cajasReales > 0;
+                const inWin = isWeekInFixedWindow(r.semanaNumDesfasada);
                 const barW = Math.max(12, stepX * (hasReal ? 0.38 : 0.58));
                 const centerX = padL + i * stepX + stepX / 2;
                 const xProy = hasReal ? centerX - barW - 1 : centerX - barW / 2;
@@ -1206,6 +1355,22 @@ export function CurvasSimuladorMoPanel({
                     onMouseLeave={() => setHoveredWeek(null)}
                     className="cursor-pointer"
                   >
+                    {inWin && (
+                      <rect
+                        x={padL + i * stepX}
+                        y={padT - 14}
+                        width={stepX}
+                        height={plotH + 14}
+                        fill="rgba(251, 191, 36, 0.22)"
+                        stroke="rgba(217, 119, 6, 0.35)"
+                        strokeDasharray="3 3"
+                      />
+                    )}
+                    {inWin && (
+                      <text x={centerX} y={padT - 18} textAnchor="middle" fontSize="10" fontWeight="800" fill="#b45309">
+                        ★${ventanaPrecioUsd}
+                      </text>
+                    )}
                     <rect
                       x={xProy}
                       y={yProy}
@@ -1351,6 +1516,7 @@ export function CurvasSimuladorMoPanel({
             <thead className="bg-slate-50 text-slate-600 uppercase text-[10px]">
               <tr>
                 <th className="px-3 py-2">Sem</th>
+                <th className="px-3 py-2">Ventana Precio</th>
                 <th className="px-3 py-2">Peso (%)</th>
                 <th className="px-3 py-2 text-right">Kg Proy</th>
                 <th className="px-3 py-2 text-right">Cajas Proy</th>
@@ -1365,6 +1531,17 @@ export function CurvasSimuladorMoPanel({
               {rows.map((r) => (
                 <tr key={r.semanaLabel + "-" + r.idx} className="hover:bg-slate-50">
                   <td className="px-3 py-1.5 font-mono font-bold text-slate-900">{r.semanaLabel}</td>
+                  <td className="px-3 py-1.5">
+                    {isWeekInFixedWindow(r.semanaNumDesfasada) ? (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-950 font-black text-[10px] border border-amber-300">
+                        ★ ${ventanaPrecioUsd.toFixed(2)} USD FIJO
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px]">
+                        Mercado / Spot
+                      </span>
+                    )}
+                  </td>
                   <td className="px-3 py-1.5">
                     <input
                       type="number"
