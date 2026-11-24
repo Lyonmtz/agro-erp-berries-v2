@@ -95,6 +95,8 @@ export function CurvasSimuladorMoPanel({
   const [semanaInicio, setSemanaInicio] = useState<number>(CROP_PRESETS[initialCrop].semanaInicio);
   const [curvaWeights, setCurvaWeights] = useState<number[]>([...CROP_PRESETS[initialCrop].curvaPct]);
   const [plantillaActiva, setPlantillaActiva] = useState<number>(0);
+  const [plazasAutorizadas, setPlazasAutorizadas] = useState<number>(0);
+  const [costoSemanalFijoAutorizado, setCostoSemanalFijoAutorizado] = useState<number>(0);
   const [hoveredWeek, setHoveredWeek] = useState<number | null>(null);
 
   // Sincronizar preset si cambia el filtro superior de cultivo
@@ -104,15 +106,27 @@ export function CurvasSimuladorMoPanel({
     }
   }, [cultivoFilter]);
 
-  // Consultar plantilla activa real de RH para mostrar brecha de contratación
+  // Consultar plantilla activa real + plantilla autorizada presupuestada de RH
   useEffect(() => {
     let active = true;
-    apiRequest<{ resumen?: { total_activos?: number } }>("/api/v1/rh/personal/plantilla", {
-      token: session.access_token,
-    })
-      .then((res) => {
-        if (active && res.resumen?.total_activos != null) {
-          setPlantillaActiva(res.resumen.total_activos);
+    Promise.all([
+      apiRequest<{ resumen?: { total_activos?: number } }>("/api/v1/rh/personal/plantilla", {
+        token: session.access_token,
+      }),
+      apiRequest<{
+        resumen?: { total_plazas_autorizadas?: number; costo_semanal_total_mxn?: number };
+      }>("/api/v1/rh/integral/plantilla-autorizada", {
+        token: session.access_token,
+      }),
+    ])
+      .then(([resAct, resAut]) => {
+        if (!active) return;
+        if (resAct.resumen?.total_activos != null) setPlantillaActiva(resAct.resumen.total_activos);
+        if (resAut.resumen?.total_plazas_autorizadas != null) {
+          setPlazasAutorizadas(resAut.resumen.total_plazas_autorizadas);
+        }
+        if (resAut.resumen?.costo_semanal_total_mxn != null) {
+          setCostoSemanalFijoAutorizado(resAut.resumen.costo_semanal_total_mxn);
         }
       })
       .catch(() => {
@@ -436,12 +450,12 @@ export function CurvasSimuladorMoPanel({
           <div className="text-[11px] text-slate-500">Plantilla activa actual: {plantillaActiva}</div>
         </div>
         <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
-          <div className="text-[11px] font-bold text-slate-600">Presupuesto MO Ciclo</div>
+          <div className="text-[11px] font-bold text-slate-600">Flujo Nómina (Curva + Fija)</div>
           <div className="text-xl font-black text-slate-900">
-            ${(summary.totalCostoMo / 1_000_000).toFixed(2)}M
+            ${((summary.totalCostoMo + costoSemanalFijoAutorizado * rows.length) / 1_000_000).toFixed(2)}M
           </div>
           <div className="text-[11px] text-slate-500">
-            ${summary.totalCostoMo.toLocaleString("es-MX")} MXN est.
+            Fija aut. ({plazasAutorizadas} plz): ${costoSemanalFijoAutorizado.toLocaleString("es-MX")}/sem
           </div>
         </div>
       </div>

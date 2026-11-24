@@ -16,6 +16,9 @@ import { exportObjectsToCsv } from "../utils/exportCsv";
 import { AumentosFiniquitoExpedientePanel } from "./AumentosFiniquitoExpedientePanel";
 import { CicloVidaPersonalPanel } from "./CicloVidaPersonalPanel";
 import { IndustriaMultiEmpresaPanel, type EmpresaTropicalizada } from "./IndustriaMultiEmpresaPanel";
+import { RhEntrevistasPerfilesPanel } from "./RhEntrevistasPerfilesPanel";
+import { RhFicha360Panel } from "./RhFicha360Panel";
+import { RhPresupuestoFiniquitoPanel } from "./RhPresupuestoFiniquitoPanel";
 
 interface TrabajadorRow {
   relacion_id: string;
@@ -46,7 +49,16 @@ interface TabuladorRow {
 
 export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
   const [innerTab, setInnerTab] = useState<
-    "directorio" | "alta_induccion" | "movimientos" | "incidencias" | "aumentos" | "baja_finiquito" | "industrias"
+    | "directorio"
+    | "ficha_360"
+    | "entrevistas_perfiles"
+    | "presupuesto_finiquito"
+    | "alta_induccion"
+    | "movimientos"
+    | "incidencias"
+    | "aumentos"
+    | "baja_finiquito"
+    | "industrias"
   >("directorio");
   const [empresas, setEmpresas] = useState<EmpresaTropicalizada[]>([]);
   const [trabajadores, setTrabajadores] = useState<TrabajadorRow[]>([]);
@@ -200,6 +212,9 @@ export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
       <div className="flex flex-wrap gap-1.5 bg-slate-100 p-1.5 rounded-xl border border-slate-200 text-xs font-bold">
         {[
           { id: "directorio", label: "Plantilla y Tabulador" },
+          { id: "ficha_360", label: "Ficha 360° / Salud / Docs / Capacitación" },
+          { id: "entrevistas_perfiles", label: "Entrevistas, VoBo y Perfiles" },
+          { id: "presupuesto_finiquito", label: "Presupuesto Gente, CONASAMI y Negociador" },
           { id: "alta_induccion", label: "1. Contratación e Inducción" },
           { id: "movimientos", label: "2. Movimientos y Expediente" },
           { id: "incidencias", label: "3. Incidencias y Actas" },
@@ -219,7 +234,13 @@ export function PersonalTabuladorPanel({ session }: { session: AuthSession }) {
         ))}
       </div>
 
-      {innerTab === "industrias" ? (
+      {innerTab === "ficha_360" ? (
+        <RhFicha360Panel session={session} trabajadores={trabajadores} />
+      ) : innerTab === "entrevistas_perfiles" ? (
+        <RhEntrevistasPerfilesPanel session={session} />
+      ) : innerTab === "presupuesto_finiquito" ? (
+        <RhPresupuestoFiniquitoPanel session={session} trabajadores={trabajadores} />
+      ) : innerTab === "industrias" ? (
         <IndustriaMultiEmpresaPanel session={session} onCompaniesChanged={loadAll} />
       ) : innerTab === "alta_induccion" ? (
         <CicloVidaPersonalPanel

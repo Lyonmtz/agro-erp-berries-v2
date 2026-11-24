@@ -1,0 +1,128 @@
+"""
+Pruebas de integración Fase 14 — RH Integral (12 Puntos):
+  - Ficha 360° (emergencia, alergias, salud, multicultivo y comidas destajo)
+  - Subida y descarga real de documento digital del expediente
+  - Capacitaciones por persona
+  - Paquetes de entrevista + registro + VoBo Dirección
+  - Salario mínimo CONASAMI configurable
+  - Proyector / Negociador de Finiquito (Percepciones - Deducciones = Neto + escenarios 0/15/30/45/60/90d + PDF)
+  - Plantilla autorizada por departamento con presupuesto semanal y mensual
+"""
+
+import pytest
+
+
+async def _login_admin(client):
+    resp = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "admin.dir", "password": "AdminBerries2026!"},
+    )
+    assert resp.status_code == 200
+    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+
+@pytest.mark.asyncio
+async def test_fase14_rh_integral_12_puntos(async_client):
+    headers = await _login_admin(async_client)
+
+    # 1. Tomar un trabajador activo existente de la plantilla
+    r_pl = await async_client.get("/api/v1/rh/personal/plantilla", headers=headers)
+    assert r_pl.status_code == 200
+    rel_id = r_pl.json()["items"][0]["relacion_id"]
+
+    # 2. Actualizar contacto emergencia, salud, multicultivo y comidas destajo
+    r_em = await async_client.put(
+        f"/api/v1/rh/integral/ficha-360/{rel_id}/emergencia-operacion",
+        headers=headers,
+        json={
+            "contacto_emergencia_nombre": "María Reyes",
+            "contacto_emergencia_parentesco": "Madre",
+            "contacto_emergencia_telefono": "7721234567",
+            "tipo_sangre": "O+",
+            "alergias": "Penicilina",
+            "multicultivo_habilitado": True,
+            "cultivos_autorizados": ["ARAND", "FRAMB"],
+            "actividades_autorizadas": ["CULTURALES", "COSECHA"],
+            "aplica_calculo_comidas_destajo": True,
+        },
+    )
+    assert r_em.status_code == 200
+
+    # 3. Subir archivo digital real y descargarlo
+    r_up = await async_client.post(
+        f"/api/v1/rh/integral/expediente/{rel_id}/subir-archivo",
+        headers=headers,
+        data={"tipo_documento": "ACTA_NACIMIENTO", "observaciones": "Copia digital validada"},
+        files={"file": ("acta_prueba.pdf", b"%PDF-1.4\nTEST ACTA\n", "application/pdf")},
+    )
+    assert r_up.status_code == 201, r_up.text
+    doc_id = r_up.json()["id"]
+
+    r_dl = await async_client.get(f"/api/v1/rh/integral/expediente/archivo/{doc_id}", headers=headers)
+    assert r_dl.status_code == 200
+    assert r_dl.content.startswith(b"%PDF")
+
+    # 4. Registrar capacitación
+    r_cap = await async_client.post(
+        f"/api/v1/rh/integral/capacitaciones/{rel_id}",
+        headers=headers,
+        json={
+            "curso_nombre": "Inocuidad PrimusGFS Temporada 2026",
+            "categoria": "INOCUIDAD_PRIMUSGFS",
+            "calificacion": 98.0,
+            "constancia_folio": "CAP-2026-01",
+        },
+    )
+    assert r_cap.status_code == 201
+
+    # 5. Consultar Ficha 360° completa
+    r_360 = await async_client.get(f"/api/v1/rh/integral/ficha-360/{rel_id}", headers=headers)
+    assert r_360.status_code == 200
+    f360 = r_360.json()
+    assert f360["persona"]["contacto_emergencia_telefono"] == "7721234567"
+    assert f360["persona"]["alergias"] == "Penicilina"
+    assert f360["persona"]["multicultivo_habilitado"] is True
+    assert len(f360["capacitaciones"]) >= 1
+
+    # 6. Salarios mínimos CONASAMI
+    r_sm = await async_client.get("/api/v1/rh/integral/salarios-minimos", headers=headers)
+    assert r_sm.status_code == 200
+    assert r_sm.json()["count"] >= 1
+
+    # 7. Proyector / Negociador de Finiquito (Percepciones - Deducciones + 15/30/45/90d + PDF)
+    r_proy = await async_client.post(
+        "/api/v1/rh/integral/finiquito-proyector",
+        headers=headers,
+        json={
+            "relacion_laboral_id": rel_id,
+            "salario_diario": 380.0,
+            "dias_trabajados_pendientes": 5,
+            "dias_compensacion_negociada": 30,
+            "deduccion_isr_mxn": 300.0,
+            "deduccion_imss_mxn": 120.0,
+            "deduccion_prestamos_adeudos_mxn": 500.0,
+        },
+    )
+    assert r_proy.status_code == 200
+    p = r_proy.json()
+    assert p["percepciones"]["total_percepciones_mxn"] > 0
+    assert p["deducciones"]["total_deducciones_mxn"] == 920.0
+    assert len(p["escenarios_negociacion"]) == 6
+
+    r_proy_pdf = await async_client.post(
+        "/api/v1/rh/integral/finiquito-proyector",
+        headers=headers,
+        json={"salario_diario": 380.0, "dias_compensacion_negociada": 45, "descargar_pdf": True},
+    )
+    assert r_proy_pdf.status_code == 200
+    assert r_proy_pdf.content.startswith(b"%PDF")
+
+    # 8. Plantilla autorizada por departamento con costo semanal y mensual
+    r_aut = await async_client.get("/api/v1/rh/integral/plantilla-autorizada", headers=headers)
+    assert r_aut.status_code == 200
+    aut = r_aut.json()
+    assert aut["resumen"]["total_plazas_autorizadas"] >= 100
+    assert aut["resumen"]["costo_semanal_total_mxn"] > 0
+    deptos = {d["departamento"] for d in aut["por_departamento"]}
+    assert "MANTENIMIENTO" in deptos
+    assert "NORMATIVIDAD_INOCUIDAD" in deptos

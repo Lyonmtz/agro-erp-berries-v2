@@ -1,0 +1,995 @@
+"""
+Router FastAPI Fase 14 — RH Integral (12 Puntos del Usuario):
+  - Ficha 360° completa (emergencia, salud/alergias, multicultivo/comidas, exámenes, entrevistas, capacitaciones, docs, historial)
+  - Carga y descarga real de archivos digitales en /app/uploads/expedientes/
+  - Paquetes de entrevista por puesto + registro de respuestas + VoBo Dirección
+  - Registro de capacitaciones por persona
+  - Salario mínimo CONASAMI configurable por año (general y jornalero agrícola)
+  - Proyector / Negociador de Finiquito (Percepciones - Deducciones = Neto + escenarios 15/30/45/90 días + PDF)
+  - Plantilla Autorizada por Departamento con Presupuesto Semanal y Mensual (cruce con Curvas MO)
+"""
+
+from datetime import date
+from decimal import Decimal
+import json
+from pathlib import Path
+import re
+from typing import Any, Dict, List, Optional
+import uuid
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
+from pydantic import BaseModel, Field
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.audit import registrar_auditoria
+from app.core.database import get_db
+from app.core.security import AuthenticatedActor, require_permission
+from app.modules.rh_reclutamiento.doc_engine import build_pdf_bytes
+
+router = APIRouter(
+    prefix="/api/v1/rh/integral",
+    tags=["RH Integral 360°, Entrevistas, Capacitación y Presupuesto de Gente"],
+)
+
+UPLOAD_ROOT = Path("/app/uploads/expedientes")
+ALLOWED_DOC_TYPES = {
+    "INE", "CURP", "CSF_RFC", "NSS_IMSS", "COMPROBANTE_DOMICILIO",
+    "ACTA_NACIMIENTO", "CERTIFICADO_MEDICO", "CONTRATO_FIRMADO",
+    "INDUCCION_PRIMUSGFS", "BENEFICIARIOS_ART501",
+}
+
+
+def _uuid(raw: str, label: str) -> str:
+    try:
+        return str(uuid.UUID(raw))
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=404, detail=f"{label} inválido o no encontrado.") from exc
+
+
+def _dias_vacaciones_lft(anios: float) -> int:
+    if anios <= 1:
+        return 12
+    if anios <= 2:
+        return 14
+    if anios <= 3:
+        return 16
+    if anios <= 4:
+        return 18
+    if anios <= 5:
+        return 20
+    return 22
+
+
+class FichaEmergenciaOperacionIn(BaseModel):
+    contacto_emergencia_nombre: Optional[str] = Field(None, max_length=140)
+    contacto_emergencia_parentesco: Optional[str] = Field(None, max_length=60)
+    contacto_emergencia_telefono: Optional[str] = Field(None, max_length=30)
+    tipo_sangre: Optional[str] = Field(None, max_length=10)
+    alergias: Optional[str] = None
+    condiciones_medicas: Optional[str] = None
+    multicultivo_habilitado: bool = True
+    cultivos_autorizados: List[str] = Field(default_factory=lambda: ["FRAMB", "ARAND", "FRESA"])
+    actividades_autorizadas: List[str] = Field(default_factory=lambda: ["CULTURALES", "COSECHA"])
+    aplica_calculo_comidas_destajo: bool = True
+
+
+class RegistrarCapacitacionIn(BaseModel):
+    curso_nombre: str = Field(..., min_length=3, max_length=160)
+    categoria: str = Field("INOCUIDAD_PRIMUSGFS", max_length=40)
+    fecha_curso: date = Field(default_factory=date.today)
+    fecha_vencimiento: Optional[date] = None
+    estatus: str = Field("COMPLETADA", pattern="^(COMPLETADA|PENDIENTE|VENCIDA)$")
+    calificacion: Optional[float] = Field(None, ge=0, le=100)
+    instructor: Optional[str] = Field(None, max_length=120)
+    constancia_folio: Optional[str] = Field(None, max_length=60)
+    observaciones: Optional[str] = None
+
+
+class RespuestaEntrevistaItem(BaseModel):
+    pregunta: str
+    respuesta: str
+
+
+class RegistrarEntrevistaIn(BaseModel):
+    solicitud_id: str
+    paquete_id: Optional[int] = None
+    entrevistador_nombre: str = Field(..., min_length=3, max_length=140)
+    fecha_entrevista: date = Field(default_factory=date.today)
+    respuestas: List[RespuestaEntrevistaItem] = Field(default_factory=list)
+    fortalezas: Optional[str] = None
+    areas_oportunidad: Optional[str] = None
+    recomendacion: str = Field("RECOMENDADO", pattern="^(RECOMENDADO|RECOMENDADO_CON_RESERVAS|NO_RECOMENDADO)$")
+
+
+class VoBoEntrevistaIn(BaseModel):
+    vobo_estatus: str = Field(..., pattern="^(APROBADO|RECHAZADO)$")
+    vobo_notas: Optional[str] = None
+
+
+class SalarioMinimoIn(BaseModel):
+    anio: int = Field(..., ge=2024, le=2035)
+    zona: str = Field("RESTO_DEL_PAIS", max_length=40)
+    salario_minimo_general: float = Field(..., gt=0)
+    salario_minimo_jornalero_agricola: float = Field(..., gt=0)
+    vigente_desde: date
+    notas: Optional[str] = None
+
+
+class FiniquitoProyectorIn(BaseModel):
+    relacion_laboral_id: Optional[str] = None
+    nombre_referencia: Optional[str] = Field("Simulación Presupuestal", max_length=140)
+    fecha_ingreso: Optional[date] = None
+    fecha_baja: date = Field(default_factory=date.today)
+    salario_diario: float = Field(..., gt=0)
+    dias_trabajados_pendientes: float = Field(0.0, ge=0, le=31)
+    dias_compensacion_negociada: float = Field(0.0, ge=0, le=365)
+    incluir_prima_antiguedad: bool = False
+    bonos_o_vales_pendientes: float = Field(0.0, ge=0)
+    deduccion_isr_mxn: float = Field(0.0, ge=0)
+    deduccion_imss_mxn: float = Field(0.0, ge=0)
+    deduccion_prestamos_adeudos_mxn: float = Field(0.0, ge=0)
+    deduccion_otras_mxn: float = Field(0.0, ge=0)
+    descargar_pdf: bool = False
+
+
+class PlantillaAutorizadaIn(BaseModel):
+    empresa_clave: str = Field("NFA", min_length=2, max_length=20)
+    departamento: str = Field(..., min_length=2, max_length=60)
+    puesto_nombre: str = Field(..., min_length=3, max_length=120)
+    circuito_pago: str = Field("IMSS_MERQRY", pattern="^(IMSS_MERQRY|ESPECIAL_CONTABILIDAD)$")
+    plazas_autorizadas: int = Field(..., ge=0, le=5000)
+    salario_diario_base: float = Field(..., gt=0)
+    factor_carga_social: float = Field(1.32, ge=1.0, le=2.5)
+    notas: Optional[str] = None
+
+
+# ============================================================================
+# 1. FICHA 360° COMPLETA + EMERGENCIA / SALUD / MULTICULTIVO / COMIDAS
+# ============================================================================
+
+
+@router.get("/ficha-360/{relacion_id}")
+async def obtener_ficha_360_persona(
+    relacion_id: str,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rid = _uuid(relacion_id, "relacion_id")
+    persona = (
+        await db.execute(
+            text(
+                """
+                SELECT
+                    rl.id::text AS relacion_id, p.id::text AS persona_id,
+                    rl.numero_empleado,
+                    TRIM(p.nombre || ' ' || p.apellido_paterno || ' ' || COALESCE(p.apellido_materno, '')) AS nombre_completo,
+                    p.curp, p.rfc, p.nss, p.clave_interna_qr,
+                    p.contacto_emergencia_nombre, p.contacto_emergencia_parentesco, p.contacto_emergencia_telefono,
+                    p.tipo_sangre, p.alergias, p.condiciones_medicas,
+                    e.clave AS empresa_clave, e.razon_social,
+                    rl.circuito_pago, pu.titulo AS puesto_titulo, tn.nombre_nivel,
+                    tn.salario_minimo_diario::float, tn.salario_maximo_diario::float,
+                    rl.fecha_ingreso::text, rl.fecha_baja::text, rl.estatus,
+                    rl.multicultivo_habilitado, rl.cultivos_autorizados,
+                    rl.actividades_autorizadas, rl.aplica_calculo_comidas_destajo
+                FROM relaciones_laborales rl
+                JOIN personas p ON p.id = rl.persona_id
+                JOIN empresas e ON e.id = rl.empresa_id
+                JOIN puestos pu ON pu.id = rl.puesto_nominal_id
+                JOIN tabulador_niveles tn ON tn.id = pu.tabulador_id
+                WHERE rl.id = CAST(:rid AS UUID)
+                """
+            ),
+            {"rid": rid},
+        )
+    ).mappings().first()
+    if not persona:
+        raise HTTPException(status_code=404, detail="Trabajador no encontrado.")
+
+    docs = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id::text, tipo_documento, estatus, observaciones,
+                       nombre_archivo, mime_type, tamano_bytes, subido_en::text
+                FROM expedientes_trabajadores_docs
+                WHERE relacion_laboral_id = CAST(:rid AS UUID)
+                ORDER BY tipo_documento
+                """
+            ),
+            {"rid": rid},
+        )
+    ]
+
+    capacitaciones = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id::text, curso_nombre, categoria, fecha_curso::text, fecha_vencimiento::text,
+                       estatus, calificacion::float, instructor, constancia_folio, observaciones
+                FROM rh_capacitaciones_personal
+                WHERE relacion_laboral_id = CAST(:rid AS UUID)
+                ORDER BY fecha_curso DESC
+                """
+            ),
+            {"rid": rid},
+        )
+    ]
+
+    movimientos = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id::text, tipo_movimiento, fecha_efectiva::text, valor_anterior, valor_nuevo, motivo
+                FROM personal_movimientos
+                WHERE relacion_laboral_id = CAST(:rid AS UUID)
+                ORDER BY fecha_efectiva DESC
+                """
+            ),
+            {"rid": rid},
+        )
+    ]
+
+    incidencias = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id::text, tipo_evento, fecha_inicio::text, fecha_fin::text,
+                       dias_afectados::float, folio_referencia, articulo_lft_o_reglamento,
+                       motivo_detalle, testigos, estatus
+                FROM personal_incidencias_actas
+                WHERE relacion_laboral_id = CAST(:rid AS UUID)
+                ORDER BY fecha_inicio DESC
+                """
+            ),
+            {"rid": rid},
+        )
+    ]
+
+    # Solicitudes, examenes y entrevistas vinculadas por relacion_laboral_id o CURP
+    solicitudes = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT s.id::text AS solicitud_id, s.folio, s.area_interes, s.estado,
+                       s.canal_origen, s.creado_en::text, pp.nombre AS puesto_postulado
+                FROM solicitudes_empleo s
+                LEFT JOIN puestos_perfiles pp ON pp.id = s.puesto_id
+                WHERE s.relacion_laboral_id = CAST(:rid AS UUID) OR s.curp = :curp
+                ORDER BY s.creado_en DESC
+                """
+            ),
+            {"rid": rid, "curp": persona["curp"]},
+        )
+    ]
+
+    sol_ids = [s["solicitud_id"] for s in solicitudes]
+    examenes: List[Dict[str, Any]] = []
+    entrevistas: List[Dict[str, Any]] = []
+    if sol_ids:
+        examenes = [
+            dict(r._mapping)
+            for r in await db.execute(
+                text(
+                    """
+                    SELECT e.id::text, e.solicitud_id::text, b.codigo, b.nombre AS prueba_nombre,
+                           b.area_funcional, b.ponderacion_maxima::float, b.puntaje_minimo_aprobatorio::float,
+                           b.criterios_evaluacion, e.calificacion::float, e.resultado,
+                           e.observaciones, e.respuestas_detalle_json, e.fecha_evaluacion::text
+                    FROM evaluaciones_candidatos e
+                    JOIN baterias_pruebas_area b ON b.id = e.prueba_id
+                    WHERE e.solicitud_id::text = ANY(:sids)
+                    ORDER BY b.orden
+                    """
+                ),
+                {"sids": sol_ids},
+            )
+        ]
+        entrevistas = [
+            dict(r._mapping)
+            for r in await db.execute(
+                text(
+                    """
+                    SELECT en.id::text, en.solicitud_id::text, p.nombre_paquete,
+                           en.entrevistador_nombre, en.fecha_entrevista::text,
+                           en.respuestas_json, en.fortalezas, en.areas_oportunidad,
+                           en.recomendacion, en.vobo_estatus, en.vobo_notas, en.vobo_en::text
+                    FROM rh_entrevistas_candidatos en
+                    LEFT JOIN rh_paquetes_entrevista_puesto p ON p.id = en.paquete_id
+                    WHERE en.solicitud_id::text = ANY(:sids)
+                    ORDER BY en.fecha_entrevista DESC
+                    """
+                ),
+                {"sids": sol_ids},
+            )
+        ]
+
+    return {
+        "persona": dict(persona),
+        "documentos": docs,
+        "capacitaciones": capacitaciones,
+        "movimientos": movimientos,
+        "incidencias_actas": incidencias,
+        "solicitudes": solicitudes,
+        "examenes_resultados": examenes,
+        "entrevistas": entrevistas,
+    }
+
+
+@router.put("/ficha-360/{relacion_id}/emergencia-operacion")
+async def actualizar_emergencia_y_multicultivo(
+    relacion_id: str,
+    data: FichaEmergenciaOperacionIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rid = _uuid(relacion_id, "relacion_id")
+    rel = (
+        await db.execute(
+            text("SELECT id, persona_id::text, empresa_id FROM relaciones_laborales WHERE id = CAST(:rid AS UUID)"),
+            {"rid": rid},
+        )
+    ).mappings().first()
+    if not rel:
+        raise HTTPException(status_code=404, detail="Relación laboral no encontrada.")
+
+    await db.execute(
+        text(
+            """
+            UPDATE personas
+               SET contacto_emergencia_nombre = :cnom,
+                   contacto_emergencia_parentesco = :cpar,
+                   contacto_emergencia_telefono = :ctel,
+                   tipo_sangre = :tsang,
+                   alergias = :alerg,
+                   condiciones_medicas = :cmed,
+                   actualizado_en = NOW()
+             WHERE id = CAST(:pid AS UUID)
+            """
+        ),
+        {
+            "pid": rel["persona_id"],
+            "cnom": data.contacto_emergencia_nombre,
+            "cpar": data.contacto_emergencia_parentesco,
+            "ctel": data.contacto_emergencia_telefono,
+            "tsang": data.tipo_sangre,
+            "alerg": data.alergias,
+            "cmed": data.condiciones_medicas,
+        },
+    )
+
+    await db.execute(
+        text(
+            """
+            UPDATE relaciones_laborales
+               SET multicultivo_habilitado = :mc,
+                   cultivos_autorizados = CAST(:cult AS JSONB),
+                   actividades_autorizadas = CAST(:act AS JSONB),
+                   aplica_calculo_comidas_destajo = :com
+             WHERE id = CAST(:rid AS UUID)
+            """
+        ),
+        {
+            "rid": rid,
+            "mc": data.multicultivo_habilitado,
+            "cult": json.dumps(data.cultivos_autorizados),
+            "act": json.dumps(data.actividades_autorizadas),
+            "com": data.aplica_calculo_comidas_destajo,
+        },
+    )
+
+    await registrar_auditoria(
+        db, actor, modulo="rh_integral", accion="ACTUALIZAR_FICHA_360_EMERGENCIA_MULTICULTIVO",
+        tipo_entidad="relaciones_laborales", id_entidad=rid, empresa_id=rel["empresa_id"],
+        datos_despues=data.model_dump(),
+    )
+    await db.commit()
+    return {"ok": True, "relacion_id": rid}
+
+
+# ============================================================================
+# 2. SUBIDA Y DESCARGA REAL DE DOCUMENTOS DIGITALES DEL EXPEDIENTE
+# ============================================================================
+
+
+@router.post("/expediente/{relacion_id}/subir-archivo", status_code=status.HTTP_201_CREATED)
+async def subir_documento_expediente_digital(
+    relacion_id: str,
+    tipo_documento: str = Form(...),
+    observaciones: Optional[str] = Form(None),
+    file: UploadFile = File(...),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rid = _uuid(relacion_id, "relacion_id")
+    tdoc = tipo_documento.strip().upper()
+    if tdoc not in ALLOWED_DOC_TYPES:
+        raise HTTPException(status_code=422, detail=f"Tipo de documento '{tdoc}' no permitido.")
+
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=422, detail="El archivo está vacío.")
+    if len(content) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="El archivo supera el límite de 15 MB.")
+
+    safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", file.filename or f"{tdoc}.bin")
+    dest_dir = UPLOAD_ROOT / rid
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest_file = dest_dir / f"{tdoc}_{uuid.uuid4().hex[:8]}_{safe_name}"
+    dest_file.write_bytes(content)
+
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO expedientes_trabajadores_docs (
+                    relacion_laboral_id, tipo_documento, estatus, observaciones,
+                    nombre_archivo, ruta_archivo, mime_type, tamano_bytes, subido_en,
+                    actualizado_por_usuario_id, actualizado_en
+                ) VALUES (
+                    CAST(:rid AS UUID), :tdoc, 'VALIDADO', :obs,
+                    :nom, :ruta, :mime, :sz, NOW(),
+                    CAST(:uid AS UUID), NOW()
+                )
+                ON CONFLICT (relacion_laboral_id, tipo_documento) DO UPDATE SET
+                    estatus = 'VALIDADO',
+                    observaciones = COALESCE(EXCLUDED.observaciones, expedientes_trabajadores_docs.observaciones),
+                    nombre_archivo = EXCLUDED.nombre_archivo,
+                    ruta_archivo = EXCLUDED.ruta_archivo,
+                    mime_type = EXCLUDED.mime_type,
+                    tamano_bytes = EXCLUDED.tamano_bytes,
+                    subido_en = NOW(),
+                    actualizado_por_usuario_id = CAST(:uid AS UUID),
+                    actualizado_en = NOW()
+                RETURNING id::text, tipo_documento, estatus, nombre_archivo, mime_type, tamano_bytes, subido_en::text
+                """
+            ),
+            {
+                "rid": rid,
+                "tdoc": tdoc,
+                "obs": observaciones,
+                "nom": safe_name,
+                "ruta": str(dest_file),
+                "mime": file.content_type or "application/octet-stream",
+                "sz": len(content),
+                "uid": actor.usuario_id,
+            },
+        )
+    ).mappings().first()
+    created = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_integral", accion="SUBIR_DOCUMENTO_EXPEDIENTE",
+        tipo_entidad="expedientes_trabajadores_docs", id_entidad=created["id"], datos_despues=created,
+    )
+    await db.commit()
+    return created
+
+
+@router.get("/expediente/archivo/{doc_id}")
+async def descargar_documento_expediente_digital(
+    doc_id: str,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    did = _uuid(doc_id, "doc_id")
+    row = (
+        await db.execute(
+            text("SELECT nombre_archivo, ruta_archivo, mime_type FROM expedientes_trabajadores_docs WHERE id = CAST(:did AS UUID)"),
+            {"did": did},
+        )
+    ).mappings().first()
+    if not row or not row["ruta_archivo"]:
+        raise HTTPException(status_code=404, detail="No hay archivo digital cargado para este documento.")
+    p = Path(row["ruta_archivo"])
+    if not p.exists():
+        raise HTTPException(status_code=404, detail="Archivo no localizado en almacenamiento.")
+    return Response(
+        content=p.read_bytes(),
+        media_type=row["mime_type"] or "application/octet-stream",
+        headers={"Content-Disposition": f'inline; filename="{row["nombre_archivo"] or p.name}"'},
+    )
+
+
+# ============================================================================
+# 3. CAPACITACIONES POR PERSONA
+# ============================================================================
+
+
+@router.post("/capacitaciones/{relacion_id}", status_code=status.HTTP_201_CREATED)
+async def registrar_capacitacion_personal(
+    relacion_id: str,
+    data: RegistrarCapacitacionIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rid = _uuid(relacion_id, "relacion_id")
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO rh_capacitaciones_personal (
+                    relacion_laboral_id, curso_nombre, categoria, fecha_curso, fecha_vencimiento,
+                    estatus, calificacion, instructor, constancia_folio, observaciones, registrado_por_usuario_id
+                ) VALUES (
+                    CAST(:rid AS UUID), :nom, :cat, :fcur, :fven,
+                    :est, :cal, :inst, :fol, :obs, CAST(:uid AS UUID)
+                )
+                RETURNING id::text, curso_nombre, categoria, fecha_curso::text, estatus, calificacion::float, constancia_folio
+                """
+            ),
+            {
+                "rid": rid,
+                "nom": data.curso_nombre.strip(),
+                "cat": data.categoria.strip().upper(),
+                "fcur": data.fecha_curso,
+                "fven": data.fecha_vencimiento,
+                "est": data.estatus,
+                "cal": data.calificacion,
+                "inst": data.instructor,
+                "fol": data.constancia_folio,
+                "obs": data.observaciones,
+                "uid": actor.usuario_id,
+            },
+        )
+    ).mappings().first()
+    created = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_integral", accion="REGISTRAR_CAPACITACION_PERSONAL",
+        tipo_entidad="rh_capacitaciones_personal", id_entidad=created["id"], datos_despues=created,
+    )
+    await db.commit()
+    return created
+
+
+# ============================================================================
+# 4. PAQUETES DE ENTREVISTA POR PUESTO + ENTREVISTAS + VOBO
+# ============================================================================
+
+
+@router.get("/entrevistas/paquetes")
+async def listar_paquetes_entrevista(
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    paquetes = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id, codigo, area_funcional, nombre_paquete, requiere_vobo_direccion,
+                       preguntas_json, criterios_aprobacion
+                FROM rh_paquetes_entrevista_puesto
+                WHERE activo = TRUE
+                ORDER BY id
+                """
+            )
+        )
+    ]
+    entrevistas = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT en.id::text, en.solicitud_id::text, s.folio, s.nombre_completo, s.area_interes,
+                       p.nombre_paquete, p.requiere_vobo_direccion,
+                       en.entrevistador_nombre, en.fecha_entrevista::text,
+                       en.respuestas_json, en.fortalezas, en.areas_oportunidad,
+                       en.recomendacion, en.vobo_estatus, en.vobo_notas, en.vobo_en::text
+                FROM rh_entrevistas_candidatos en
+                JOIN solicitudes_empleo s ON s.id = en.solicitud_id
+                LEFT JOIN rh_paquetes_entrevista_puesto p ON p.id = en.paquete_id
+                ORDER BY en.creado_en DESC
+                LIMIT 100
+                """
+            )
+        )
+    ]
+    return {"paquetes": paquetes, "entrevistas": entrevistas}
+
+
+@router.post("/entrevistas/registrar", status_code=status.HTTP_201_CREATED)
+async def registrar_entrevista_candidato(
+    data: RegistrarEntrevistaIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    sid = _uuid(data.solicitud_id, "solicitud_id")
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO rh_entrevistas_candidatos (
+                    solicitud_id, paquete_id, entrevistador_nombre, fecha_entrevista,
+                    respuestas_json, fortalezas, areas_oportunidad, recomendacion, vobo_estatus
+                ) VALUES (
+                    CAST(:sid AS UUID), :pid, :ent, :fent,
+                    CAST(:resp AS JSONB), :fort, :aopp, :rec, 'PENDIENTE'
+                )
+                RETURNING id::text, solicitud_id::text, entrevistador_nombre, recomendacion, vobo_estatus
+                """
+            ),
+            {
+                "sid": sid,
+                "pid": data.paquete_id,
+                "ent": data.entrevistador_nombre.strip(),
+                "fent": data.fecha_entrevista,
+                "resp": json.dumps([r.model_dump() for r in data.respuestas], ensure_ascii=False),
+                "fort": data.fortalezas,
+                "aopp": data.areas_oportunidad,
+                "rec": data.recomendacion,
+            },
+        )
+    ).mappings().first()
+    created = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_integral", accion="REGISTRAR_ENTREVISTA_CANDIDATO",
+        tipo_entidad="rh_entrevistas_candidatos", id_entidad=created["id"], datos_despues=created,
+    )
+    await db.commit()
+    return created
+
+
+@router.patch("/entrevistas/{entrevista_id}/vobo")
+async def dar_vobo_entrevista(
+    entrevista_id: str,
+    data: VoBoEntrevistaIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    eid = _uuid(entrevista_id, "entrevista_id")
+    row = (
+        await db.execute(
+            text(
+                """
+                UPDATE rh_entrevistas_candidatos
+                   SET vobo_estatus = :est,
+                       vobo_notas = :not,
+                       vobo_por_usuario_id = CAST(:uid AS UUID),
+                       vobo_en = NOW()
+                 WHERE id = CAST(:eid AS UUID)
+                RETURNING id::text, vobo_estatus, vobo_notas, vobo_en::text
+                """
+            ),
+            {"eid": eid, "est": data.vobo_estatus, "not": data.vobo_notas, "uid": actor.usuario_id},
+        )
+    ).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Entrevista no encontrada.")
+    updated = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_integral", accion="VOBO_ENTREVISTA_CANDIDATO",
+        tipo_entidad="rh_entrevistas_candidatos", id_entidad=eid, datos_despues=updated,
+    )
+    await db.commit()
+    return updated
+
+
+# ============================================================================
+# 5. SALARIOS MINIMOS CONASAMI CONFIGURABLES POR ANIO
+# ============================================================================
+
+
+@router.get("/salarios-minimos")
+async def listar_salarios_minimos(
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id, anio, zona, salario_minimo_general::float,
+                       salario_minimo_jornalero_agricola::float,
+                       vigente_desde::text, vigente_hasta::text, notas
+                FROM cat_salarios_minimos_conasami
+                WHERE activo = TRUE
+                ORDER BY anio DESC, zona
+                """
+            )
+        )
+    ]
+    return {"count": len(rows), "items": rows}
+
+
+@router.post("/salarios-minimos", status_code=status.HTTP_201_CREATED)
+async def guardar_salario_minimo(
+    data: SalarioMinimoIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO cat_salarios_minimos_conasami (
+                    anio, zona, salario_minimo_general, salario_minimo_jornalero_agricola,
+                    vigente_desde, notas, actualizado_en
+                ) VALUES (
+                    :anio, :zona, :smg, :smj, :vdesde, :not, NOW()
+                )
+                ON CONFLICT (anio, zona) DO UPDATE SET
+                    salario_minimo_general = EXCLUDED.salario_minimo_general,
+                    salario_minimo_jornalero_agricola = EXCLUDED.salario_minimo_jornalero_agricola,
+                    vigente_desde = EXCLUDED.vigente_desde,
+                    notas = EXCLUDED.notas,
+                    actualizado_en = NOW()
+                RETURNING id, anio, zona, salario_minimo_general::float,
+                          salario_minimo_jornalero_agricola::float, vigente_desde::text
+                """
+            ),
+            {
+                "anio": data.anio,
+                "zona": data.zona.strip().upper(),
+                "smg": data.salario_minimo_general,
+                "smj": data.salario_minimo_jornalero_agricola,
+                "vdesde": data.vigente_desde,
+                "not": data.notas,
+            },
+        )
+    ).mappings().first()
+    saved = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_integral", accion="GUARDAR_SALARIO_MINIMO_CONASAMI",
+        tipo_entidad="cat_salarios_minimos_conasami", id_entidad=str(saved["id"]), datos_despues=saved,
+    )
+    await db.commit()
+    return saved
+
+
+# ============================================================================
+# 6. PROYECTOR / NEGOCIADOR DE FINIQUITO (PERCEPCIONES - DEDUCCIONES + 15/30/45/90d)
+# ============================================================================
+
+
+@router.post("/finiquito-proyector")
+async def proyectar_finiquito_negociacion(
+    data: FiniquitoProyectorIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    nombre = data.nombre_referencia or "Simulación Presupuestal"
+    num_emp = "PROYECCION"
+    f_ing = data.fecha_ingreso or date(data.fecha_baja.year, 1, 1)
+
+    if data.relacion_laboral_id:
+        rid = _uuid(data.relacion_laboral_id, "relacion_laboral_id")
+        rel = (
+            await db.execute(
+                text(
+                    """
+                    SELECT rl.numero_empleado, rl.fecha_ingreso,
+                           TRIM(p.nombre || ' ' || p.apellido_paterno || ' ' || COALESCE(p.apellido_materno, '')) AS nombre_completo
+                    FROM relaciones_laborales rl
+                    JOIN personas p ON p.id = rl.persona_id
+                    WHERE rl.id = CAST(:rid AS UUID)
+                    """
+                ),
+                {"rid": rid},
+            )
+        ).mappings().first()
+        if rel:
+            nombre = rel["nombre_completo"]
+            num_emp = rel["numero_empleado"]
+            f_ing = data.fecha_ingreso or rel["fecha_ingreso"]
+
+    dias_ant = max((data.fecha_baja - f_ing).days, 1)
+    anios_ant = round(dias_ant / 365.0, 4)
+    inicio_anio = date(data.fecha_baja.year, 1, 1)
+    dias_anio = max((data.fecha_baja - max(f_ing, inicio_anio)).days + 1, 1)
+    prop_anio = min(dias_anio / 365.0, 1.0)
+
+    sd = Decimal(str(data.salario_diario))
+    p_dias = (sd * Decimal(str(data.dias_trabajados_pendientes))).quantize(Decimal("0.01"))
+    p_agui = (sd * Decimal("15") * Decimal(str(prop_anio))).quantize(Decimal("0.01"))
+    dias_vac_anual = _dias_vacaciones_lft(anios_ant)
+    p_vac = (sd * Decimal(str(dias_vac_anual)) * Decimal(str(prop_anio))).quantize(Decimal("0.01"))
+    p_pvac = (p_vac * Decimal("0.25")).quantize(Decimal("0.01"))
+    p_pant = (
+        (sd * Decimal("12") * Decimal(str(anios_ant))).quantize(Decimal("0.01"))
+        if data.incluir_prima_antiguedad
+        else Decimal("0.00")
+    )
+    p_comp = (sd * Decimal(str(data.dias_compensacion_negociada))).quantize(Decimal("0.01"))
+    p_bonos = Decimal(str(data.bonos_o_vales_pendientes)).quantize(Decimal("0.01"))
+
+    total_percepciones = (p_dias + p_agui + p_vac + p_pvac + p_pant + p_comp + p_bonos).quantize(Decimal("0.01"))
+
+    d_isr = Decimal(str(data.deduccion_isr_mxn)).quantize(Decimal("0.01"))
+    d_imss = Decimal(str(data.deduccion_imss_mxn)).quantize(Decimal("0.01"))
+    d_prest = Decimal(str(data.deduccion_prestamos_adeudos_mxn)).quantize(Decimal("0.01"))
+    d_otras = Decimal(str(data.deduccion_otras_mxn)).quantize(Decimal("0.01"))
+    total_deducciones = (d_isr + d_imss + d_prest + d_otras).quantize(Decimal("0.01"))
+
+    neto_pagar = max(Decimal("0.00"), (total_percepciones - total_deducciones).quantize(Decimal("0.01")))
+
+    # Escenarios automaticos de negociacion: 0, 15, 30, 45, 60 y 90 dias de compensacion
+    base_sin_comp = total_percepciones - p_comp
+    escenarios = []
+    for d_neg in (0, 15, 30, 45, 60, 90):
+        comp_esc = (sd * Decimal(str(d_neg))).quantize(Decimal("0.01"))
+        neto_esc = max(Decimal("0.00"), (base_sin_comp + comp_esc - total_deducciones).quantize(Decimal("0.01")))
+        escenarios.append(
+            {
+                "dias_compensacion": d_neg,
+                "etiqueta": "Solo Finiquito Ley (0 d)" if d_neg == 0 else f"Negociación +{d_neg} días",
+                "monto_compensacion_mxn": float(comp_esc),
+                "neto_estimado_mxn": float(neto_esc),
+            }
+        )
+
+    out = {
+        "numero_empleado": num_emp,
+        "nombre_completo": nombre,
+        "fecha_ingreso": f_ing.isoformat(),
+        "fecha_baja": data.fecha_baja.isoformat(),
+        "dias_antiguedad": dias_ant,
+        "salario_diario": float(sd),
+        "percepciones": {
+            "dias_trabajados_pendientes": float(p_dias),
+            "aguinaldo_proporcional_15d": float(p_agui),
+            "vacaciones_proporcionales": float(p_vac),
+            "prima_vacacional_25_pct": float(p_pvac),
+            "prima_antiguedad_12d_anio": float(p_pant),
+            "compensacion_negociada": float(p_comp),
+            "bonos_o_vales_pendientes": float(p_bonos),
+            "total_percepciones_mxn": float(total_percepciones),
+        },
+        "deducciones": {
+            "isr_retenido": float(d_isr),
+            "cuota_imss": float(d_imss),
+            "prestamos_o_adeudos": float(d_prest),
+            "otras_deducciones": float(d_otras),
+            "total_deducciones_mxn": float(total_deducciones),
+        },
+        "neto_a_pagar_mxn": float(neto_pagar),
+        "escenarios_negociacion": escenarios,
+    }
+
+    if data.descargar_pdf:
+        p_d = out["percepciones"]
+        d_d = out["deducciones"]
+        lines = [
+            f"PROYECCION / RECIBO DE FINIQUITO Y NEGOCIACION — {num_emp}",
+            f"Trabajador: {nombre} | Ingreso: {out['fecha_ingreso']} | Baja: {out['fecha_baja']} ({dias_ant} dias)",
+            f"Salario Diario: ${float(sd):,.2f} MXN",
+            "",
+            "PERCEPCIONES (MXN):",
+            f"  + Dias trabajados pendientes:      ${p_d['dias_trabajados_pendientes']:,.2f}",
+            f"  + Aguinaldo proporcional (15 d):   ${p_d['aguinaldo_proporcional_15d']:,.2f}",
+            f"  + Vacaciones proporcionales:       ${p_d['vacaciones_proporcionales']:,.2f}",
+            f"  + Prima vacacional (25%):          ${p_d['prima_vacacional_25_pct']:,.2f}",
+            f"  + Prima antiguedad:                ${p_d['prima_antiguedad_12d_anio']:,.2f}",
+            f"  + Compensacion negociada ({data.dias_compensacion_negociada} d):  ${p_d['compensacion_negociada']:,.2f}",
+            f"  + Bonos / vales pendientes:        ${p_d['bonos_o_vales_pendientes']:,.2f}",
+            f"  TOTAL PERCEPCIONES:                ${p_d['total_percepciones_mxn']:,.2f}",
+            "",
+            "DEDUCCIONES (MXN):",
+            f"  - ISR retenido:                    ${d_d['isr_retenido']:,.2f}",
+            f"  - Cuota IMSS:                      ${d_d['cuota_imss']:,.2f}",
+            f"  - Prestamos / adeudos:             ${d_d['prestamos_o_adeudos']:,.2f}",
+            f"  - Otras deducciones:               ${d_d['otras_deducciones']:,.2f}",
+            f"  TOTAL DEDUCCIONES:                 ${d_d['total_deducciones_mxn']:,.2f}",
+            "",
+            f"NETO A PAGAR ESTIMADO:               ${out['neto_a_pagar_mxn']:,.2f} MXN",
+        ]
+        pdf_bytes = build_pdf_bytes(f"Finiquito {num_emp}", "\n".join(lines))
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="Proyeccion_Finiquito_{num_emp}.pdf"'},
+        )
+    return out
+
+
+# ============================================================================
+# 7. PLANTILLA AUTORIZADA POR DEPARTAMENTO Y PRESUPUESTO SEMANAL / MENSUAL
+# ============================================================================
+
+
+@router.get("/plantilla-autorizada")
+async def listar_plantilla_autorizada(
+    empresa_clave: Optional[str] = Query(None),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    clauses = ["activo = TRUE"]
+    params: Dict[str, Any] = {}
+    if empresa_clave and empresa_clave != "AMBAS":
+        clauses.append("empresa_clave = :emp")
+        params["emp"] = empresa_clave.strip().upper()
+
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                f"""
+                SELECT id, empresa_clave, departamento, puesto_nombre, circuito_pago,
+                       plazas_autorizadas, salario_diario_base::float, factor_carga_social::float, notas,
+                       ROUND((plazas_autorizadas * salario_diario_base * 7 * factor_carga_social)::numeric, 2)::float AS costo_semanal_mxn,
+                       ROUND((plazas_autorizadas * salario_diario_base * 30.4 * factor_carga_social)::numeric, 2)::float AS costo_mensual_mxn
+                FROM rh_plantilla_autorizada_depto
+                WHERE {' AND '.join(clauses)}
+                ORDER BY empresa_clave, departamento, id
+                """
+            ),
+            params,
+        )
+    ]
+
+    total_plazas = sum(r["plazas_autorizadas"] for r in rows)
+    total_semanal = round(sum(r["costo_semanal_mxn"] for r in rows), 2)
+    total_mensual = round(sum(r["costo_mensual_mxn"] for r in rows), 2)
+
+    por_depto: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        d = r["departamento"]
+        if d not in por_depto:
+            por_depto[d] = {"departamento": d, "plazas": 0, "costo_semanal_mxn": 0.0, "costo_mensual_mxn": 0.0}
+        por_depto[d]["plazas"] += r["plazas_autorizadas"]
+        por_depto[d]["costo_semanal_mxn"] = round(por_depto[d]["costo_semanal_mxn"] + r["costo_semanal_mxn"], 2)
+        por_depto[d]["costo_mensual_mxn"] = round(por_depto[d]["costo_mensual_mxn"] + r["costo_mensual_mxn"], 2)
+
+    return {
+        "resumen": {
+            "total_plazas_autorizadas": total_plazas,
+            "costo_semanal_total_mxn": total_semanal,
+            "costo_mensual_total_mxn": total_mensual,
+        },
+        "por_departamento": list(por_depto.values()),
+        "items": rows,
+    }
+
+
+@router.post("/plantilla-autorizada", status_code=status.HTTP_201_CREATED)
+async def guardar_plaza_autorizada(
+    data: PlantillaAutorizadaIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO rh_plantilla_autorizada_depto (
+                    empresa_clave, departamento, puesto_nombre, circuito_pago,
+                    plazas_autorizadas, salario_diario_base, factor_carga_social, notas, actualizado_en
+                ) VALUES (
+                    :emp, :dep, :pto, :circ, :plz, :sd, :fcs, :not, NOW()
+                )
+                ON CONFLICT (empresa_clave, departamento, puesto_nombre) DO UPDATE SET
+                    circuito_pago = EXCLUDED.circuito_pago,
+                    plazas_autorizadas = EXCLUDED.plazas_autorizadas,
+                    salario_diario_base = EXCLUDED.salario_diario_base,
+                    factor_carga_social = EXCLUDED.factor_carga_social,
+                    notas = EXCLUDED.notas,
+                    actualizado_en = NOW()
+                RETURNING id, empresa_clave, departamento, puesto_nombre, plazas_autorizadas,
+                          salario_diario_base::float, factor_carga_social::float
+                """
+            ),
+            {
+                "emp": data.empresa_clave.strip().upper(),
+                "dep": data.departamento.strip().upper(),
+                "pto": data.puesto_nombre.strip(),
+                "circ": data.circuito_pago,
+                "plz": data.plazas_autorizadas,
+                "sd": data.salario_diario_base,
+                "fcs": data.factor_carga_social,
+                "not": data.notas,
+            },
+        )
+    ).mappings().first()
+    saved = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_integral", accion="GUARDAR_PLANTILLA_AUTORIZADA",
+        tipo_entidad="rh_plantilla_autorizada_depto", id_entidad=str(saved["id"]), datos_despues=saved,
+    )
+    await db.commit()
+    return saved
