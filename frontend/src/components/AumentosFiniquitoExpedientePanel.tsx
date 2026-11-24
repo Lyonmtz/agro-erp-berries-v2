@@ -71,9 +71,15 @@ interface Props {
   session: AuthSession;
   trabajadores: TrabajadorLite[];
   mode: "aumentos" | "finiquito" | "expedientes";
+  selectedRelId?: string;
 }
 
-export function AumentosFiniquitoExpedientePanel({ session, trabajadores, mode }: Props) {
+export function AumentosFiniquitoExpedientePanel({
+  session,
+  trabajadores,
+  mode,
+  selectedRelId: controlledRelId,
+}: Props) {
   const [politicas, setPoliticas] = useState<PoliticaAumento[]>([]);
   const [incrementos, setIncrementos] = useState<IncrementoRow[]>([]);
 
@@ -138,12 +144,16 @@ export function AumentosFiniquitoExpedientePanel({ session, trabajadores, mode }
 
   useEffect(() => {
     void loadAumentos();
-    if (trabajadores.length > 0) {
+    if (controlledRelId) {
+      setIncRelId(controlledRelId);
+      setFinRelId(controlledRelId);
+      setExpRelId(controlledRelId);
+    } else if (trabajadores.length > 0) {
       if (!incRelId) setIncRelId(trabajadores[0].relacion_id);
       if (!finRelId) setFinRelId(trabajadores[0].relacion_id);
       if (!expRelId) setExpRelId(trabajadores[0].relacion_id);
     }
-  }, [loadAumentos, trabajadores, incRelId, finRelId, expRelId]);
+  }, [loadAumentos, controlledRelId, trabajadores, incRelId, finRelId, expRelId]);
 
   useEffect(() => {
     if (mode === "expedientes" && expRelId) {

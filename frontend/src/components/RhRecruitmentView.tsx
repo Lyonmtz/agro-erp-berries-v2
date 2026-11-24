@@ -23,6 +23,7 @@ import { exportObjectsToCsv } from "../utils/exportCsv";
 import { PersonalTabuladorPanel } from "./PersonalTabuladorPanel";
 import { RhCapacitacionPanel } from "./RhCapacitacionPanel";
 import { RhEntrevistasPerfilesPanel } from "./RhEntrevistasPerfilesPanel";
+import { RhPerfilesPuestoPanel } from "./RhPerfilesPuestoPanel";
 
 interface Props {
   session: AuthSession;
@@ -126,7 +127,7 @@ interface PlantillaRh {
   fuente_documento: string | null;
 }
 
-type SubView = "pipeline" | "entrevistas" | "personal" | "capacitacion" | "presupuestos" | "plantillas";
+type SubView = "pipeline" | "entrevistas" | "perfiles" | "personal" | "capacitacion" | "presupuestos" | "plantillas";
 
 const DOC_STATUSES = ["PENDIENTE", "RECIBIDO", "VALIDADO", "NO_APLICA"] as const;
 const ESTADOS = [
@@ -484,8 +485,19 @@ export function RhRecruitmentView({ session }: Props) {
                 : "bg-slate-100 text-slate-700 hover:bg-slate-200"
             }`}
           >
+            <UserCheck className="w-4 h-4" />
+            Entrevistas
+          </button>
+          <button
+            onClick={() => setSubView("perfiles")}
+            className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+              subView === "perfiles"
+                ? "bg-emerald-800 text-white"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
             <Briefcase className="w-4 h-4" />
-            Entrevistas y Perfiles
+            Perfiles de Puesto
           </button>
           <button
             onClick={() => setSubView("personal")}
@@ -555,6 +567,8 @@ export function RhRecruitmentView({ session }: Props) {
         <RhCapacitacionPanel session={session} />
       ) : subView === "entrevistas" ? (
         <RhEntrevistasPerfilesPanel session={session} />
+      ) : subView === "perfiles" ? (
+        <RhPerfilesPuestoPanel session={session} />
       ) : subView === "pipeline" ? (
         <div className="space-y-4">
           {/* KPIs por canal QR */}

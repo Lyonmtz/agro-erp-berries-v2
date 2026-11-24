@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
   BookOpen,
   CheckCircle2,
   Download,
@@ -16,7 +17,7 @@ import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
 import type { TrabajadorLite } from "./AumentosFiniquitoExpedientePanel";
 
-interface Ficha360Data {
+export interface Ficha360Data {
   persona: {
     relacion_id: string;
     numero_empleado: string;
@@ -96,7 +97,7 @@ interface Ficha360Data {
   }>;
 }
 
-const DOC_TYPES = [
+export const DOC_TYPES = [
   "INE",
   "CURP",
   "ACTA_NACIMIENTO",
@@ -107,16 +108,37 @@ const DOC_TYPES = [
   "CONTRATO_FIRMADO",
   "INDUCCION_PRIMUSGFS",
   "BENEFICIARIOS_ART501",
-];
+] as const;
+
+export const DOC_LABELS: Record<string, string> = {
+  INE: "Identificación Oficial (INE)",
+  CURP: "CURP",
+  ACTA_NACIMIENTO: "Acta de Nacimiento",
+  CSF_RFC: "Constancia Situación Fiscal (RFC)",
+  NSS_IMSS: "Número de Seguro Social (IMSS)",
+  COMPROBANTE_DOMICILIO: "Comprobante de Domicilio",
+  CERTIFICADO_MEDICO: "Certificado Médico",
+  CONTRATO_FIRMADO: "Contrato Individual Firmado",
+  INDUCCION_PRIMUSGFS: "Constancia Inducción / PrimusGFS",
+  BENEFICIARIOS_ART501: "Designación de Beneficiarios (Art. 501 LFT)",
+};
 
 export function RhFicha360Panel({
   session,
   trabajadores,
+  selectedRelId,
+  section = "all",
+  hidePersonSelector = false,
+  onDataLoaded,
 }: {
   session: AuthSession;
   trabajadores: TrabajadorLite[];
+  selectedRelId?: string;
+  section?: "resumen" | "documentos" | "reclutamiento" | "capacitacion" | "all";
+  hidePersonSelector?: boolean;
+  onDataLoaded?: (data: Ficha360Data) => void;
 }) {
-  const [relId, setRelId] = useState("");
+  const [relId, setRelId] = useState(selectedRelId || "");
   const [data, setData] = useState<Ficha360Data | null>(null);
 
   // Emergencia / Salud / Multicultivo
@@ -132,7 +154,7 @@ export function RhFicha360Panel({
   const [comidasDestajo, setComidasDestajo] = useState(true);
 
   // Upload documento
-  const [upTipo, setUpTipo] = useState("ACTA_NACIMIENTO");
+  const [upTipo, setUpTipo] = useState<string>("ACTA_NACIMIENTO");
   const [upFile, setUpFile] = useState<File | null>(null);
 
   // Capacitacion
@@ -145,8 +167,12 @@ export function RhFicha360Panel({
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!relId && trabajadores.length > 0) setRelId(trabajadores[0].relacion_id);
-  }, [trabajadores, relId]);
+    if (selectedRelId) {
+      setRelId(selectedRelId);
+    } else if (!relId && trabajadores.length > 0) {
+      setRelId(trabajadores[0].relacion_id);
+    }
+  }, [selectedRelId, trabajadores, relId]);
 
   const loadFicha = useCallback(
     async (id: string) => {
@@ -156,6 +182,7 @@ export function RhFicha360Panel({
           token: session.access_token,
         });
         setData(res);
+        onDataLoaded?.(res);
         const p = res.persona;
         setEmNom(p.contacto_emergencia_nombre || "");
         setEmPar(p.contacto_emergencia_parentesco || "");
@@ -171,7 +198,7 @@ export function RhFicha360Panel({
         setErr(e instanceof Error ? e.message : "Error cargando ficha 360°.");
       }
     },
-    [session.access_token]
+    [session.access_token, onDataLoaded]
   );
 
   useEffect(() => {
@@ -226,7 +253,7 @@ export function RhFicha360Panel({
         body: fd,
       });
       if (!resp.ok) throw new Error("Error subiendo documento digital.");
-      setMsg(`Archivo digital de ${upTipo} subido y validado en expediente.`);
+      setMsg(`Archivo digital de ${DOC_LABELS[upTipo] || upTipo} subido y validado en expediente.`);
       setUpFile(null);
       await loadFicha(relId);
     } catch (e2) {
@@ -272,224 +299,411 @@ export function RhFicha360Panel({
     }
   };
 
+  const docsByType = new Map<string, Ficha360Data["documentos"][number]>();
+  for (const d of data?.documentos ?? []) {
+    docsByType.set(d.tipo_documento, d);
+  }
+  const uploadedCount = DOC_TYPES.filter((t) => Boolean(docsByType.get(t)?.nombre_archivo)).length;
+  const missingDocs = DOC_TYPES.filter((t) => !docsByType.get(t)?.nombre_archivo);
+
+  const showResumen = section === "all" || section === "resumen";
+  const showDocumentos = section === "all" || section === "documentos";
+  const showCapacitacion = section === "all" || section === "capacitacion";
+  const showReclutamiento = section === "all" || section === "reclutamiento";
+
   return (
     <div className="space-y-4">
       {msg && (
         <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4" /> {msg}
+          <CheckCircle2 className="w-4 h-4 shrink-0" /> {msg}
         </div>
       )}
       {err && (
         <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold flex items-center gap-2">
-          <AlertCircle className="w-4 h-4" /> {err}
+          <AlertCircle className="w-4 h-4 shrink-0" /> {err}
         </div>
       )}
 
-      {/* Selector de persona */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-extrabold text-slate-900">Consulta 360° de la Persona:</span>
-        <select
-          value={relId}
-          onChange={(e) => setRelId(e.target.value)}
-          className="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-bold bg-white min-w-[280px]"
-        >
-          {trabajadores.map((t) => (
-            <option key={t.relacion_id} value={t.relacion_id}>
-              {t.numero_empleado} · {t.nombre_completo} ({t.empresa_clave})
-            </option>
-          ))}
-        </select>
-      </div>
+      {!hidePersonSelector && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-extrabold text-slate-900">Consulta 360° de la Persona:</span>
+          <select
+            value={relId}
+            onChange={(e) => setRelId(e.target.value)}
+            className="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-bold bg-white min-w-[280px]"
+          >
+            {trabajadores.map((t) => (
+              <option key={t.relacion_id} value={t.relacion_id}>
+                {t.numero_empleado} · {t.nombre_completo} ({t.empresa_clave})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {data && (
         <>
-          {/* Alerta inmediata de Emergencia */}
-          <div className="rounded-2xl border-2 border-rose-300 bg-rose-50 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 text-rose-950 font-bold">
-              <PhoneCall className="w-4 h-4 text-rose-700" />
-              <span>
-                EMERGENCIA: {data.persona.contacto_emergencia_nombre || "Sin registrar"}{" "}
-                {data.persona.contacto_emergencia_parentesco ? `(${data.persona.contacto_emergencia_parentesco})` : ""} —{" "}
-                <strong className="text-sm font-mono">{data.persona.contacto_emergencia_telefono || "REGISTRAR TELÉFONO"}</strong>
-              </span>
-            </div>
-            <div className="text-rose-900 font-semibold">
-              Sangre: <strong>{data.persona.tipo_sangre || "N/D"}</strong> · Alergias:{" "}
-              <strong>{data.persona.alergias || "Ninguna reportada"}</strong>
-            </div>
-          </div>
-
-          {/* Formulario Emergencia/Salud + Multicultivo/Comidas */}
-          <form onSubmit={handleSaveEmergencia} className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5 text-xs">
-              <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5">
-                <HeartPulse className="w-4 h-4 text-rose-600" />
-                Contacto de Emergencia, Alergias y Salud
-              </h4>
-              <div className="grid grid-cols-2 gap-2">
-                <input value={emNom} onChange={(e) => setEmNom(e.target.value)} placeholder="Nombre contacto emergencia" className="rounded-lg border px-2.5 py-1.5" />
-                <input value={emPar} onChange={(e) => setEmPar(e.target.value)} placeholder="Parentesco (ej. Esposa/Madre)" className="rounded-lg border px-2.5 py-1.5" />
-                <input value={emTel} onChange={(e) => setEmTel(e.target.value)} placeholder="Teléfono emergencia (10 díg.)" className="rounded-lg border px-2.5 py-1.5 font-mono font-bold" />
-                <input value={sangre} onChange={(e) => setSangre(e.target.value.toUpperCase())} placeholder="Tipo sangre (ej. O+)" className="rounded-lg border px-2.5 py-1.5" />
-                <input value={alergias} onChange={(e) => setAlergias(e.target.value)} placeholder="Alergias (medicamentos, insectos...)" className="col-span-2 rounded-lg border px-2.5 py-1.5" />
-                <input value={condMed} onChange={(e) => setCondMed(e.target.value)} placeholder="Condición médica / enfermedad crónica" className="col-span-2 rounded-lg border px-2.5 py-1.5" />
+          {showResumen && (
+            <>
+              {/* Alerta inmediata de Emergencia */}
+              <div className="rounded-2xl border-2 border-rose-300 bg-rose-50 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 text-rose-950 font-bold">
+                  <PhoneCall className="w-4 h-4 text-rose-700 shrink-0" />
+                  <span>
+                    EMERGENCIA ({data.persona.nombre_completo}):{" "}
+                    {data.persona.contacto_emergencia_nombre || "Sin registrar"}{" "}
+                    {data.persona.contacto_emergencia_parentesco
+                      ? `(${data.persona.contacto_emergencia_parentesco})`
+                      : ""}{" "}
+                    —{" "}
+                    <strong className="text-sm font-mono">
+                      {data.persona.contacto_emergencia_telefono || "REGISTRAR TELÉFONO"}
+                    </strong>
+                  </span>
+                </div>
+                <div className="text-rose-900 font-semibold">
+                  Sangre: <strong>{data.persona.tipo_sangre || "N/D"}</strong> · Alergias:{" "}
+                  <strong>{data.persona.alergias || "Ninguna reportada"}</strong>
+                </div>
               </div>
-            </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5 text-xs">
-              <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5">
-                <Sprout className="w-4 h-4 text-emerald-700" />
-                Esquema Multicultivo, Multifunción y Comidas en Destajo
-              </h4>
-              <label className="flex items-center gap-2 font-bold text-slate-800">
-                <input type="checkbox" checked={multicultivo} onChange={(e) => setMulticultivo(e.target.checked)} />
-                Habilitado Multicultivo (ej. Arándano en mañana + Frambuesa en tarde)
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {["FRAMB", "ARAND", "FRESA"].map((c) => (
-                  <label key={c} className="px-2.5 py-1 rounded-lg border bg-slate-50 flex items-center gap-1.5 font-bold">
-                    <input type="checkbox" checked={cultivos.includes(c)} onChange={() => toggleArr(cultivos, c, setCultivos)} />
-                    {c}
+              {/* Formulario Emergencia/Salud + Multicultivo/Comidas */}
+              <form onSubmit={handleSaveEmergencia} className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5 text-xs">
+                  <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                    <HeartPulse className="w-4 h-4 text-rose-600" />
+                    Contacto de Emergencia, Alergias y Salud
+                  </h4>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      value={emNom}
+                      onChange={(e) => setEmNom(e.target.value)}
+                      placeholder="Nombre contacto emergencia"
+                      className="rounded-lg border px-2.5 py-1.5"
+                    />
+                    <input
+                      value={emPar}
+                      onChange={(e) => setEmPar(e.target.value)}
+                      placeholder="Parentesco (ej. Esposa/Madre)"
+                      className="rounded-lg border px-2.5 py-1.5"
+                    />
+                    <input
+                      value={emTel}
+                      onChange={(e) => setEmTel(e.target.value)}
+                      placeholder="Teléfono emergencia (10 díg.)"
+                      className="rounded-lg border px-2.5 py-1.5 font-mono font-bold"
+                    />
+                    <input
+                      value={sangre}
+                      onChange={(e) => setSangre(e.target.value.toUpperCase())}
+                      placeholder="Tipo sangre (ej. O+)"
+                      className="rounded-lg border px-2.5 py-1.5"
+                    />
+                    <input
+                      value={alergias}
+                      onChange={(e) => setAlergias(e.target.value)}
+                      placeholder="Alergias (medicamentos, insectos...)"
+                      className="col-span-2 rounded-lg border px-2.5 py-1.5"
+                    />
+                    <input
+                      value={condMed}
+                      onChange={(e) => setCondMed(e.target.value)}
+                      placeholder="Condición médica / enfermedad crónica"
+                      className="col-span-2 rounded-lg border px-2.5 py-1.5"
+                    />
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5 text-xs">
+                  <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                    <Sprout className="w-4 h-4 text-emerald-700" />
+                    Esquema Multicultivo, Multifunción y Comidas en Destajo
+                  </h4>
+                  <label className="flex items-center gap-2 font-bold text-slate-800">
+                    <input
+                      type="checkbox"
+                      checked={multicultivo}
+                      onChange={(e) => setMulticultivo(e.target.checked)}
+                    />
+                    Habilitado Multicultivo (ej. Arándano en mañana + Frambuesa en tarde)
                   </label>
-                ))}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {["CULTURALES", "COSECHA", "EMPAQUE", "MANTENIMIENTO"].map((a) => (
-                  <label key={a} className="px-2.5 py-1 rounded-lg border bg-slate-50 flex items-center gap-1.5 font-bold">
-                    <input type="checkbox" checked={actividades.includes(a)} onChange={() => toggleArr(actividades, a, setActividades)} />
-                    {a}
+                  <div className="flex flex-wrap gap-2">
+                    {["FRAMB", "ARAND", "FRESA"].map((c) => (
+                      <label
+                        key={c}
+                        className="px-2.5 py-1 rounded-lg border bg-slate-50 flex items-center gap-1.5 font-bold"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={cultivos.includes(c)}
+                          onChange={() => toggleArr(cultivos, c, setCultivos)}
+                        />
+                        {c}
+                      </label>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {["CULTURALES", "COSECHA", "EMPAQUE", "MANTENIMIENTO"].map((a) => (
+                      <label
+                        key={a}
+                        className="px-2.5 py-1 rounded-lg border bg-slate-50 flex items-center gap-1.5 font-bold"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={actividades.includes(a)}
+                          onChange={() => toggleArr(actividades, a, setActividades)}
+                        />
+                        {a}
+                      </label>
+                    ))}
+                  </div>
+                  <label className="flex items-center gap-2 font-bold text-amber-900 bg-amber-50 p-2 rounded-lg border border-amber-200">
+                    <input
+                      type="checkbox"
+                      checked={comidasDestajo}
+                      onChange={(e) => setComidasDestajo(e.target.checked)}
+                    />
+                    Entra en cálculo de comidas / comedor cuando trabaja a destajo
                   </label>
-                ))}
-              </div>
-              <label className="flex items-center gap-2 font-bold text-amber-900 bg-amber-50 p-2 rounded-lg border border-amber-200">
-                <input type="checkbox" checked={comidasDestajo} onChange={(e) => setComidasDestajo(e.target.checked)} />
-                Entra en cálculo de comidas / comedor cuando trabaja a destajo
-              </label>
-              <button type="submit" className="w-full py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-extrabold inline-flex items-center justify-center gap-1.5">
-                <Save className="w-3.5 h-3.5" /> Guardar Ficha de Emergencia y Operación
-              </button>
-            </div>
-          </form>
+                  <button
+                    type="submit"
+                    className="w-full py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-extrabold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Save className="w-3.5 h-3.5" /> Guardar Ficha de Emergencia y Operación
+                  </button>
+                </div>
+              </form>
+            </>
+          )}
 
-          {/* Documentos Digitales Reales (Subir / Descargar) + Capacitaciones */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Documentos Digitales (Checklist Completo: Qué Tiene vs Qué Falta) */}
+          {showDocumentos && (
             <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 text-xs">
-              <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5">
-                <FileText className="w-4 h-4 text-emerald-700" />
-                Expediente Digital (Subir y Ver Archivos Reales)
-              </h4>
-              <form onSubmit={handleUploadDoc} className="flex flex-wrap gap-2 items-center bg-slate-50 p-2.5 rounded-xl border">
-                <select value={upTipo} onChange={(e) => setUpTipo(e.target.value)} className="rounded-lg border px-2 py-1 bg-white font-bold">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5 text-sm">
+                  <FileText className="w-4 h-4 text-emerald-700" />
+                  Expediente Digital de {data.persona.nombre_completo} ({uploadedCount} / {DOC_TYPES.length} archivos cargados)
+                </h4>
+                {missingDocs.length > 0 ? (
+                  <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 font-black text-[11px] inline-flex items-center gap-1">
+                    <AlertTriangle className="w-3.5 h-3.5" /> Faltan {missingDocs.length} documento(s)
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 font-black text-[11px]">
+                    ✓ Expediente Digital 100% Completo
+                  </span>
+                )}
+              </div>
+
+              <form
+                onSubmit={handleUploadDoc}
+                className="flex flex-wrap gap-2 items-center bg-emerald-50/70 p-3 rounded-xl border border-emerald-200"
+              >
+                <select
+                  value={upTipo}
+                  onChange={(e) => setUpTipo(e.target.value)}
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white font-bold"
+                >
                   {DOC_TYPES.map((d) => (
-                    <option key={d} value={d}>{d}</option>
+                    <option key={d} value={d}>
+                      {DOC_LABELS[d] || d}
+                    </option>
                   ))}
                 </select>
-                <input type="file" onChange={(e) => setUpFile(e.target.files?.[0] || null)} className="text-[11px] flex-1" required />
-                <button type="submit" className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white font-bold inline-flex items-center gap-1">
-                  <Upload className="w-3.5 h-3.5" /> Subir
+                <input
+                  type="file"
+                  onChange={(e) => setUpFile(e.target.files?.[0] || null)}
+                  className="text-[11px] flex-1 min-w-[200px]"
+                  required
+                />
+                <button
+                  type="submit"
+                  className="px-3.5 py-1.5 rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white font-bold inline-flex items-center gap-1"
+                >
+                  <Upload className="w-3.5 h-3.5" /> Subir Archivo
                 </button>
               </form>
-              <div className="space-y-1.5 max-h-56 overflow-y-auto">
-                {data.documentos.map((d) => (
-                  <div key={d.id} className="flex items-center justify-between p-2 rounded-lg bg-slate-50 border">
-                    <div>
-                      <strong className="text-slate-900">{d.tipo_documento}</strong>
-                      <div className="text-[10px] text-slate-500">
-                        {d.nombre_archivo ? `${d.nombre_archivo} (${Math.round((d.tamano_bytes || 0) / 1024)} KB)` : `Estatus: ${d.estatus}`}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {DOC_TYPES.map((tipo) => {
+                  const doc = docsByType.get(tipo);
+                  const hasFile = Boolean(doc?.nombre_archivo);
+                  return (
+                    <div
+                      key={tipo}
+                      className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border ${
+                        hasFile
+                          ? "bg-emerald-50/40 border-emerald-200"
+                          : "bg-amber-50/40 border-amber-200"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                          <span>{hasFile ? "✓" : "○"}</span>
+                          <span className="truncate">{DOC_LABELS[tipo] || tipo}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-500 truncate">
+                          {hasFile && doc
+                            ? `${doc.nombre_archivo} (${Math.round((doc.tamano_bytes || 0) / 1024)} KB)`
+                            : "FALTANTE — sin archivo digital cargado"}
+                        </div>
                       </div>
+                      {hasFile && doc ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleDownloadDoc(doc.id, doc.nombre_archivo || `${doc.tipo_documento}.pdf`)
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-bold text-[10px] inline-flex items-center gap-1 shrink-0"
+                        >
+                          <Download className="w-3 h-3" /> Ver / Descargar
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setUpTipo(tipo)}
+                          className="px-2.5 py-1 rounded-lg bg-amber-200 hover:bg-amber-300 text-amber-950 font-bold text-[10px] shrink-0"
+                        >
+                          Subir este
+                        </button>
+                      )}
                     </div>
-                    {d.nombre_archivo ? (
-                      <button
-                        type="button"
-                        onClick={() => void handleDownloadDoc(d.id, d.nombre_archivo || `${d.tipo_documento}.pdf`)}
-                        className="px-2.5 py-1 rounded-lg bg-slate-800 text-white font-bold text-[10px] inline-flex items-center gap-1"
-                      >
-                        <Download className="w-3 h-3" /> Ver / Descargar
-                      </button>
-                    ) : (
-                      <span className="text-[10px] font-bold text-slate-400">Sin archivo</span>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
+          )}
 
+          {/* Capacitaciones de ESTA persona */}
+          {showCapacitacion && (
             <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 text-xs">
-              <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5">
+              <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5 text-sm">
                 <GraduationCap className="w-4 h-4 text-indigo-700" />
-                Capacitaciones y Cursos ({data.capacitaciones.length})
+                Capacitaciones y Cursos de {data.persona.nombre_completo} ({data.capacitaciones.length})
               </h4>
-              <form onSubmit={handleAddCapacitacion} className="grid grid-cols-2 gap-2 bg-slate-50 p-2.5 rounded-xl border">
-                <input value={capNombre} onChange={(e) => setCapNombre(e.target.value)} placeholder="Curso (ej. Inocuidad PrimusGFS 2026)" required className="col-span-2 rounded-lg border px-2 py-1 bg-white" />
-                <select value={capCat} onChange={(e) => setCapCat(e.target.value)} className="rounded-lg border px-2 py-1 bg-white">
+              <form
+                onSubmit={handleAddCapacitacion}
+                className="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-slate-50 p-3 rounded-xl border"
+              >
+                <input
+                  value={capNombre}
+                  onChange={(e) => setCapNombre(e.target.value)}
+                  placeholder="Curso (ej. Inocuidad PrimusGFS 2026)"
+                  required
+                  className="sm:col-span-2 rounded-lg border px-2.5 py-1.5 bg-white"
+                />
+                <select
+                  value={capCat}
+                  onChange={(e) => setCapCat(e.target.value)}
+                  className="rounded-lg border px-2.5 py-1.5 bg-white"
+                >
                   <option value="INOCUIDAD_PRIMUSGFS">Inocuidad PrimusGFS</option>
                   <option value="COSECHA_CALIDAD">Cosecha y Calidad</option>
                   <option value="SEGURIDAD_LOTO">Seguridad / LOTO</option>
                   <option value="MANEJO_CULTIVO">Manejo de Cultivo</option>
                   <option value="DC3_STPS">DC-3 STPS</option>
                 </select>
-                <input type="number" value={capCal} onChange={(e) => setCapCal(e.target.value)} placeholder="Calif. (0-100)" className="rounded-lg border px-2 py-1 bg-white" />
-                <input value={capFolio} onChange={(e) => setCapFolio(e.target.value)} placeholder="Folio constancia (opc.)" className="rounded-lg border px-2 py-1 bg-white" />
-                <button type="submit" className="rounded-lg bg-indigo-700 text-white font-bold">Registrar Curso</button>
+                <input
+                  type="number"
+                  value={capCal}
+                  onChange={(e) => setCapCal(e.target.value)}
+                  placeholder="Calif. (0-100)"
+                  className="rounded-lg border px-2.5 py-1.5 bg-white"
+                />
+                <input
+                  value={capFolio}
+                  onChange={(e) => setCapFolio(e.target.value)}
+                  placeholder="Folio constancia (opc.)"
+                  className="sm:col-span-2 rounded-lg border px-2.5 py-1.5 bg-white"
+                />
+                <button
+                  type="submit"
+                  className="sm:col-span-2 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white font-bold"
+                >
+                  Registrar Curso a {data.persona.nombre_completo.split(" ")[0]}
+                </button>
               </form>
-              <div className="space-y-1.5 max-h-48 overflow-y-auto">
+              <div className="space-y-1.5 max-h-60 overflow-y-auto">
                 {data.capacitaciones.map((c) => (
-                  <div key={c.id} className="p-2 rounded-lg bg-slate-50 border flex justify-between">
+                  <div key={c.id} className="p-2.5 rounded-lg bg-slate-50 border flex justify-between items-center">
                     <div>
                       <strong className="text-slate-900">{c.curso_nombre}</strong>
-                      <div className="text-[10px] text-slate-500">{c.categoria} · {c.fecha_curso} {c.constancia_folio ? `· Folio ${c.constancia_folio}` : ""}</div>
+                      <div className="text-[10px] text-slate-500">
+                        {c.categoria} · {c.fecha_curso}{" "}
+                        {c.constancia_folio ? `· Folio ${c.constancia_folio}` : ""}
+                      </div>
                     </div>
                     <span className="px-2 py-0.5 h-fit rounded-full bg-emerald-100 text-emerald-900 font-bold text-[10px]">
                       {c.estatus} {c.calificacion != null ? `(${c.calificacion})` : ""}
                     </span>
                   </div>
                 ))}
-                {data.capacitaciones.length === 0 && <p className="text-slate-400 text-center py-3">Sin capacitaciones registradas.</p>}
+                {data.capacitaciones.length === 0 && (
+                  <p className="text-slate-400 text-center py-4">Sin capacitaciones registradas para esta persona.</p>
+                )}
               </div>
             </div>
-          </div>
+          )}
 
           {/* Exámenes Contestados + Entrevistas Realizadas */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
-              <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5">
-                <BookOpen className="w-4 h-4 text-emerald-700" />
-                Exámenes y Baterías Contestadas ({data.examenes_resultados.length})
-              </h4>
-              {data.examenes_resultados.map((ex) => (
-                <div key={ex.id} className="p-2.5 rounded-xl bg-slate-50 border space-y-1">
-                  <div className="flex justify-between font-bold">
-                    <span>{ex.codigo} · {ex.prueba_nombre}</span>
-                    <span className="text-emerald-800">{ex.calificacion}/{ex.ponderacion_maxima} ({ex.resultado})</span>
-                  </div>
-                  {ex.observaciones && <div className="text-[11px] text-slate-600">{ex.observaciones}</div>}
-                </div>
-              ))}
-              {data.examenes_resultados.length === 0 && <p className="text-slate-400">Sin exámenes vinculados a esta persona.</p>}
-            </div>
-
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
-              <h4 className="font-extrabold text-slate-900">Entrevistas y Respuestas ({data.entrevistas.length})</h4>
-              {data.entrevistas.map((en) => (
-                <div key={en.id} className="p-2.5 rounded-xl bg-slate-50 border space-y-1.5">
-                  <div className="flex justify-between font-bold">
-                    <span>{en.nombre_paquete || "Entrevista"} ({en.fecha_entrevista})</span>
-                    <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-900 text-[10px]">
-                      VoBo: {en.vobo_estatus}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-600">Entrevistador: {en.entrevistador_nombre} · {en.recomendacion}</div>
-                  {(en.respuestas_json ?? []).map((qa, i) => (
-                    <div key={i} className="text-[11px] bg-white p-1.5 rounded border">
-                      <strong className="block text-slate-700">{qa.pregunta}</strong>
-                      <span className="text-slate-900">{qa.respuesta}</span>
+          {showReclutamiento && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
+                <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5 text-sm">
+                  <BookOpen className="w-4 h-4 text-emerald-700" />
+                  Exámenes y Baterías Contestadas ({data.examenes_resultados.length})
+                </h4>
+                {data.examenes_resultados.map((ex) => (
+                  <div key={ex.id} className="p-2.5 rounded-xl bg-slate-50 border space-y-1">
+                    <div className="flex justify-between font-bold">
+                      <span>
+                        {ex.codigo} · {ex.prueba_nombre}
+                      </span>
+                      <span className="text-emerald-800">
+                        {ex.calificacion}/{ex.ponderacion_maxima} ({ex.resultado})
+                      </span>
                     </div>
-                  ))}
-                </div>
-              ))}
-              {data.entrevistas.length === 0 && <p className="text-slate-400">Sin entrevistas registradas aún.</p>}
+                    {ex.observaciones && <div className="text-[11px] text-slate-600">{ex.observaciones}</div>}
+                  </div>
+                ))}
+                {data.examenes_resultados.length === 0 && (
+                  <p className="text-slate-400 py-4 text-center">Sin exámenes vinculados a esta persona.</p>
+                )}
+              </div>
+
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
+                <h4 className="font-extrabold text-slate-900 text-sm">
+                  Entrevistas y Respuestas ({data.entrevistas.length})
+                </h4>
+                {data.entrevistas.map((en) => (
+                  <div key={en.id} className="p-2.5 rounded-xl bg-slate-50 border space-y-1.5">
+                    <div className="flex justify-between font-bold">
+                      <span>
+                        {en.nombre_paquete || "Entrevista"} ({en.fecha_entrevista})
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-900 text-[10px]">
+                        VoBo: {en.vobo_estatus}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-600">
+                      Entrevistador: {en.entrevistador_nombre} · <strong>{en.recomendacion}</strong>
+                    </div>
+                    {(en.respuestas_json ?? []).map((qa, i) => (
+                      <div key={i} className="text-[11px] bg-white p-1.5 rounded border">
+                        <strong className="block text-slate-700">
+                          {i + 1}. {qa.pregunta}
+                        </strong>
+                        <span className="text-slate-900">→ {qa.respuesta}</span>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+                {data.entrevistas.length === 0 && (
+                  <p className="text-slate-400 py-4 text-center">Sin entrevistas registradas para esta persona.</p>
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </>
       )}
     </div>

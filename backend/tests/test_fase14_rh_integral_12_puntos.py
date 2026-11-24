@@ -145,3 +145,49 @@ async def test_fase14_rh_integral_12_puntos(async_client):
     deptos = {d["departamento"] for d in aut["por_departamento"]}
     assert "MANTENIMIENTO" in deptos
     assert "NORMATIVIDAD_INOCUIDAD" in deptos
+
+    # 9. Paquetes de entrevista: mínimo 10 preguntas por puesto y mínimo 5 contestadas para RECOMENDADO
+    r_paq = await async_client.get("/api/v1/rh/integral/entrevistas/paquetes", headers=headers)
+    assert r_paq.status_code == 200
+    paq_data = r_paq.json()
+    assert paq_data["minimo_preguntas_recomendado"] == 5
+    assert len(paq_data["paquetes"]) >= 1
+    first_paq = paq_data["paquetes"][0]
+    assert len(first_paq["preguntas_json"]) >= 10
+
+    r_sols = await async_client.get("/api/v1/rh/solicitudes", headers=headers)
+    if r_sols.status_code == 200 and r_sols.json().get("items"):
+        sid = r_sols.json()["items"][0]["id"]
+        # Menos de 5 respuestas con RECOMENDADO debe ser 422
+        r_ent_bad = await async_client.post(
+            "/api/v1/rh/integral/entrevistas/registrar",
+            headers=headers,
+            json={
+                "solicitud_id": sid,
+                "paquete_id": first_paq["id"],
+                "entrevistador_nombre": "Jefe RH Prueba",
+                "recomendacion": "RECOMENDADO",
+                "respuestas": [
+                    {"pregunta": first_paq["preguntas_json"][i], "respuesta": f"Respuesta {i+1}"}
+                    for i in range(4)
+                ],
+            },
+        )
+        assert r_ent_bad.status_code == 422
+
+        # 5 respuestas con RECOMENDADO debe pasar (201)
+        r_ent_ok = await async_client.post(
+            "/api/v1/rh/integral/entrevistas/registrar",
+            headers=headers,
+            json={
+                "solicitud_id": sid,
+                "paquete_id": first_paq["id"],
+                "entrevistador_nombre": "Jefe RH Prueba",
+                "recomendacion": "RECOMENDADO",
+                "respuestas": [
+                    {"pregunta": first_paq["preguntas_json"][i], "respuesta": f"Respuesta válida {i+1}"}
+                    for i in range(5)
+                ],
+            },
+        )
+        assert r_ent_ok.status_code == 201

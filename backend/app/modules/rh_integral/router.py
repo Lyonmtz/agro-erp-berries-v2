@@ -107,6 +107,94 @@ class VoBoEntrevistaIn(BaseModel):
     vobo_notas: Optional[str] = None
 
 
+class ActualizarPreguntasPaqueteIn(BaseModel):
+    preguntas: List[str] = Field(..., min_length=5, max_length=25)
+    criterios_aprobacion: Optional[str] = None
+
+
+MINIMO_PREGUNTAS_RECOMENDADO = 5
+
+PREGUNTAS_COMPLEMENTO_POR_AREA: Dict[str, List[str]] = {
+    "COSECHA": [
+        "¿Qué experiencia tienes cosechando berries (frambuesa, arándano, fresa) u otros cultivos delicados?",
+        "¿Cómo aseguras el trato cuidadoso de la fruta para evitar magulladuras y rechazo en empaque?",
+        "¿Conoces las reglas básicas de higiene e inocuidad en campo (lavado de manos, cero joyería, corte de uñas)?",
+        "¿Tienes disponibilidad para trabajar esquema multicultivo (ej. arándano en la mañana y frambuesa en la tarde) o cambiar entre culturales y cosecha?",
+        "¿Cómo te adaptas al pago por destajo (por caja) manteniendo la calidad exigida?",
+        "¿Qué haces si detectas fruta dañada, plaga o fruta en mal estado dentro del surco?",
+        "¿Tienes disponibilidad de horario en picos de cosecha y fines de semana?",
+        "¿Requieres transporte de personal o alojamiento en villas? ¿Desde qué comunidad te trasladas?",
+        "¿Cómo manejas el trabajo bajo temperaturas altas dentro de macrotúneles?",
+        "¿Has trabajado anteriormente en este rancho o con otra agrícola de berries? ¿Cuál fue el motivo de salida?",
+    ],
+    "PRODUCCION": [
+        "¿Qué experiencia tienes en labores culturales (poda, tutoreo, deshoje, raleo, trasplante) en invernadero o macrotúnel?",
+        "¿Conoces el manejo de sustratos (fibra de coco, macetas, bolis) y sistemas de riego por goteo?",
+        "¿Cómo identificas visualmente signos tempranos de plagas, enfermedades o estrés hídrico en la planta?",
+        "¿Qué protocolos de seguridad sigues cuando hay aplicaciones fitosanitarias o restricciones de reentrada (PHI)?",
+        "¿Cómo organizas tu jornada para cumplir metas diarias de líneas/túneles sin sacrificar calidad?",
+        "¿Tienes disposición para apoyar en cosecha durante semanas pico cuando la operación lo requiera?",
+        "¿Qué experiencia tienes registrando bitácoras o reportando incidencias al supervisor?",
+        "¿Cómo reaccionas ante correcciones técnicas de agronomía o cambios de instrucción en campo?",
+        "¿Cuentas con disponibilidad de horario y traslado puntual al inicio del turno?",
+        "¿Cuál consideras que ha sido tu mayor logro o aprendizaje en trabajos agrícolas anteriores?",
+    ],
+    "MANTENIMIENTO": [
+        "¿Qué experiencia práctica tienes en mantenimiento eléctrico, bombas de riego, plomería o soldadura?",
+        "¿Conoces y aplicas procedimientos de bloqueo y etiquetado (LOTO) antes de intervenir equipos?",
+        "¿Cómo diagnosticas una falla en un cabezal de fertirrigación, bomba o tablero eléctrico?",
+        "¿Qué experiencia tienes en mantenimiento preventivo vs. correctivo y uso de órdenes de trabajo?",
+        "¿Has trabajado con estructuras de macrotúneles, plásticos, mallas o cuartos fríos?",
+        "¿Cómo priorizas varias fallas urgentes cuando producción y empaque piden atención al mismo tiempo?",
+        "¿Qué equipo de protección personal (EPP) consideras indispensable para trabajos eléctricos o en altura?",
+        "¿Sabes llevar control de refacciones, herramienta a cargo y requisiciones de almacén?",
+        "¿Tienes disponibilidad para guardias o atención de emergencias fuera de horario en temporada pico?",
+        "¿Cuéntanos de una falla compleja que resolviste y cómo evitaste que volviera a ocurrir?",
+    ],
+    "ADMINISTRATIVO": [
+        "¿Qué experiencia tienes en puestos administrativos, operativos o de liderazgo en agroindustria o empresas similares?",
+        "¿Cómo manejas indicadores (KPIs), presupuestos y control de costos en tu área de responsabilidad?",
+        "¿Qué herramientas digitales, ERP, Excel o reportes manejas y a qué nivel?",
+        "¿Describe una situación difícil con personal a tu cargo o clientes internos y cómo la resolviste?",
+        "¿Cómo aseguras el cumplimiento de normas legales, fiscales, laborales o de inocuidad (PrimusGFS/LFT)?",
+        "¿Cómo organizas tus prioridades durante semanas de alta carga operativa (cierres de nómina, auditorías, picos de embarque)?",
+        "¿Qué controles implementas para evitar errores, fugas de información o retrasos en entregas?",
+        "¿Cómo te comunicas y coordinas con áreas operativas de campo, empaque y dirección?",
+        "¿Qué esperas lograr en los primeros 90 días si te integras al equipo?",
+        "¿Cuál fue tu motivo de salida en tus últimos dos empleos y qué referencias podemos validar?",
+    ],
+}
+
+PREGUNTAS_GENERALES_DEFAULT: List[str] = [
+    "¿Cuál es tu experiencia previa relacionada con este puesto?",
+    "¿Qué conoces sobre las reglas de inocuidad, seguridad e higiene en el trabajo?",
+    "¿Cuál es tu disponibilidad de horario, turnos y traslado al centro de trabajo?",
+    "¿Cómo manejas el trabajo en equipo y el seguimiento de instrucciones de tu supervisor?",
+    "¿Cómo reaccionas bajo presión en semanas de alta demanda operativa?",
+    "¿Has tenido alguna situación de conflicto en un empleo anterior y cómo la resolviste?",
+    "¿Qué te motiva a postularte a esta empresa y qué buscas en el puesto?",
+    "¿Qué habilidades técnicas o prácticas consideras que son tu mayor fortaleza?",
+    "¿Qué áreas de oportunidad reconoces que te gustaría mejorar o capacitar?",
+    "¿Cuál fue el motivo de salida de tu empleo anterior y cuándo podrías iniciar?",
+]
+
+
+def _asegurar_minimo_10_preguntas(area_funcional: Optional[str], existentes: Any) -> List[str]:
+    base = [str(x).strip() for x in (existentes or []) if str(x).strip()]
+    if len(base) >= 10:
+        return base
+    area_key = (area_funcional or "").strip().upper()
+    pool = PREGUNTAS_COMPLEMENTO_POR_AREA.get(area_key, PREGUNTAS_GENERALES_DEFAULT)
+    existentes_lower = {q.lower() for q in base}
+    for q in pool + PREGUNTAS_GENERALES_DEFAULT:
+        if len(base) >= 10:
+            break
+        if q.lower() not in existentes_lower:
+            base.append(q)
+            existentes_lower.add(q.lower())
+    return base
+
+
 class SalarioMinimoIn(BaseModel):
     anio: int = Field(..., ge=2024, le=2035)
     zona: str = Field("RESTO_DEL_PAIS", max_length=40)
@@ -650,20 +738,25 @@ async def listar_paquetes_entrevista(
     actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
     db: AsyncSession = Depends(get_db),
 ):
-    paquetes = [
-        dict(r._mapping)
-        for r in await db.execute(
-            text(
-                """
-                SELECT id, codigo, area_funcional, nombre_paquete, requiere_vobo_direccion,
-                       preguntas_json, criterios_aprobacion
-                FROM rh_paquetes_entrevista_puesto
-                WHERE activo = TRUE
-                ORDER BY id
-                """
-            )
+    paquetes = []
+    for r in await db.execute(
+        text(
+            """
+            SELECT id, codigo, area_funcional, nombre_paquete, requiere_vobo_direccion,
+                   preguntas_json, criterios_aprobacion
+            FROM rh_paquetes_entrevista_puesto
+            WHERE activo = TRUE
+            ORDER BY id
+            """
         )
-    ]
+    ):
+        item = dict(r._mapping)
+        item["preguntas_json"] = _asegurar_minimo_10_preguntas(
+            item.get("area_funcional"), item.get("preguntas_json")
+        )
+        item["minimo_preguntas_recomendado"] = MINIMO_PREGUNTAS_RECOMENDADO
+        paquetes.append(item)
+
     entrevistas = [
         dict(r._mapping)
         for r in await db.execute(
@@ -683,7 +776,55 @@ async def listar_paquetes_entrevista(
             )
         )
     ]
-    return {"paquetes": paquetes, "entrevistas": entrevistas}
+    return {
+        "minimo_preguntas_recomendado": MINIMO_PREGUNTAS_RECOMENDADO,
+        "paquetes": paquetes,
+        "entrevistas": entrevistas,
+    }
+
+
+@router.put("/entrevistas/paquetes/{paquete_id}/preguntas")
+async def actualizar_preguntas_paquete(
+    paquete_id: int,
+    data: ActualizarPreguntasPaqueteIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    limpias = [p.strip() for p in data.preguntas if p.strip()]
+    if len(limpias) < MINIMO_PREGUNTAS_RECOMENDADO:
+        raise HTTPException(
+            status_code=422,
+            detail=f"El paquete de entrevista debe tener al menos {MINIMO_PREGUNTAS_RECOMENDADO} preguntas.",
+        )
+    row = (
+        await db.execute(
+            text(
+                """
+                UPDATE rh_paquetes_entrevista_puesto
+                   SET preguntas_json = CAST(:pregs AS JSONB),
+                       criterios_aprobacion = COALESCE(:crit, criterios_aprobacion)
+                 WHERE id = :pid
+                RETURNING id, codigo, area_funcional, nombre_paquete, requiere_vobo_direccion,
+                          preguntas_json, criterios_aprobacion
+                """
+            ),
+            {
+                "pid": paquete_id,
+                "pregs": json.dumps(limpias, ensure_ascii=False),
+                "crit": data.criterios_aprobacion.strip() if data.criterios_aprobacion else None,
+            },
+        )
+    ).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Paquete de entrevista no encontrado.")
+    updated = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_integral", accion="ACTUALIZAR_PREGUNTAS_PAQUETE_ENTREVISTA",
+        tipo_entidad="rh_paquetes_entrevista_puesto", id_entidad=str(paquete_id),
+        datos_despues={"total_preguntas": len(limpias)},
+    )
+    await db.commit()
+    return updated
 
 
 @router.post("/entrevistas/registrar", status_code=status.HTTP_201_CREATED)
@@ -693,6 +834,19 @@ async def registrar_entrevista_candidato(
     db: AsyncSession = Depends(get_db),
 ):
     sid = _uuid(data.solicitud_id, "solicitud_id")
+    contestadas = [
+        r
+        for r in data.respuestas
+        if r.respuesta.strip() and r.respuesta.strip().lower() not in {"sin observaciones", "n/a", "na", "-"}
+    ]
+    if data.recomendacion == "RECOMENDADO" and len(contestadas) < MINIMO_PREGUNTAS_RECOMENDADO:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Para emitir dictamen RECOMENDADO se requieren al menos {MINIMO_PREGUNTAS_RECOMENDADO} "
+                f"preguntas contestadas (actualmente {len(contestadas)})."
+            ),
+        )
     row = (
         await db.execute(
             text(

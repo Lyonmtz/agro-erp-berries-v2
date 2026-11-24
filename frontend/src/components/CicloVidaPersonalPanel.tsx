@@ -105,11 +105,19 @@ interface Props {
   trabajadores: TrabajadorLite[];
   empresas?: EmpresaTropicalizada[];
   mode: "alta_induccion" | "movimientos" | "incidencias" | "baja_formal";
+  selectedRelId?: string;
   onRefreshPlantilla: () => Promise<void>;
 }
 
-export function CicloVidaPersonalPanel({ session, trabajadores, empresas = [], mode, onRefreshPlantilla }: Props) {
-  const [selectedRelId, setSelectedRelId] = useState("");
+export function CicloVidaPersonalPanel({
+  session,
+  trabajadores,
+  empresas = [],
+  mode,
+  selectedRelId: controlledRelId,
+  onRefreshPlantilla,
+}: Props) {
+  const [selectedRelId, setSelectedRelId] = useState(controlledRelId || "");
   const [puestos, setPuestos] = useState<PuestoCatalogo[]>([]);
   const [kardex, setKardex] = useState<ResumenCicloVida | null>(null);
 
@@ -158,10 +166,12 @@ export function CicloVidaPersonalPanel({ session, trabajadores, empresas = [], m
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!selectedRelId && trabajadores.length > 0) {
+    if (controlledRelId) {
+      setSelectedRelId(controlledRelId);
+    } else if (!selectedRelId && trabajadores.length > 0) {
       setSelectedRelId(trabajadores[0].relacion_id);
     }
-  }, [trabajadores, selectedRelId]);
+  }, [controlledRelId, trabajadores, selectedRelId]);
 
   const loadCatalogo = useCallback(async () => {
     try {
