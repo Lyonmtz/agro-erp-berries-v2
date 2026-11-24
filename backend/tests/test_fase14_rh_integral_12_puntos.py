@@ -191,3 +191,33 @@ async def test_fase14_rh_integral_12_puntos(async_client):
             },
         )
         assert r_ent_ok.status_code == 201
+
+        # 10. Exámenes psicométricos libres + configuración por puesto + aplicación en línea
+        r_cat = await async_client.get("/api/v1/rh/psicometria/catalogo", headers=headers)
+        assert r_cat.status_code == 200
+        assert r_cat.json()["count"] == 6
+
+        r_cfg = await async_client.get("/api/v1/rh/psicometria/config-puestos", headers=headers)
+        assert r_cfg.status_code == 200
+        assert len(r_cfg.json()["puestos"]) >= 1
+
+        r_cand_psi = await async_client.get(f"/api/v1/rh/psicometria/candidato/{sid}", headers=headers)
+        assert r_cand_psi.status_code == 200
+        ex_list = r_cand_psi.json()["examenes_puesto"]
+        assert len(ex_list) >= 1
+        ex_test = ex_list[0]
+        r_aplic = await async_client.post(
+            "/api/v1/rh/psicometria/aplicar",
+            headers=headers,
+            json={
+                "solicitud_id": sid,
+                "examen_codigo": ex_test["codigo"],
+                "respuestas": [
+                    {"reactivo_id": r["id"], "opcion_index": 0}
+                    for r in ex_test["reactivos_json"]
+                ],
+            },
+        )
+        assert r_aplic.status_code == 201
+        assert r_aplic.json()["porcentaje"] >= 0
+        assert r_aplic.json()["resultado"] in {"APTO", "APTO_CON_OBSERVACIONES", "NO_APTO"}

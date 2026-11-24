@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Award,
   BadgeDollarSign,
+  Brain,
   Briefcase,
   CheckCircle2,
   Download,
@@ -24,6 +25,7 @@ import { PersonalTabuladorPanel } from "./PersonalTabuladorPanel";
 import { RhCapacitacionPanel } from "./RhCapacitacionPanel";
 import { RhEntrevistasPerfilesPanel } from "./RhEntrevistasPerfilesPanel";
 import { RhPerfilesPuestoPanel } from "./RhPerfilesPuestoPanel";
+import { RhPsicometriaPanel } from "./RhPsicometriaPanel";
 
 interface Props {
   session: AuthSession;
@@ -127,7 +129,7 @@ interface PlantillaRh {
   fuente_documento: string | null;
 }
 
-type SubView = "pipeline" | "entrevistas" | "perfiles" | "personal" | "capacitacion" | "presupuestos" | "plantillas";
+type SubView = "pipeline" | "psicometria" | "entrevistas" | "perfiles" | "personal" | "capacitacion" | "presupuestos" | "plantillas";
 
 const DOC_STATUSES = ["PENDIENTE", "RECIBIDO", "VALIDADO", "NO_APLICA"] as const;
 const ESTADOS = [
@@ -478,6 +480,17 @@ export function RhRecruitmentView({ session }: Props) {
             Reclutamiento &amp; QR
           </button>
           <button
+            onClick={() => setSubView("psicometria")}
+            className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+              subView === "psicometria"
+                ? "bg-emerald-800 text-white"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            <Brain className="w-4 h-4" />
+            Exámenes Psicométricos
+          </button>
+          <button
             onClick={() => setSubView("entrevistas")}
             className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
               subView === "entrevistas"
@@ -565,6 +578,8 @@ export function RhRecruitmentView({ session }: Props) {
         <PersonalTabuladorPanel session={session} scope="presupuestos_empresa" />
       ) : subView === "capacitacion" ? (
         <RhCapacitacionPanel session={session} />
+      ) : subView === "psicometria" ? (
+        <RhPsicometriaPanel session={session} initialSolicitudId={selectedId} />
       ) : subView === "entrevistas" ? (
         <RhEntrevistasPerfilesPanel session={session} />
       ) : subView === "perfiles" ? (
@@ -733,17 +748,26 @@ export function RhRecruitmentView({ session }: Props) {
                         </div>
                       )}
                     </div>
-                    <select
-                      value={detalle.solicitud.estado}
-                      onChange={(e) => void handleChangeEstado(e.target.value)}
-                      className="rounded-lg border border-emerald-400 px-2.5 py-1.5 text-xs font-bold bg-emerald-50 text-emerald-950"
-                    >
-                      {ESTADOS.map((es) => (
-                        <option key={es} value={es}>
-                          {es}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSubView("psicometria")}
+                        className="px-2.5 py-1.5 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold inline-flex items-center gap-1"
+                      >
+                        <Brain className="w-3.5 h-3.5" /> Psicométricos
+                      </button>
+                      <select
+                        value={detalle.solicitud.estado}
+                        onChange={(e) => void handleChangeEstado(e.target.value)}
+                        className="rounded-lg border border-emerald-400 px-2.5 py-1.5 text-xs font-bold bg-emerald-50 text-emerald-950"
+                      >
+                        {ESTADOS.map((es) => (
+                          <option key={es} value={es}>
+                            {es}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
 
                   {/* Perfil Completo de Evaluación del Prospecto */}

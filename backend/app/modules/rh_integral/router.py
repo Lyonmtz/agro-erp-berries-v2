@@ -360,6 +360,7 @@ async def obtener_ficha_360_persona(
     sol_ids = [s["solicitud_id"] for s in solicitudes]
     examenes: List[Dict[str, Any]] = []
     entrevistas: List[Dict[str, Any]] = []
+    psicometricos: List[Dict[str, Any]] = []
     if sol_ids:
         examenes = [
             dict(r._mapping)
@@ -397,6 +398,25 @@ async def obtener_ficha_360_persona(
                 {"sids": sol_ids},
             )
         ]
+        psicometricos = [
+            dict(r._mapping)
+            for r in await db.execute(
+                text(
+                    """
+                    SELECT a.id::text, e.codigo AS examen_codigo, e.nombre AS examen_nombre,
+                           e.categoria, a.puntaje_total::float, a.puntaje_maximo::float,
+                           a.porcentaje::float, a.dimensiones_json, a.resultado,
+                           a.interpretacion_automatica, a.respuestas_json, a.aplicado_en::text
+                    FROM rh_aplicaciones_psicometricas a
+                    JOIN rh_examenes_psicometricos e ON e.id = a.examen_id
+                    WHERE a.relacion_laboral_id = CAST(:rid AS UUID)
+                       OR a.solicitud_id::text = ANY(:sids)
+                    ORDER BY a.aplicado_en DESC
+                    """
+                ),
+                {"rid": rid, "sids": sol_ids},
+            )
+        ]
 
     return {
         "persona": dict(persona),
@@ -407,6 +427,7 @@ async def obtener_ficha_360_persona(
         "solicitudes": solicitudes,
         "examenes_resultados": examenes,
         "entrevistas": entrevistas,
+        "psicometricos": psicometricos,
     }
 
 

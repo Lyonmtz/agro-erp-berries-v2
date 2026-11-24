@@ -95,6 +95,19 @@ export interface Ficha360Data {
     folio_referencia: string | null;
     motivo_detalle: string;
   }>;
+  psicometricos?: Array<{
+    id: string;
+    examen_codigo: string;
+    examen_nombre: string;
+    categoria: string;
+    puntaje_total: number;
+    puntaje_maximo: number;
+    porcentaje: number;
+    dimensiones_json: Record<string, number>;
+    resultado: string;
+    interpretacion_automatica: string;
+    aplicado_en: string;
+  }>;
 }
 
 export const DOC_TYPES = [
@@ -645,9 +658,47 @@ export function RhFicha360Panel({
             </div>
           )}
 
-          {/* Exámenes Contestados + Entrevistas Realizadas */}
+          {/* Exámenes Psicométricos + Baterías Técnicas + Entrevistas Realizadas */}
           {showReclutamiento && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+            <div className="space-y-4 text-xs">
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
+                <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5 text-sm">
+                  <BookOpen className="w-4 h-4 text-indigo-700" />
+                  Exámenes Psicométricos Aplicados ({data.psicometricos?.length ?? 0})
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {(data.psicometricos ?? []).map((ps) => (
+                    <div key={ps.id} className="p-3 rounded-xl bg-slate-50 border space-y-1.5">
+                      <div className="flex justify-between items-center gap-2 font-bold">
+                        <span className="text-slate-900">
+                          {ps.examen_codigo} · {ps.examen_nombre}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px]">
+                          {ps.porcentaje}% ({ps.resultado})
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-700">{ps.interpretacion_automatica}</p>
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {Object.entries(ps.dimensiones_json ?? {}).map(([dim, pct]) => (
+                          <span
+                            key={dim}
+                            className="px-2 py-0.5 rounded bg-white border text-[10px] font-bold text-slate-700"
+                          >
+                            {dim}: {pct}%
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                  {(data.psicometricos?.length ?? 0) === 0 && (
+                    <p className="col-span-full text-slate-400 py-3 text-center">
+                      Sin exámenes psicométricos aplicados a esta persona todavía.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
                 <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5 text-sm">
                   <BookOpen className="w-4 h-4 text-emerald-700" />
@@ -701,6 +752,7 @@ export function RhFicha360Panel({
                 {data.entrevistas.length === 0 && (
                   <p className="text-slate-400 py-4 text-center">Sin entrevistas registradas para esta persona.</p>
                 )}
+              </div>
               </div>
             </div>
           )}
