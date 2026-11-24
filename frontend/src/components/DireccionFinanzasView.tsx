@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import type { AuthSession, CachedCatalogs } from "../types";
+import { CostosCiclo17Panel } from "./CostosCiclo17Panel";
 import { ExecutiveFinanceView } from "./ExecutiveFinanceView";
 import { LiquidacionesPanel } from "./LiquidacionesPanel";
 import { OfficePanelView } from "./OfficePanelView";
@@ -65,7 +66,7 @@ interface SimulacionRes {
   moneda: string;
 }
 
-type SubTab = "resumen" | "liquidaciones" | "presupuesto" | "oficina";
+type SubTab = "resumen" | "costos_17" | "liquidaciones" | "presupuesto" | "oficina";
 
 export function DireccionFinanzasView({
   session,
@@ -157,6 +158,17 @@ export function DireccionFinanzasView({
         >
           <TrendingUp className="w-4 h-4" />
           Resumen Ejecutivo
+        </button>
+        <button
+          onClick={() => setSubTab("costos_17")}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "costos_17"
+              ? "bg-emerald-900 text-white shadow-sm"
+              : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <Calculator className="w-4 h-4" />
+          Costos 17 Capítulos y Utilidad
         </button>
         <button
           onClick={() => setSubTab("liquidaciones")}
@@ -387,6 +399,7 @@ export function DireccionFinanzasView({
         </div>
       )}
 
+      {subTab === "costos_17" && <CostosCiclo17Panel session={session} />}
       {subTab === "liquidaciones" && (
         <LiquidacionesPanel
           session={session}

@@ -28,6 +28,7 @@ import { AumentosFiniquitoExpedientePanel } from "./AumentosFiniquitoExpedienteP
 import { CicloVidaPersonalPanel } from "./CicloVidaPersonalPanel";
 import { IndustriaMultiEmpresaPanel, type EmpresaTropicalizada } from "./IndustriaMultiEmpresaPanel";
 import { DOC_LABELS, DOC_TYPES, RhFicha360Panel, type Ficha360Data } from "./RhFicha360Panel";
+import { RhOrganigramaCostosPanel } from "./RhOrganigramaCostosPanel";
 import { RhPresupuestoFiniquitoPanel } from "./RhPresupuestoFiniquitoPanel";
 
 interface TrabajadorRow {
@@ -65,7 +66,7 @@ type PersonSubTab =
   | "movimientos_actas"
   | "baja_finiquito";
 
-type EnterpriseSubTab = "presupuesto_finiquito" | "tabulador_sueldos" | "aumentos" | "industrias";
+type EnterpriseSubTab = "presupuesto_finiquito" | "organigrama_costos" | "tabulador_sueldos" | "aumentos" | "industrias";
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -272,6 +273,7 @@ export function PersonalTabuladorPanel({
           {(
             [
               { id: "presupuesto_finiquito", label: "Plantilla Autorizada, CONASAMI y Proyector Finiquitos (Individual y Lote)" },
+              { id: "organigrama_costos", label: "Organigrama con Costos (IMSS ×1.31 / Efectivo ×1.07)" },
               { id: "tabulador_sueldos", label: "Tabulador de Sueldos (10 niveles)" },
               { id: "aumentos", label: "Políticas y Cálculo de Aumentos" },
               { id: "industrias", label: "Multi-Empresa e Industrias" },
@@ -291,6 +293,9 @@ export function PersonalTabuladorPanel({
 
         {enterpriseTab === "presupuesto_finiquito" && (
           <RhPresupuestoFiniquitoPanel session={session} trabajadores={trabajadores} />
+        )}
+        {enterpriseTab === "organigrama_costos" && (
+          <RhOrganigramaCostosPanel session={session} />
         )}
         {enterpriseTab === "industrias" && (
           <IndustriaMultiEmpresaPanel session={session} onCompaniesChanged={loadAll} />
