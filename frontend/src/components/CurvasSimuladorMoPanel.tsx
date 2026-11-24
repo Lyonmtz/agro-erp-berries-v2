@@ -40,7 +40,7 @@ const CROP_PRESETS: Record<string, CropPreset> = {
   },
   ARAND: {
     label: "Arándano Azra Blue (18 sem)",
-    kgPorPlanta: 2.35,
+    kgPorPlanta: 1.0,
     kgPorCaja: 2.04,
     cajasPorCortadorDia: 20,
     semanaInicio: 48,
@@ -48,7 +48,7 @@ const CROP_PRESETS: Record<string, CropPreset> = {
   },
   FRESA: {
     label: "Fresa Victor (20 sem)",
-    kgPorPlanta: 0.88,
+    kgPorPlanta: 0.65,
     kgPorCaja: 3.63,
     cajasPorCortadorDia: 14,
     semanaInicio: 44,
@@ -98,6 +98,18 @@ export function CurvasSimuladorMoPanel({
   const [plazasAutorizadas, setPlazasAutorizadas] = useState<number>(0);
   const [costoSemanalFijoAutorizado, setCostoSemanalFijoAutorizado] = useState<number>(0);
   const [hoveredWeek, setHoveredWeek] = useState<number | null>(null);
+  const [selectedModCodes, setSelectedModCodes] = useState<string[] | null>(null);
+
+  // Filtrar estrictamente los módulos del cultivo activo (nunca mezclar plantas de los 3 cultivos)
+  const modulosDelCultivo = useMemo(
+    () => modulos.filter((m) => m.cultivo_codigo === presetKey),
+    [modulos, presetKey]
+  );
+
+  const modulosActivos = useMemo(() => {
+    if (!selectedModCodes) return modulosDelCultivo;
+    return modulosDelCultivo.filter((m) => selectedModCodes.includes(m.modulo_codigo));
+  }, [modulosDelCultivo, selectedModCodes]);
 
   // Sincronizar preset si cambia el filtro superior de cultivo
   useEffect(() => {
@@ -140,6 +152,7 @@ export function CurvasSimuladorMoPanel({
   const applyPreset = (key: string) => {
     const p = CROP_PRESETS[key] ?? CROP_PRESETS.FRAMB;
     setPresetKey(key);
+    setSelectedModCodes(null);
     setKgPorPlanta(p.kgPorPlanta);
     setKgPorCaja(p.kgPorCaja);
     setCajasPorCortadorDia(p.cajasPorCortadorDia);
@@ -147,15 +160,25 @@ export function CurvasSimuladorMoPanel({
     setCurvaWeights([...p.curvaPct]);
   };
 
+  const toggleModulo = (cod: string) => {
+    const current = selectedModCodes ?? modulosDelCultivo.map((m) => m.modulo_codigo);
+    if (current.includes(cod)) {
+      if (current.length === 1) return; // dejar al menos 1 módulo
+      setSelectedModCodes(current.filter((c) => c !== cod));
+    } else {
+      setSelectedModCodes([...current, cod]);
+    }
+  };
+
   const plantasBase = useMemo(() => {
-    const sum = modulos.reduce((acc, m) => acc + (m.plantas_totales ?? 0), 0);
+    const sum = modulosActivos.reduce((acc, m) => acc + (m.plantas_totales ?? 0), 0);
     return sum > 0 ? sum : 66000;
-  }, [modulos]);
+  }, [modulosActivos]);
 
   const cajasPorTarima = useMemo(() => {
-    const first = modulos.find((m) => m.cajas_por_tarima > 0);
+    const first = modulosActivos.find((m) => m.cajas_por_tarima > 0);
     return first?.cajas_por_tarima ?? 240;
-  }, [modulos]);
+  }, [modulosActivos]);
 
   const rows: WeekRow[] = useMemo(() => {
     const weightSum = curvaWeights.reduce((a, b) => a + Math.max(0, b), 0) || 1;
@@ -225,13 +248,13 @@ export function CurvasSimuladorMoPanel({
   const maxCajas = Math.max(...rows.map((r) => r.cajasSemana), 1);
   const maxMo = Math.max(...rows.map((r) => r.totalManoObra), plantillaActiva, 1);
 
-  // Construir polilínea SVG para curva de cosecha
-  const harvestChartW = 760;
-  const harvestChartH = 210;
-  const padL = 46;
-  const padR = 16;
-  const padT = 18;
-  const padB = 28;
+  // Construir polilínea SVG para curva de cosecha (ancho completo, tipografía grande y legible)
+  const harvestChartW = 1120;
+  const harvestChartH = 320;
+  const padL = 72;
+  const padR = 24;
+  const padT = 36;
+  const padB = 42;
   const plotW = harvestChartW - padL - padR;
   const plotH = harvestChartH - padT - padB;
   const stepX = rows.length > 0 ? plotW / rows.length : plotW;
@@ -266,8 +289,9 @@ export function CurvasSimuladorMoPanel({
               Curvas de Cosecha y Simulador de Mano de Obra por Semana
             </h3>
             <p className="text-xs text-slate-500">
-              Calculado dinámicamente sobre <strong>{plantasBase.toLocaleString("es-MX")} plantas</strong> en{" "}
-              <strong>{modulos.length} módulos</strong> seleccionados · Estiba {cajasPorTarima} cajas/tarima.
+              Calculado solo sobre <strong>{plantasBase.toLocaleString("es-MX")} plantas</strong> en{" "}
+              <strong>{modulosActivos.length} de {modulosDelCultivo.length} módulos de {presetKey}</strong> · Total{" "}
+              <strong>{Math.round(plantasBase * kgPorPlanta).toLocaleString("es-MX")} kg</strong> · Estiba {cajasPorTarima} cajas/tarima.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -321,8 +345,57 @@ export function CurvasSimuladorMoPanel({
           </div>
         </div>
 
+        {/* Selector de módulos del cultivo activo */}
+        {modulosDelCultivo.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="font-bold text-slate-600 mr-1">Módulos incluidos ({presetKey}):</span>
+            <button
+              type="button"
+              onClick={() => setSelectedModCodes(null)}
+              className={`px-2 py-0.5 rounded-lg font-bold border ${
+                !selectedModCodes
+                  ? "bg-emerald-800 text-white border-emerald-900"
+                  : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
+              }`}
+            >
+              Todos ({modulosDelCultivo.length})
+            </button>
+            {modulosDelCultivo.map((m) => {
+              const active = !selectedModCodes || selectedModCodes.includes(m.modulo_codigo);
+              return (
+                <button
+                  key={m.modulo_codigo}
+                  type="button"
+                  onClick={() => toggleModulo(m.modulo_codigo)}
+                  className={`px-2 py-0.5 rounded-lg font-bold border transition ${
+                    active
+                      ? "bg-emerald-50 text-emerald-900 border-emerald-400"
+                      : "bg-slate-100 text-slate-400 border-slate-200 line-through"
+                  }`}
+                >
+                  {m.modulo_nombre} ({(m.plantas_totales ?? 0).toLocaleString("es-MX")} pl.)
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* Parámetros del Simulador */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2.5 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
+          <label className="space-y-1">
+            <span className="font-bold text-emerald-800 block">Meta Total Kg</span>
+            <input
+              type="number"
+              step="1000"
+              min={1000}
+              value={Math.round(plantasBase * kgPorPlanta)}
+              onChange={(e) => {
+                const kgTot = Math.max(1000, Number(e.target.value) || 1000);
+                setKgPorPlanta(Number((kgTot / Math.max(1, plantasBase)).toFixed(4)));
+              }}
+              className="w-full rounded-lg border border-emerald-400 px-2 py-1.5 bg-white font-mono font-bold text-emerald-950"
+            />
+          </label>
           <label className="space-y-1">
             <span className="font-bold text-slate-600 block">Kg / Planta</span>
             <input
@@ -460,30 +533,35 @@ export function CurvasSimuladorMoPanel({
         </div>
       </div>
 
-      {/* GRÁFICOS EN PARALELO: Curva de Cosecha + Demanda de Mano de Obra */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+      {/* GRÁFICOS APILADOS VERTICALMENTE (UNO ARRIBA DEL OTRO, ANCHO COMPLETO Y NÚMEROS GRANDES) */}
+      <div className="space-y-5">
         {/* Gráfico 1: Curva de Potencial de Cosecha */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2">
-          <div className="flex items-center justify-between">
-            <h4 className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
-              <BarChart3 className="w-4 h-4 text-emerald-700" />
-              Curva Semanal de Potencial de Cosecha (Cajas)
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+              <BarChart3 className="w-5 h-5 text-emerald-700" />
+              Curva Semanal de Potencial de Cosecha (Cajas) — {CROP_PRESETS[presetKey]?.label ?? presetKey}
             </h4>
-            {hoveredWeek !== null && rows[hoveredWeek] && (
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-950">
-                {rows[hoveredWeek].semanaLabel}: {rows[hoveredWeek].cajasSemana.toLocaleString("es-MX")} cajas ({rows[hoveredWeek].tarimasSemana} tar.)
+            {hoveredWeek !== null && rows[hoveredWeek] ? (
+              <span className="text-xs font-bold px-3 py-1 rounded-lg bg-emerald-100 text-emerald-950">
+                {rows[hoveredWeek].semanaLabel}: {rows[hoveredWeek].cajasSemana.toLocaleString("es-MX")} cajas ·{" "}
+                {rows[hoveredWeek].kgSemana.toLocaleString("es-MX")} kg ({rows[hoveredWeek].tarimasSemana} tar.)
+              </span>
+            ) : (
+              <span className="text-xs font-semibold text-slate-500">
+                Total: {summary.totalKg.toLocaleString("es-MX")} kg ({summary.totalCajas.toLocaleString("es-MX")} cajas)
               </span>
             )}
           </div>
           <div className="overflow-x-auto">
-            <svg viewBox={`0 0 ${harvestChartW} ${harvestChartH}`} className="w-full min-w-[500px] h-56">
+            <svg viewBox={`0 0 ${harvestChartW} ${harvestChartH}`} className="w-full min-w-[780px] h-80">
               {/* Líneas guía horizontales */}
               {[0.25, 0.5, 0.75, 1].map((frac) => {
                 const y = padT + plotH - frac * plotH;
                 return (
                   <g key={frac}>
-                    <line x1={padL} y1={y} x2={harvestChartW - padR} y2={y} stroke="#e2e8f0" strokeDasharray="3 3" />
-                    <text x={padL - 6} y={y + 3} textAnchor="end" fontSize="9" fill="#64748b">
+                    <line x1={padL} y1={y} x2={harvestChartW - padR} y2={y} stroke="#e2e8f0" strokeDasharray="4 4" />
+                    <text x={padL - 10} y={y + 5} textAnchor="end" fontSize="13" fontWeight="600" fill="#475569">
                       {Math.round(maxCajas * frac).toLocaleString("es-MX")}
                     </text>
                   </g>
@@ -491,11 +569,11 @@ export function CurvasSimuladorMoPanel({
               })}
 
               {/* Área sombreada */}
-              <polygon points={areaPoints} fill="rgba(16, 185, 129, 0.16)" />
+              <polygon points={areaPoints} fill="rgba(16, 185, 129, 0.14)" />
 
-              {/* Barras */}
+              {/* Barras + etiquetas de valor arriba de cada barra */}
               {rows.map((r, i) => {
-                const barW = Math.max(10, stepX * 0.58);
+                const barW = Math.max(18, stepX * 0.6);
                 const x = padL + i * stepX + (stepX - barW) / 2;
                 const h = (r.cajasSemana / maxCajas) * plotH;
                 const y = padT + plotH - h;
@@ -512,17 +590,27 @@ export function CurvasSimuladorMoPanel({
                       y={y}
                       width={barW}
                       height={h}
-                      rx={4}
+                      rx={5}
                       fill={isPeak ? "#d97706" : hoveredWeek === i ? "#047857" : "#10b981"}
-                      opacity={0.85}
+                      opacity={0.88}
                     />
                     <text
                       x={padL + i * stepX + stepX / 2}
-                      y={harvestChartH - 8}
+                      y={Math.max(16, y - 8)}
                       textAnchor="middle"
-                      fontSize="9"
-                      fontWeight={isPeak ? "bold" : "normal"}
-                      fill={isPeak ? "#b45309" : "#475569"}
+                      fontSize="12"
+                      fontWeight="700"
+                      fill={isPeak ? "#b45309" : "#064e3b"}
+                    >
+                      {r.cajasSemana.toLocaleString("es-MX")}
+                    </text>
+                    <text
+                      x={padL + i * stepX + stepX / 2}
+                      y={harvestChartH - 12}
+                      textAnchor="middle"
+                      fontSize="13"
+                      fontWeight="700"
+                      fill={isPeak ? "#b45309" : "#334155"}
                     >
                       {r.semanaLabel}
                     </text>
@@ -531,38 +619,38 @@ export function CurvasSimuladorMoPanel({
               })}
 
               {/* Línea de curva */}
-              <polyline fill="none" stroke="#065f46" strokeWidth="2.5" points={linePoints} />
+              <polyline fill="none" stroke="#065f46" strokeWidth="3" points={linePoints} />
             </svg>
           </div>
         </div>
 
         {/* Gráfico 2: Demanda Semanal de Mano de Obra vs Plantilla Actual */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-1">
-            <h4 className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
-              <Users className="w-4 h-4 text-indigo-700" />
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+              <Users className="w-5 h-5 text-indigo-700" />
               Demanda Semanal de Mano de Obra vs Plantilla Activa ({plantillaActiva})
             </h4>
-            <div className="flex items-center gap-2 text-[10px] font-bold">
-              <span className="flex items-center gap-1 text-indigo-700">
-                <span className="w-2.5 h-2.5 rounded-xs bg-indigo-600 inline-block" /> Cortadores
+            <div className="flex items-center gap-3 text-xs font-bold">
+              <span className="flex items-center gap-1.5 text-indigo-700">
+                <span className="w-3 h-3 rounded-xs bg-indigo-600 inline-block" /> Cortadores
               </span>
-              <span className="flex items-center gap-1 text-amber-700">
-                <span className="w-2.5 h-2.5 rounded-xs bg-amber-500 inline-block" /> Apoyo+Colchón
+              <span className="flex items-center gap-1.5 text-amber-700">
+                <span className="w-3 h-3 rounded-xs bg-amber-500 inline-block" /> Apoyo + Colchón
               </span>
-              <span className="flex items-center gap-1 text-rose-700">
-                <span className="w-3 h-0.5 bg-rose-600 inline-block" /> Plantilla RH
+              <span className="flex items-center gap-1.5 text-rose-700">
+                <span className="w-4 h-0.5 bg-rose-600 inline-block" /> Plantilla RH ({plantillaActiva})
               </span>
             </div>
           </div>
           <div className="overflow-x-auto">
-            <svg viewBox={`0 0 ${harvestChartW} ${harvestChartH}`} className="w-full min-w-[500px] h-56">
+            <svg viewBox={`0 0 ${harvestChartW} ${harvestChartH}`} className="w-full min-w-[780px] h-80">
               {[0.25, 0.5, 0.75, 1].map((frac) => {
                 const y = padT + plotH - frac * plotH;
                 return (
                   <g key={frac}>
-                    <line x1={padL} y1={y} x2={harvestChartW - padR} y2={y} stroke="#e2e8f0" strokeDasharray="3 3" />
-                    <text x={padL - 6} y={y + 3} textAnchor="end" fontSize="9" fill="#64748b">
+                    <line x1={padL} y1={y} x2={harvestChartW - padR} y2={y} stroke="#e2e8f0" strokeDasharray="4 4" />
+                    <text x={padL - 10} y={y + 5} textAnchor="end" fontSize="13" fontWeight="600" fill="#475569">
                       {Math.round(maxMo * frac)}
                     </text>
                   </g>
@@ -570,7 +658,7 @@ export function CurvasSimuladorMoPanel({
               })}
 
               {rows.map((r, i) => {
-                const barW = Math.max(10, stepX * 0.6);
+                const barW = Math.max(18, stepX * 0.6);
                 const x = padL + i * stepX + (stepX - barW) / 2;
                 const hCort = (r.cortadoresBase / maxMo) * plotH;
                 const hExtra = ((r.personalApoyo + r.colchonAusentismo) / maxMo) * plotH;
@@ -578,24 +666,25 @@ export function CurvasSimuladorMoPanel({
                 const yExtra = yCort - hExtra;
                 return (
                   <g key={r.semanaLabel}>
-                    <rect x={x} y={yCort} width={barW} height={hCort} rx={2} fill="#4f46e5" />
-                    <rect x={x} y={yExtra} width={barW} height={hExtra} rx={2} fill="#f59e0b" />
+                    <rect x={x} y={yCort} width={barW} height={hCort} rx={3} fill="#4f46e5" />
+                    <rect x={x} y={yExtra} width={barW} height={hExtra} rx={3} fill="#f59e0b" />
                     <text
                       x={padL + i * stepX + stepX / 2}
-                      y={yExtra - 3}
+                      y={Math.max(16, yExtra - 8)}
                       textAnchor="middle"
-                      fontSize="8"
-                      fontWeight="bold"
+                      fontSize="12"
+                      fontWeight="800"
                       fill="#1e1b4b"
                     >
                       {r.totalManoObra}
                     </text>
                     <text
                       x={padL + i * stepX + stepX / 2}
-                      y={harvestChartH - 8}
+                      y={harvestChartH - 12}
                       textAnchor="middle"
-                      fontSize="9"
-                      fill="#475569"
+                      fontSize="13"
+                      fontWeight="700"
+                      fill="#334155"
                     >
                       {r.semanaLabel}
                     </text>
@@ -610,8 +699,8 @@ export function CurvasSimuladorMoPanel({
                 x2={harvestChartW - padR}
                 y2={plantillaLineY}
                 stroke="#e11d48"
-                strokeWidth="2"
-                strokeDasharray="6 4"
+                strokeWidth="2.5"
+                strokeDasharray="8 5"
               />
             </svg>
           </div>
