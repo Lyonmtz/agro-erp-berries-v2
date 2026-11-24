@@ -981,6 +981,141 @@ async def proyectar_finiquito_negociacion(
     return out
 
 
+class FiniquitoLoteIn(BaseModel):
+    relaciones_laborales_ids: List[str] = Field(..., min_length=1)
+    fecha_baja: date = Field(default_factory=date.today)
+    salario_diario_default: float = Field(353.10, gt=0)
+    dias_trabajados_pendientes: float = Field(0.0, ge=0, le=31)
+    dias_compensacion_negociada: float = Field(0.0, ge=0, le=365)
+    incluir_prima_antiguedad: bool = False
+    deduccion_fija_por_persona_mxn: float = Field(0.0, ge=0)
+    etiqueta_lote: str = Field("Cierre de Cosecha / Lote Bajas", max_length=120)
+    descargar_pdf: bool = False
+
+
+@router.post("/finiquito-proyector-lote")
+async def proyectar_finiquitos_por_lote(
+    data: FiniquitoLoteIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rids = [_uuid(x, "relacion_laboral_id") for x in data.relaciones_laborales_ids]
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT rl.id::text AS relacion_id, rl.numero_empleado, rl.fecha_ingreso,
+                       rl.circuito_pago, e.clave AS empresa_clave, pu.titulo AS puesto,
+                       tn.salario_minimo_diario::float AS sd_tabulador,
+                       TRIM(p.nombre || ' ' || p.apellido_paterno || ' ' || COALESCE(p.apellido_materno, '')) AS nombre_completo
+                FROM relaciones_laborales rl
+                JOIN personas p ON p.id = rl.persona_id
+                JOIN empresas e ON e.id = rl.empresa_id
+                JOIN puestos pu ON pu.id = rl.puesto_nominal_id
+                JOIN tabulador_niveles tn ON tn.id = pu.tabulador_id
+                WHERE rl.id::text = ANY(:rids)
+                ORDER BY rl.circuito_pago, rl.numero_empleado
+                """
+            ),
+            {"rids": rids},
+        )
+    ]
+    if not rows:
+        raise HTTPException(status_code=404, detail="No se encontraron trabajadores seleccionados.")
+
+    detalle = []
+    tot_imss = Decimal("0.00")
+    tot_esp = Decimal("0.00")
+    tot_percep = Decimal("0.00")
+    tot_deduc = Decimal("0.00")
+
+    inicio_anio = date(data.fecha_baja.year, 1, 1)
+    for r in rows:
+        f_ing = r["fecha_ingreso"]
+        dias_ant = max((data.fecha_baja - f_ing).days, 1)
+        anios_ant = round(dias_ant / 365.0, 4)
+        dias_anio = max((data.fecha_baja - max(f_ing, inicio_anio)).days + 1, 1)
+        prop_anio = min(dias_anio / 365.0, 1.0)
+
+        sd = Decimal(str(max(data.salario_diario_default, r["sd_tabulador"] or 0)))
+        p_dias = (sd * Decimal(str(data.dias_trabajados_pendientes))).quantize(Decimal("0.01"))
+        p_agui = (sd * Decimal("15") * Decimal(str(prop_anio))).quantize(Decimal("0.01"))
+        p_vac = (sd * Decimal(str(_dias_vacaciones_lft(anios_ant))) * Decimal(str(prop_anio))).quantize(Decimal("0.01"))
+        p_pvac = (p_vac * Decimal("0.25")).quantize(Decimal("0.01"))
+        p_pant = (sd * Decimal("12") * Decimal(str(anios_ant))).quantize(Decimal("0.01")) if data.incluir_prima_antiguedad else Decimal("0.00")
+        p_comp = (sd * Decimal(str(data.dias_compensacion_negociada))).quantize(Decimal("0.01"))
+
+        percep = (p_dias + p_agui + p_vac + p_pvac + p_pant + p_comp).quantize(Decimal("0.01"))
+        deduc = Decimal(str(data.deduccion_fija_por_persona_mxn)).quantize(Decimal("0.01"))
+        neto = max(Decimal("0.00"), (percep - deduc).quantize(Decimal("0.01")))
+
+        tot_percep += percep
+        tot_deduc += deduc
+        if r["circuito_pago"] == "ESPECIAL_CONTABILIDAD":
+            tot_esp += neto
+        else:
+            tot_imss += neto
+
+        detalle.append(
+            {
+                "relacion_id": r["relacion_id"],
+                "numero_empleado": r["numero_empleado"],
+                "nombre_completo": r["nombre_completo"],
+                "empresa_clave": r["empresa_clave"],
+                "circuito_pago": r["circuito_pago"],
+                "puesto": r["puesto"],
+                "fecha_ingreso": f_ing.isoformat(),
+                "salario_diario": float(sd),
+                "percepciones_mxn": float(percep),
+                "deducciones_mxn": float(deduc),
+                "neto_a_pagar_mxn": float(neto),
+            }
+        )
+
+    gran_total = (tot_imss + tot_esp).quantize(Decimal("0.01"))
+    out = {
+        "etiqueta_lote": data.etiqueta_lote,
+        "fecha_baja": data.fecha_baja.isoformat(),
+        "total_personas": len(detalle),
+        "dias_compensacion_negociada": data.dias_compensacion_negociada,
+        "totales": {
+            "total_percepciones_mxn": float(tot_percep),
+            "total_deducciones_mxn": float(tot_deduc),
+            "subtotal_imss_merqry_mxn": float(tot_imss),
+            "subtotal_especial_efectivo_mxn": float(tot_esp),
+            "gran_total_presupuesto_mxn": float(gran_total),
+        },
+        "detalle": detalle,
+    }
+
+    if data.descargar_pdf:
+        lines = [
+            f"SOLICITUD PRESUPUESTAL DE FINIQUITOS POR LOTE — {data.etiqueta_lote}",
+            f"Fecha Baja Proyectada: {out['fecha_baja']} | Personas: {out['total_personas']} | Compensacion: {data.dias_compensacion_negociada} dias",
+            "",
+            "DESGLOSE POR TRABAJADOR:",
+        ]
+        for d in detalle:
+            lines.append(
+                f"  - {d['numero_empleado']} | {d['nombre_completo']} ({d['empresa_clave']}/{d['circuito_pago']}) | "
+                f"Percep: ${d['percepciones_mxn']:,.2f} | Deduc: ${d['deducciones_mxn']:,.2f} | NETO: ${d['neto_a_pagar_mxn']:,.2f}"
+            )
+        lines += [
+            "",
+            f"Subtotal Circuito IMSS / Merqry:        ${float(tot_imss):,.2f} MXN",
+            f"Subtotal Circuito Especial / Efectivo:  ${float(tot_esp):,.2f} MXN",
+            f"GRAN TOTAL PRESUPUESTO A SOLICITAR:     ${float(gran_total):,.2f} MXN",
+        ]
+        pdf_bytes = build_pdf_bytes("Presupuesto Finiquitos Lote", "\n".join(lines))
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": 'attachment; filename="Presupuesto_Finiquitos_Lote.pdf"'},
+        )
+    return out
+
+
 # ============================================================================
 # 7. PLANTILLA AUTORIZADA POR DEPARTAMENTO Y PRESUPUESTO SEMANAL / MENSUAL
 # ============================================================================

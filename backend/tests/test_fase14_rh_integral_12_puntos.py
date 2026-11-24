@@ -117,6 +117,25 @@ async def test_fase14_rh_integral_12_puntos(async_client):
     assert r_proy_pdf.status_code == 200
     assert r_proy_pdf.content.startswith(b"%PDF")
 
+    # 7B. Proyector de Finiquitos por Lote (múltiples personas + PDF tesorería)
+    all_ids = [x["relacion_id"] for x in r_pl.json()["items"][:3]]
+    r_lote = await async_client.post(
+        "/api/v1/rh/integral/finiquito-proyector-lote",
+        headers=headers,
+        json={"relaciones_laborales_ids": all_ids, "dias_compensacion_negociada": 15, "etiqueta_lote": "Cierre Cosecha Test"},
+    )
+    assert r_lote.status_code == 200
+    assert r_lote.json()["total_personas"] == len(all_ids)
+    assert r_lote.json()["totales"]["gran_total_presupuesto_mxn"] > 0
+
+    r_lote_pdf = await async_client.post(
+        "/api/v1/rh/integral/finiquito-proyector-lote",
+        headers=headers,
+        json={"relaciones_laborales_ids": all_ids, "descargar_pdf": True},
+    )
+    assert r_lote_pdf.status_code == 200
+    assert r_lote_pdf.content.startswith(b"%PDF")
+
     # 8. Plantilla autorizada por departamento con costo semanal y mensual
     r_aut = await async_client.get("/api/v1/rh/integral/plantilla-autorizada", headers=headers)
     assert r_aut.status_code == 200

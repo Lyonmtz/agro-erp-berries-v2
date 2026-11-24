@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { BadgeDollarSign, Building, Calculator, CheckCircle2, Download, PlusCircle } from "lucide-react";
+import { BadgeDollarSign, Building, Calculator, CheckCircle2, Download, PlusCircle, Users } from "lucide-react";
 import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
+import { exportObjectsToCsv } from "../utils/exportCsv";
 import type { TrabajadorLite } from "./AumentosFiniquitoExpedientePanel";
 
 interface PlazaRow {
@@ -78,6 +79,30 @@ export function RhPresupuestoFiniquitoPanel({
   const [fImss, setFImss] = useState("120");
   const [fAdeudo, setFAdeudo] = useState("0");
   const [proy, setProy] = useState<ProyeccionRes | null>(null);
+
+  // Proyector de Finiquitos por Lote (2, 3, 5+ personas para cierre de cosecha)
+  const [loteIds, setLoteIds] = useState<string[]>([]);
+  const [loteEtiqueta, setLoteEtiqueta] = useState("Cierre Cosecha Semana Actual");
+  const [loteFecha, setLoteFecha] = useState(new Date().toISOString().slice(0, 10));
+  const [loteComp, setLoteComp] = useState("0");
+  const [loteRes, setLoteRes] = useState<{
+    total_personas: number;
+    totales: {
+      subtotal_imss_merqry_mxn: number;
+      subtotal_especial_efectivo_mxn: number;
+      gran_total_presupuesto_mxn: number;
+    };
+    detalle: Array<{
+      numero_empleado: string;
+      nombre_completo: string;
+      empresa_clave: string;
+      circuito_pago: string;
+      salario_diario: number;
+      percepciones_mxn: number;
+      deducciones_mxn: number;
+      neto_a_pagar_mxn: number;
+    }>;
+  } | null>(null);
 
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -192,6 +217,54 @@ export function RhPresupuestoFiniquitoPanel({
       setProy(res);
     } catch (e2) {
       setErr(e2 instanceof Error ? e2.message : "Error proyectando finiquito.");
+    }
+  };
+
+  const toggleLoteWorker = (id: string) => {
+    setLoteIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleProyectarLote = async (pdf = false) => {
+    if (loteIds.length === 0) {
+      setErr("Selecciona al menos 1 trabajador para proyectar el lote de finiquitos.");
+      return;
+    }
+    setErr(null);
+    const body = {
+      relaciones_laborales_ids: loteIds,
+      fecha_baja: loteFecha,
+      salario_diario_default: Number(fSd) || 353.1,
+      dias_trabajados_pendientes: Number(fDiasPend) || 0,
+      dias_compensacion_negociada: Number(loteComp) || 0,
+      etiqueta_lote: loteEtiqueta.trim() || "Lote Finiquitos",
+      descargar_pdf: pdf,
+    };
+    if (pdf) {
+      const resp = await fetch("/api/v1/rh/integral/finiquito-proyector-lote", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      if (!resp.ok) return;
+      const blob = await resp.blob();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "Presupuesto_Finiquitos_Lote.pdf";
+      a.click();
+      return;
+    }
+    try {
+      const res = await apiRequest<NonNullable<typeof loteRes>>("/api/v1/rh/integral/finiquito-proyector-lote", {
+        method: "POST",
+        token: session.access_token,
+        body,
+      });
+      setLoteRes(res);
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "Error proyectando lote de finiquitos.");
     }
   };
 
@@ -380,6 +453,139 @@ export function RhPresupuestoFiniquitoPanel({
                   <strong className="font-mono">${esc.neto_estimado_mxn.toLocaleString("es-MX")}</strong>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 2B. Proyección de Finiquitos por Lote (2, 3, 5+ personas para cierre de cosecha / tesorería) */}
+      <div className="bg-white rounded-2xl border border-indigo-200 p-4 space-y-3 shadow-xs text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-extrabold text-indigo-950 flex items-center gap-2">
+            <Users className="w-4 h-4 text-indigo-700" />
+            Proyección Presupuestal de Finiquitos por Lote (2, 3, 5+ personas)
+          </h4>
+          <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-900 font-bold">
+            Seleccionados: {loteIds.length}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <input value={loteEtiqueta} onChange={(e) => setLoteEtiqueta(e.target.value)} placeholder="Etiqueta (ej. Cierre Cosecha Sem 18)" className="rounded-lg border px-2.5 py-1.5" />
+          <input type="date" value={loteFecha} onChange={(e) => setLoteFecha(e.target.value)} className="rounded-lg border px-2.5 py-1.5" />
+          <div className="flex items-center gap-1">
+            <span className="font-bold text-slate-600 mr-1">Comp.:</span>
+            {[0, 15, 30, 45, 90].map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setLoteComp(String(d))}
+                className={`px-2 py-1 rounded font-bold border ${
+                  Number(loteComp) === d ? "bg-indigo-700 text-white border-indigo-800" : "bg-slate-50"
+                }`}
+              >
+                {d}d
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 bg-slate-50 rounded-xl border">
+          {trabajadores.map((t) => {
+            const active = loteIds.includes(t.relacion_id);
+            return (
+              <button
+                key={t.relacion_id}
+                type="button"
+                onClick={() => toggleLoteWorker(t.relacion_id)}
+                className={`px-2.5 py-1 rounded-lg border font-bold text-[11px] ${
+                  active ? "bg-indigo-700 text-white border-indigo-800" : "bg-white text-slate-700 border-slate-300"
+                }`}
+              >
+                {t.numero_empleado} · {t.nombre_completo}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => void handleProyectarLote(false)} className="px-4 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-extrabold">
+            Calcular Presupuesto del Lote ({loteIds.length})
+          </button>
+          <button type="button" onClick={() => void handleProyectarLote(true)} className="px-4 py-2 rounded-xl bg-slate-900 text-white font-extrabold inline-flex items-center gap-1.5">
+            <Download className="w-3.5 h-3.5" /> Descargar Solicitud PDF
+          </button>
+          {loteRes && (
+            <button
+              type="button"
+              onClick={() =>
+                exportObjectsToCsv(
+                  "Presupuesto_Finiquitos_Lote.csv",
+                  [
+                    { key: "numero_empleado", label: "No. Emp" },
+                    { key: "nombre_completo", label: "Trabajador" },
+                    { key: "empresa_clave", label: "Empresa" },
+                    { key: "circuito_pago", label: "Circuito" },
+                    { key: "salario_diario", label: "Salario Diario" },
+                    { key: "percepciones_mxn", label: "Percepciones" },
+                    { key: "deducciones_mxn", label: "Deducciones" },
+                    { key: "neto_a_pagar_mxn", label: "Neto a Pagar" },
+                  ],
+                  loteRes.detalle as unknown as Record<string, unknown>[]
+                )
+              }
+              className="px-3 py-2 rounded-xl bg-emerald-100 text-emerald-900 font-bold inline-flex items-center gap-1"
+            >
+              <Download className="w-3.5 h-3.5" /> CSV
+            </button>
+          )}
+        </div>
+
+        {loteRes && (
+          <div className="space-y-2 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                <span className="text-[10px] font-bold text-emerald-800 block">Subtotal IMSS / Merqry</span>
+                <strong className="text-base font-black text-emerald-950">
+                  ${loteRes.totales.subtotal_imss_merqry_mxn.toLocaleString("es-MX")}
+                </strong>
+              </div>
+              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
+                <span className="text-[10px] font-bold text-amber-800 block">Subtotal Especial / Efectivo</span>
+                <strong className="text-base font-black text-amber-950">
+                  ${loteRes.totales.subtotal_especial_efectivo_mxn.toLocaleString("es-MX")}
+                </strong>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-900 text-white">
+                <span className="text-[10px] font-bold text-slate-300 block">GRAN TOTAL A SOLICITAR ({loteRes.total_personas} pers.)</span>
+                <strong className="text-base font-black">
+                  ${loteRes.totales.gran_total_presupuesto_mxn.toLocaleString("es-MX")} MXN
+                </strong>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-slate-600 uppercase text-[10px]">
+                  <tr>
+                    <th className="px-2 py-1.5">Trabajador</th>
+                    <th className="px-2 py-1.5">Circuito</th>
+                    <th className="px-2 py-1.5 text-right">Percepciones</th>
+                    <th className="px-2 py-1.5 text-right">Deducciones</th>
+                    <th className="px-2 py-1.5 text-right">Neto</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {loteRes.detalle.map((d) => (
+                    <tr key={d.numero_empleado}>
+                      <td className="px-2 py-1.5 font-bold">{d.numero_empleado} · {d.nombre_completo}</td>
+                      <td className="px-2 py-1.5">{d.empresa_clave} · {d.circuito_pago}</td>
+                      <td className="px-2 py-1.5 text-right font-mono">${d.percepciones_mxn.toLocaleString("es-MX")}</td>
+                      <td className="px-2 py-1.5 text-right font-mono">${d.deducciones_mxn.toLocaleString("es-MX")}</td>
+                      <td className="px-2 py-1.5 text-right font-mono font-black text-indigo-950">${d.neto_a_pagar_mxn.toLocaleString("es-MX")}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </div>
         )}
