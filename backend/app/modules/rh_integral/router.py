@@ -1824,7 +1824,7 @@ async def importar_prospectos_efectivo_temporada(
 
 
 class ProspectoDecisionIn(BaseModel):
-    estado: str = Field(..., pattern="^(DOCUMENTACION|LISTO_CONTRATACION|DESCARTADO)$")
+    estado: str = Field(..., pattern="^(DOCUMENTACION|PRUEBAS_APROBADAS|DESCARTADO)$")
     notas: Optional[str] = None
 
 
@@ -1860,7 +1860,7 @@ async def listar_prospectos_reingreso(
                 FROM solicitudes_empleo s
                 LEFT JOIN puestos_perfiles p ON p.id = s.puesto_id
                 WHERE {' AND '.join(clauses)}
-                ORDER BY (s.estado = 'LISTO_CONTRATACION') DESC,
+                ORDER BY (s.estado = 'PRUEBAS_APROBADAS') DESC,
                          (s.telefono IS NOT NULL AND s.telefono <> '0000000000') DESC,
                          s.nombre_completo
                 LIMIT :lim
@@ -1876,7 +1876,7 @@ async def listar_prospectos_reingreso(
                 SELECT
                     COUNT(*) AS total,
                     COUNT(*) FILTER (WHERE telefono IS NOT NULL AND telefono <> '' AND telefono <> '0000000000') AS con_telefono,
-                    COUNT(*) FILTER (WHERE estado = 'LISTO_CONTRATACION') AS seleccionados,
+                    COUNT(*) FILTER (WHERE estado = 'PRUEBAS_APROBADAS') AS seleccionados,
                     COUNT(*) FILTER (WHERE estado = 'DESCARTADO') AS descartados
                 FROM solicitudes_empleo
                 WHERE canal_origen = 'IMPORTACION_HISTORICO_EFECTIVO' OR es_reingreso = TRUE

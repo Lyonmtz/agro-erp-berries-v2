@@ -90,7 +90,7 @@ export function RhImportadoresPanel({
     void loadProspectos();
   }, [loadProspectos]);
 
-  const handleDecision = async (id: string, estado: "LISTO_CONTRATACION" | "DOCUMENTACION" | "DESCARTADO") => {
+  const handleDecision = async (id: string, estado: "PRUEBAS_APROBADAS" | "DOCUMENTACION" | "DESCARTADO") => {
     try {
       await apiRequest(`/api/v1/rh/integral/prospectos-reingreso/${id}`, {
         method: "PATCH",
@@ -399,7 +399,7 @@ export function RhImportadoresPanel({
               className="rounded-lg border px-2 py-1.5 bg-white font-bold text-xs"
             >
               <option value="">Todos los estados</option>
-              <option value="LISTO_CONTRATACION">Seleccionados para Ciclo</option>
+              <option value="PRUEBAS_APROBADAS">Seleccionados para Ciclo</option>
               <option value="DOCUMENTACION">En Revisión / Prospecto</option>
               <option value="DESCARTADO">Descartados</option>
             </select>
@@ -443,21 +443,21 @@ export function RhImportadoresPanel({
                   <td className="px-3 py-2">
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                        p.estado === "LISTO_CONTRATACION"
+                        p.estado === "PRUEBAS_APROBADAS"
                           ? "bg-emerald-100 text-emerald-900"
                           : p.estado === "DESCARTADO"
                           ? "bg-rose-100 text-rose-900"
                           : "bg-amber-100 text-amber-900"
                       }`}
                     >
-                      {p.estado === "LISTO_CONTRATACION" ? "SELECCIONADO" : p.estado}
+                      {p.estado === "PRUEBAS_APROBADAS" ? "SELECCIONADO" : p.estado}
                     </span>
                   </td>
                   <td className="px-3 py-2 text-right space-x-1 whitespace-nowrap">
-                    {p.estado !== "LISTO_CONTRATACION" && (
+                    {p.estado !== "PRUEBAS_APROBADAS" && (
                       <button
                         type="button"
-                        onClick={() => void handleDecision(p.id, "LISTO_CONTRATACION")}
+                        onClick={() => void handleDecision(p.id, "PRUEBAS_APROBADAS")}
                         className="px-2 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold inline-flex items-center gap-1"
                       >
                         <UserCheck className="w-3 h-3" /> Seleccionar
