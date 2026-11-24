@@ -480,7 +480,7 @@ export function RhRecruitmentView({ session }: Props) {
             }`}
           >
             <Users className="w-4 h-4" />
-            Plantilla de Personal y Tabulador
+            Administración de Personal
           </button>
           <button
             onClick={() => setSubView("plantillas")}
