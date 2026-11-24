@@ -1,6 +1,20 @@
-import React, { useState } from "react";
-import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Upload, UserCheck, Users } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Phone, Search, Upload, UserCheck, UserX, Users } from "lucide-react";
+import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
+
+interface ProspectoRow {
+  id: string;
+  folio: string;
+  nombre_completo: string;
+  curp: string | null;
+  telefono: string | null;
+  empresa_preferida: string;
+  area_interes: string | null;
+  puesto_nombre: string | null;
+  experiencia_berries: string | null;
+  estado: string;
+}
 
 interface ImportResult {
   archivo: string;
@@ -42,6 +56,52 @@ export function RhImportadoresPanel({
   const [efBusy, setEfBusy] = useState(false);
 
   const [err, setErr] = useState<string | null>(null);
+
+  // Banco de prospectos de reingreso (seleccionar / quitar)
+  const [prospectos, setProspectos] = useState<ProspectoRow[]>([]);
+  const [resumenPros, setResumenPros] = useState<{
+    total?: number;
+    con_telefono?: number;
+    seleccionados?: number;
+    descartados?: number;
+  }>({});
+  const [qPros, setQPros] = useState("");
+  const [soloTel, setSoloTel] = useState(false);
+  const [estadoFiltro, setEstadoFiltro] = useState("");
+
+  const loadProspectos = useCallback(async () => {
+    try {
+      const qs = new URLSearchParams();
+      if (qPros.trim()) qs.set("q", qPros.trim());
+      if (soloTel) qs.set("solo_con_telefono", "true");
+      if (estadoFiltro) qs.set("estado", estadoFiltro);
+      const res = await apiRequest<{ resumen: typeof resumenPros; items: ProspectoRow[] }>(
+        `/api/v1/rh/integral/prospectos-reingreso?${qs.toString()}`,
+        { token: session.access_token }
+      );
+      setProspectos(res.items || []);
+      setResumenPros(res.resumen || {});
+    } catch {
+      // silencioso
+    }
+  }, [session.access_token, qPros, soloTel, estadoFiltro]);
+
+  useEffect(() => {
+    void loadProspectos();
+  }, [loadProspectos]);
+
+  const handleDecision = async (id: string, estado: "LISTO_CONTRATACION" | "DOCUMENTACION" | "DESCARTADO") => {
+    try {
+      await apiRequest(`/api/v1/rh/integral/prospectos-reingreso/${id}`, {
+        method: "PATCH",
+        token: session.access_token,
+        body: { estado },
+      });
+      await loadProspectos();
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "Error actualizando prospecto.");
+    }
+  };
 
   const handleImportMerqry = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,6 +146,7 @@ export function RhImportadoresPanel({
       if (!resp.ok) throw new Error(body.detail || "Error importando Excel de históricos en efectivo.");
       setEfRes(body as ImportResult);
       setEfFile(null);
+      await loadProspectos();
     } catch (e2) {
       setErr(e2 instanceof Error ? e2.message : "Error importando prospectos en efectivo.");
     } finally {
@@ -303,6 +364,127 @@ export function RhImportadoresPanel({
             {efBusy ? "Importando..." : "Importar como Prospectos de Temporada"}
           </button>
         </form>
+      </div>
+
+      {/* BANCO DE PROSPECTOS DE REINGRESO (SELECCIONAR O QUITAR PARA ESTE CICLO) */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="px-4 py-3 bg-slate-50 border-b flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div>
+            <h4 className="font-extrabold text-slate-900">
+              Banco de Prospectos Históricos / Reingreso ({resumenPros.total ?? 0} cargados · {resumenPros.con_telefono ?? 0} con teléfono ·{" "}
+              <span className="text-emerald-800">{resumenPros.seleccionados ?? 0} seleccionados</span> ·{" "}
+              <span className="text-rose-700">{resumenPros.descartados ?? 0} descartados</span>)
+            </h4>
+            <p className="text-[11px] text-slate-500">
+              Compatible directo con <code>empleados completos.xlsx</code> y hojas de cosechadores. Selecciona a quién invitar al ciclo o descarta a quien ya no regresará.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+              <input
+                value={qPros}
+                onChange={(e) => setQPros(e.target.value)}
+                placeholder="Buscar nombre, CURP o tel..."
+                className="pl-7 pr-2.5 py-1.5 rounded-lg border bg-white text-xs w-52"
+              />
+            </div>
+            <label className="inline-flex items-center gap-1 font-bold text-slate-700">
+              <input type="checkbox" checked={soloTel} onChange={(e) => setSoloTel(e.target.checked)} />
+              Solo con teléfono
+            </label>
+            <select
+              value={estadoFiltro}
+              onChange={(e) => setEstadoFiltro(e.target.value)}
+              className="rounded-lg border px-2 py-1.5 bg-white font-bold text-xs"
+            >
+              <option value="">Todos los estados</option>
+              <option value="LISTO_CONTRATACION">Seleccionados para Ciclo</option>
+              <option value="DOCUMENTACION">En Revisión / Prospecto</option>
+              <option value="DESCARTADO">Descartados</option>
+            </select>
+          </div>
+        </div>
+        <div className="overflow-x-auto max-h-96 overflow-y-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-50 text-slate-600 uppercase text-[10px] sticky top-0">
+              <tr>
+                <th className="px-3 py-2">Nombre / CURP</th>
+                <th className="px-3 py-2">Teléfono</th>
+                <th className="px-3 py-2">Empresa / Puesto</th>
+                <th className="px-3 py-2">Historial / Notas</th>
+                <th className="px-3 py-2">Estado</th>
+                <th className="px-3 py-2 text-right">Seleccionar / Quitar</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {prospectos.map((p) => (
+                <tr key={p.id} className="hover:bg-slate-50">
+                  <td className="px-3 py-2">
+                    <div className="font-bold text-slate-900">{p.nombre_completo}</div>
+                    <div className="text-[10px] font-mono text-slate-500">{p.curp || "Sin CURP"}</div>
+                  </td>
+                  <td className="px-3 py-2 font-mono">
+                    {p.telefono && p.telefono !== "0000000000" ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-800 font-bold">
+                        <Phone className="w-3 h-3" /> {p.telefono}
+                      </span>
+                    ) : (
+                      <span className="text-slate-400">Sin tel.</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2">
+                    <span className="font-bold">{p.empresa_preferida}</span>
+                    <div className="text-[10px] text-slate-500">{p.puesto_nombre || p.area_interes || "Cosecha"}</div>
+                  </td>
+                  <td className="px-3 py-2 text-[11px] text-slate-600 max-w-xs truncate" title={p.experiencia_berries || ""}>
+                    {p.experiencia_berries || "—"}
+                  </td>
+                  <td className="px-3 py-2">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                        p.estado === "LISTO_CONTRATACION"
+                          ? "bg-emerald-100 text-emerald-900"
+                          : p.estado === "DESCARTADO"
+                          ? "bg-rose-100 text-rose-900"
+                          : "bg-amber-100 text-amber-900"
+                      }`}
+                    >
+                      {p.estado === "LISTO_CONTRATACION" ? "SELECCIONADO" : p.estado}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 text-right space-x-1 whitespace-nowrap">
+                    {p.estado !== "LISTO_CONTRATACION" && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDecision(p.id, "LISTO_CONTRATACION")}
+                        className="px-2 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold inline-flex items-center gap-1"
+                      >
+                        <UserCheck className="w-3 h-3" /> Seleccionar
+                      </button>
+                    )}
+                    {p.estado !== "DESCARTADO" && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDecision(p.id, "DESCARTADO")}
+                        className="px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-900 font-bold inline-flex items-center gap-1"
+                      >
+                        <UserX className="w-3 h-3" /> Quitar
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {prospectos.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="px-4 py-6 text-center text-slate-400">
+                    Sube <code>empleados completos.xlsx</code> o tu hoja de cosechadores históricos arriba para llenar el banco de prospectos.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

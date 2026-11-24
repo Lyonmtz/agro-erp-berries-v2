@@ -1673,9 +1673,9 @@ async def importar_prospectos_efectivo_temporada(
             errores.append({"fila": idx, "motivo": f"CURP inválida o faltante ('{curp}')."})
             continue
 
-        nombre_comp = _pick(r, "NOMBRE_COMPLETO", "TRABAJADOR", "NOMBRE")
-        ap_pat = _pick(r, "APELLIDO_PATERNO", "PATERNO")
-        ap_mat = _pick(r, "APELLIDO_MATERNO", "MATERNO")
+        nombre_comp = _pick(r, "NOMBRE_COMPLETO", "TRABAJADOR", "NOMBRES", "NOMBRE")
+        ap_pat = _pick(r, "APELLIDO_PATERNO", "APELLIDOPATERNO", "PATERNO")
+        ap_mat = _pick(r, "APELLIDO_MATERNO", "APELLIDOMATERNO", "MATERNO")
         if ap_pat and ap_pat.upper() not in nombre_comp.upper():
             nombre_comp = f"{nombre_comp} {ap_pat} {ap_mat}".strip()
         if len(nombre_comp) < 3:
@@ -1685,9 +1685,18 @@ async def importar_prospectos_efectivo_temporada(
         tel = _pick(r, "TELEFONO", "TELEFONO_WHATSAPP", "CELULAR", "WHATSAPP") or "0000000000"
         loc = _pick(r, "LOCALIDAD", "COMUNIDAD", "MUNICIPIO", "DOMICILIO") or None
         esc = _pick(r, "ESCOLARIDAD") or None
-        exp = _pick(r, "EXPERIENCIA", "EXPERIENCIA_BERRIES", "CULTIVO", "NOTAS") or "Trabajó temporada anterior en efectivo"
-        emp_pref = _pick(r, "EMPRESA", "EMPRESA_PREFERIDA").upper()
-        if emp_pref not in {"NFA", "BIO", "AMBAS"}:
+        depto_txt = _pick(r, "DEPARTAMENTO")
+        est_prev = _pick(r, "PERSONALESTATUS", "ESTATUS")
+        exp_raw = _pick(r, "EXPERIENCIA", "EXPERIENCIA_BERRIES", "CULTIVO", "NOTAS")
+        exp = exp_raw or (f"{depto_txt} ({est_prev})".strip(" ()") if (depto_txt or est_prev) else "Trabajó temporada anterior")
+        emp_raw = _pick(r, "EMPRESA", "EMPRESA_PREFERIDA").upper()
+        if emp_raw in {"1", "BIO", "BIO-ORGANICOS"}:
+            emp_pref = "BIO"
+        elif emp_raw in {"2", "NFA", "NATURAL", "NATURAL FRUITS"}:
+            emp_pref = "NFA"
+        elif emp_raw in {"NFA", "BIO", "AMBAS"}:
+            emp_pref = emp_raw
+        else:
             emp_pref = "AMBAS"
 
         puesto_txt = _pick(r, "PUESTO", "AREA", "AREA_INTERES").lower()
@@ -1812,3 +1821,101 @@ async def importar_prospectos_efectivo_temporada(
         "errores_count": len(errores),
         "errores": errores[:30],
     }
+
+
+class ProspectoDecisionIn(BaseModel):
+    estado: str = Field(..., pattern="^(DOCUMENTACION|LISTO_CONTRATACION|DESCARTADO)$")
+    notas: Optional[str] = None
+
+
+@router.get("/prospectos-reingreso")
+async def listar_prospectos_reingreso(
+    q: Optional[str] = Query(None),
+    solo_con_telefono: bool = Query(False),
+    estado: Optional[str] = Query(None),
+    limit: int = Query(200, ge=10, le=1000),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    clauses = ["(s.canal_origen = 'IMPORTACION_HISTORICO_EFECTIVO' OR s.es_reingreso = TRUE)"]
+    params: Dict[str, Any] = {"lim": limit}
+    if q and q.strip():
+        clauses.append("(UPPER(s.nombre_completo) LIKE :q OR UPPER(COALESCE(s.curp,'')) LIKE :q OR COALESCE(s.telefono,'') LIKE :q)")
+        params["q"] = f"%{q.strip().upper()}%"
+    if solo_con_telefono:
+        clauses.append("s.telefono IS NOT NULL AND s.telefono <> '' AND s.telefono <> '0000000000'")
+    if estado and estado.strip():
+        clauses.append("s.estado = :est")
+        params["est"] = estado.strip().upper()
+
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                f"""
+                SELECT s.id::text, s.folio, s.nombre_completo, s.curp, s.telefono,
+                       s.empresa_preferida, s.area_interes, s.localidad,
+                       s.experiencia_berries, s.estado, s.alerta_reingreso,
+                       p.nombre AS puesto_nombre
+                FROM solicitudes_empleo s
+                LEFT JOIN puestos_perfiles p ON p.id = s.puesto_id
+                WHERE {' AND '.join(clauses)}
+                ORDER BY (s.estado = 'LISTO_CONTRATACION') DESC,
+                         (s.telefono IS NOT NULL AND s.telefono <> '0000000000') DESC,
+                         s.nombre_completo
+                LIMIT :lim
+                """
+            ),
+            params,
+        )
+    ]
+    counts = (
+        await db.execute(
+            text(
+                """
+                SELECT
+                    COUNT(*) AS total,
+                    COUNT(*) FILTER (WHERE telefono IS NOT NULL AND telefono <> '' AND telefono <> '0000000000') AS con_telefono,
+                    COUNT(*) FILTER (WHERE estado = 'LISTO_CONTRATACION') AS seleccionados,
+                    COUNT(*) FILTER (WHERE estado = 'DESCARTADO') AS descartados
+                FROM solicitudes_empleo
+                WHERE canal_origen = 'IMPORTACION_HISTORICO_EFECTIVO' OR es_reingreso = TRUE
+                """
+            )
+        )
+    ).mappings().first()
+    return {"resumen": dict(counts) if counts else {}, "items": rows}
+
+
+@router.patch("/prospectos-reingreso/{solicitud_id}")
+async def decidir_prospecto_reingreso(
+    solicitud_id: str,
+    data: ProspectoDecisionIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    sid = _uuid(solicitud_id, "solicitud_id")
+    row = (
+        await db.execute(
+            text(
+                """
+                UPDATE solicitudes_empleo
+                   SET estado = :est,
+                       alerta_reingreso = COALESCE(:not, alerta_reingreso),
+                       actualizado_en = NOW()
+                 WHERE id = CAST(:sid AS UUID)
+                RETURNING id::text, nombre_completo, estado
+                """
+            ),
+            {"sid": sid, "est": data.estado, "not": data.notas},
+        )
+    ).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Prospecto no encontrado.")
+    updated = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_integral", accion="DECIDIR_PROSPECTO_REINGRESO",
+        tipo_entidad="solicitudes_empleo", id_entidad=sid, datos_despues=updated,
+    )
+    await db.commit()
+    return updated

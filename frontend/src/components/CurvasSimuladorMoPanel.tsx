@@ -23,7 +23,28 @@ export interface ModuloSimulacion {
   cajas_por_tarima: number;
 }
 
-type CurveCode = "FRAMB_CL" | "FRAMB_PRIMO" | "ARAND" | "FRESA";
+type CurveCode = "CONSOLIDADO" | "FRAMB_CL" | "FRAMB_PRIMO" | "ARAND" | "FRESA";
+type SingleCurveCode = "FRAMB_CL" | "FRAMB_PRIMO" | "ARAND" | "FRESA";
+
+const WEEK_MONTHS: Record<number, string> = {
+  1: "Ene", 2: "Ene", 3: "Ene", 4: "Ene",
+  5: "Feb", 6: "Feb", 7: "Feb", 8: "Feb",
+  9: "Mar", 10: "Mar", 11: "Mar", 12: "Mar", 13: "Mar",
+  14: "Abr", 15: "Abr", 16: "Abr", 17: "Abr",
+  18: "May", 19: "May", 20: "May", 21: "May", 22: "May",
+  23: "Jun", 24: "Jun", 25: "Jun", 26: "Jun",
+  27: "Jul", 28: "Jul", 29: "Jul", 30: "Jul", 31: "Jul",
+  32: "Ago", 33: "Ago", 34: "Ago", 35: "Ago",
+  36: "Sep", 37: "Sep", 38: "Sep", 39: "Sep",
+  40: "Oct", 41: "Oct", 42: "Oct", 43: "Oct", 44: "Oct",
+  45: "Nov", 46: "Nov", 47: "Nov", 48: "Nov",
+  49: "Dic", 50: "Dic", 51: "Dic", 52: "Dic", 53: "Dic",
+};
+
+const CYCLE_TIMELINE_WEEKS: number[] = [
+  45, 46, 47, 48, 49, 50, 51, 52,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36,
+];
 
 interface CurvaSemanaApi {
   id: number;
@@ -83,7 +104,7 @@ interface WeekRow {
 }
 
 const CURVE_META: Record<
-  CurveCode,
+  SingleCurveCode,
   { label: string; short: string; parentCrop: string; cajasPorCortadorDia: number; cajasPorTarima: number }
 > = {
   FRAMB_CL: {
@@ -130,8 +151,15 @@ export function CurvasSimuladorMoPanel({
   cultivoFilter: string;
 }) {
   const initialCurve: CurveCode =
-    cultivoFilter === "ARAND" ? "ARAND" : cultivoFilter === "FRESA" ? "FRESA" : "FRAMB_CL";
+    cultivoFilter === "ARAND"
+      ? "ARAND"
+      : cultivoFilter === "FRESA"
+      ? "FRESA"
+      : cultivoFilter === "FRAMB"
+      ? "FRAMB_CL"
+      : "CONSOLIDADO";
 
+  const [cicloClave] = useState<string>("2026-2027");
   const [activeCode, setActiveCode] = useState<CurveCode>(initialCurve);
   const [curvasDb, setCurvasDb] = useState<Record<string, CurvaApi>>({});
   const [historico, setHistorico] = useState<HistoricoRow[]>([]);
@@ -160,14 +188,49 @@ export function CurvasSimuladorMoPanel({
   const [costoSemanalFijoAutorizado, setCostoSemanalFijoAutorizado] = useState<number>(0);
 
   const [hoveredWeek, setHoveredWeek] = useState<number | null>(null);
+  const [primoRatioPct, setPrimoRatioPct] = useState<number>(50);
+  const [primoOffsetWeeks, setPrimoOffsetWeeks] = useState<number>(17);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  const derivarPrimocanaDesdeCanaLarga = () => {
+    const cl = curvasDb.FRAMB_CL;
+    if (!cl || !cl.semanas.length) {
+      setErr("No hay curva de Caña Larga cargada para derivar Primocaña.");
+      return;
+    }
+    const factor = Math.max(0.1, primoRatioPct / 100);
+    const totalClCajas = cl.semanas.reduce((a, b) => a + b.cajas_proyectadas, 0) || 1;
+    const targetPrimoCajas = totalClCajas * factor;
+    const kgCaja = cl.kg_por_caja || 2.16;
+    const merma = cl.merma_pct ?? 5.0;
+    const plantas = cl.plantas_base || 138404;
+    const factorNeto = Math.max(0.1, 1 - merma / 100);
+    const kgNeto = targetPrimoCajas * kgCaja;
+    const nuevoKgPlanta = Number((kgNeto / (plantas * factorNeto)).toFixed(4));
+
+    const sems = cl.semanas.map((s) => shiftWeek(s.semana_num, primoOffsetWeeks));
+    const weights = cl.semanas.map((s) => Number(((s.cajas_proyectadas / totalClCajas) * 100).toFixed(2)));
+    setPlantasManual(plantas);
+    setKgPorCaja(kgCaja);
+    setMermaPct(merma);
+    setDesfaseSem(0);
+    setKgPorPlanta(nuevoKgPlanta);
+    setSemanasBase(sems);
+    setCurvaWeights(weights);
+    setMsg(
+      `Primocaña recalculada desde Caña Larga ${cicloClave} (${primoRatioPct}% = ${Math.round(
+        targetPrimoCajas
+      ).toLocaleString("es-MX")} cajas, desfasada +${primoOffsetWeeks} semanas). Haz clic en "Guardar Proyección" para fijarla en BD.`
+    );
+  };
+
   const applyCurveFromApi = useCallback((code: CurveCode, map: Record<string, CurvaApi>) => {
-    const c = map[code];
     setActiveCode(code);
     setSelectedModCodes(null);
+    if (code === "CONSOLIDADO") return;
+    const c = map[code];
     setCajasPorCortadorDia(CURVE_META[code].cajasPorCortadorDia);
     if (!c) return;
     setPlantasManual(c.plantas_base || 66000);
@@ -248,11 +311,76 @@ export function CurvasSimuladorMoPanel({
     };
   }, [session.access_token]);
 
-  const parentCrop = CURVE_META[activeCode].parentCrop;
+  const singleCode: SingleCurveCode = activeCode === "CONSOLIDADO" ? "FRAMB_CL" : activeCode;
+  const parentCrop = CURVE_META[singleCode].parentCrop;
   const modulosDelCultivo = useMemo(
     () => modulos.filter((m) => m.cultivo_codigo === parentCrop),
     [modulos, parentCrop]
   );
+
+  // Consolidado multi-cultivo alineado al calendario del ciclo (S45 Nov -> S36 Sep)
+  const consolidatedRows = useMemo(() => {
+    const getWeekMap = (code: SingleCurveCode) => {
+      const m: Record<number, number> = {};
+      (curvasDb[code]?.semanas ?? []).forEach((s) => {
+        m[s.semana_num] = s.cajas_proyectadas;
+      });
+      return m;
+    };
+    const mCl = getWeekMap("FRAMB_CL");
+    const mPr = getWeekMap("FRAMB_PRIMO");
+    const mAr = getWeekMap("ARAND");
+    const mFr = getWeekMap("FRESA");
+
+    const calcMo = (cajas: number, cjsDia: number) => {
+      if (cajas <= 0) return 0;
+      const cort = Math.ceil(cajas / Math.max(1, cjsDia * diasCorteSemana));
+      const colch = Math.ceil((cort * ausentismoPct) / 100);
+      const apoyo = ratioApoyo > 0 ? Math.ceil(cort / ratioApoyo) : 0;
+      return cort + colch + apoyo;
+    };
+
+    return CYCLE_TIMELINE_WEEKS.map((sem) => {
+      const frambCl = Math.round(mCl[sem] ?? 0);
+      const frambPr = Math.round(mPr[sem] ?? 0);
+      const arand = Math.round(mAr[sem] ?? 0);
+      const fresa = Math.round(mFr[sem] ?? 0);
+      const totalCajas = frambCl + frambPr + arand + fresa;
+      const moCl = calcMo(frambCl, CURVE_META.FRAMB_CL.cajasPorCortadorDia);
+      const moPr = calcMo(frambPr, CURVE_META.FRAMB_PRIMO.cajasPorCortadorDia);
+      const moAr = calcMo(arand, CURVE_META.ARAND.cajasPorCortadorDia);
+      const moFr = calcMo(fresa, CURVE_META.FRESA.cajasPorCortadorDia);
+      const totalMo = moCl + moPr + moAr + moFr;
+      const brecha = Math.max(0, totalMo - plantillaActiva);
+      return {
+        semanaNum: sem,
+        semanaLabel: `S${String(sem).padStart(2, "0")}`,
+        mes: WEEK_MONTHS[sem] ?? "",
+        frambCl,
+        frambPr,
+        arand,
+        fresa,
+        totalCajas,
+        moCl,
+        moPr,
+        moAr,
+        moFr,
+        totalMo,
+        brecha,
+      };
+    }).filter((r) => r.totalCajas > 0);
+  }, [curvasDb, diasCorteSemana, ausentismoPct, ratioApoyo, plantillaActiva]);
+
+  const consSummary = useMemo(() => {
+    const totalCajas = consolidatedRows.reduce((a, r) => a + r.totalCajas, 0);
+    const totalCl = consolidatedRows.reduce((a, r) => a + r.frambCl, 0);
+    const totalPr = consolidatedRows.reduce((a, r) => a + r.frambPr, 0);
+    const totalAr = consolidatedRows.reduce((a, r) => a + r.arand, 0);
+    const totalFr = consolidatedRows.reduce((a, r) => a + r.fresa, 0);
+    const peakCajas = consolidatedRows.reduce((b, r) => (r.totalCajas > (b?.totalCajas ?? -1) ? r : b), consolidatedRows[0]);
+    const peakMo = consolidatedRows.reduce((b, r) => (r.totalMo > (b?.totalMo ?? -1) ? r : b), consolidatedRows[0]);
+    return { totalCajas, totalCl, totalPr, totalAr, totalFr, peakCajas, peakMo };
+  }, [consolidatedRows]);
 
   const modulosActivos = useMemo(() => {
     if (!selectedModCodes) return modulosDelCultivo;
@@ -274,7 +402,7 @@ export function CurvasSimuladorMoPanel({
   };
 
   const plantasBase = Math.max(1, plantasManual);
-  const cajasPorTarima = CURVE_META[activeCode].cajasPorTarima;
+  const cajasPorTarima = CURVE_META[singleCode].cajasPorTarima;
 
   const rows: WeekRow[] = useMemo(() => {
     const weightSum = curvaWeights.reduce((a, b) => a + Math.max(0, b), 0) || 1;
@@ -304,7 +432,7 @@ export function CurvasSimuladorMoPanel({
         idx,
         semanaNumOriginal: semOrig,
         semanaNumDesfasada: semShift,
-        semanaLabel: `S${String(semShift).padStart(2, "0")}`,
+        semanaLabel: `S${String(semShift).padStart(2, "0")} ${WEEK_MONTHS[semShift] ?? ""}`,
         pctNormalizado: Number(pctNorm.toFixed(1)),
         kgSemana: Math.round(kgSem),
         cajasSemana: Math.round(cajasSem),
@@ -360,6 +488,7 @@ export function CurvasSimuladorMoPanel({
   }, [rows]);
 
   const handleSaveProjection = async () => {
+    if (activeCode === "CONSOLIDADO") return;
     setSaving(true);
     setMsg(null);
     setErr(null);
@@ -368,7 +497,7 @@ export function CurvasSimuladorMoPanel({
         method: "PUT",
         token: session.access_token,
         body: {
-          ciclo_clave: "2026-2027",
+          ciclo_clave: cicloClave,
           cultivo_codigo: activeCode,
           etiqueta_curva: CURVE_META[activeCode].label,
           plantas_base: plantasBase,
@@ -458,7 +587,21 @@ export function CurvasSimuladorMoPanel({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            {(["FRAMB_CL", "FRAMB_PRIMO", "ARAND", "FRESA"] as CurveCode[]).map((k) => (
+            <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-950 text-xs font-black border border-amber-300">
+              Ciclo {cicloClave}
+            </span>
+            <button
+              type="button"
+              onClick={() => applyCurveFromApi("CONSOLIDADO", curvasDb)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border transition ${
+                activeCode === "CONSOLIDADO"
+                  ? "bg-slate-900 text-white border-slate-900"
+                  : "bg-amber-50 text-amber-950 border-amber-300 hover:bg-amber-100"
+              }`}
+            >
+              CONSOLIDADO (Todos los Cultivos)
+            </button>
+            {(["FRAMB_CL", "FRAMB_PRIMO", "ARAND", "FRESA"] as SingleCurveCode[]).map((k) => (
               <button
                 key={k}
                 type="button"
@@ -472,14 +615,16 @@ export function CurvasSimuladorMoPanel({
                 {CURVE_META[k].short}
               </button>
             ))}
-            <button
-              type="button"
-              onClick={handleSaveProjection}
-              disabled={saving}
-              className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-indigo-700 hover:bg-indigo-800 text-white inline-flex items-center gap-1.5"
-            >
-              <Save className="w-3.5 h-3.5" /> {saving ? "Guardando..." : "Guardar Proyección"}
-            </button>
+            {activeCode !== "CONSOLIDADO" && (
+              <button
+                type="button"
+                onClick={handleSaveProjection}
+                disabled={saving}
+                className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-indigo-700 hover:bg-indigo-800 text-white inline-flex items-center gap-1.5"
+              >
+                <Save className="w-3.5 h-3.5" /> {saving ? "Guardando..." : "Guardar Proyección"}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => applyCurveFromApi(activeCode, curvasDb)}
@@ -514,8 +659,52 @@ export function CurvasSimuladorMoPanel({
           </div>
         </div>
 
+        {/* Barra especial de Primocaña derivada de Caña Larga del mismo ciclo */}
+        {activeCode === "FRAMB_PRIMO" && (
+          <div className="p-3 rounded-xl bg-purple-50 border border-purple-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="text-purple-950">
+              <strong>Proyección de Primocaña ligada a Caña Larga ({cicloClave}):</strong> calcula automáticamente el volumen y las semanas de Primocaña a partir de la curva actual de Caña Larga.
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1 font-bold text-purple-900">
+                <span>% vs Caña Larga:</span>
+                <input
+                  type="number"
+                  min={15}
+                  max={80}
+                  step={1}
+                  value={primoRatioPct}
+                  onChange={(e) => setPrimoRatioPct(Math.max(15, Math.min(80, Number(e.target.value) || 50)))}
+                  className="w-16 rounded-lg border border-purple-300 px-2 py-1 bg-white font-mono"
+                />
+                <span>%</span>
+              </label>
+              <label className="inline-flex items-center gap-1 font-bold text-purple-900">
+                <span>Desfase tras CL:</span>
+                <input
+                  type="number"
+                  min={10}
+                  max={26}
+                  step={1}
+                  value={primoOffsetWeeks}
+                  onChange={(e) => setPrimoOffsetWeeks(Math.max(10, Math.min(26, Number(e.target.value) || 17)))}
+                  className="w-16 rounded-lg border border-purple-300 px-2 py-1 bg-white font-mono"
+                />
+                <span>sem</span>
+              </label>
+              <button
+                type="button"
+                onClick={derivarPrimocanaDesdeCanaLarga}
+                className="px-3 py-1.5 rounded-lg bg-purple-700 hover:bg-purple-800 text-white font-extrabold"
+              >
+                Recalcular desde Caña Larga {cicloClave}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Selector de módulos del cultivo */}
-        {modulosDelCultivo.length > 0 && (
+        {activeCode !== "CONSOLIDADO" && modulosDelCultivo.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
             <span className="font-bold text-slate-600 mr-1">Módulos ({parentCrop}):</span>
             <button
@@ -554,6 +743,7 @@ export function CurvasSimuladorMoPanel({
         )}
 
         {/* Variables completas de proyección */}
+        {activeCode !== "CONSOLIDADO" && (
         <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
           <label className="space-y-1">
             <span className="font-bold text-slate-600 block">Plantas</span>
@@ -671,9 +861,248 @@ export function CurvasSimuladorMoPanel({
             />
           </label>
         </div>
+        )}
       </div>
 
-      {/* KPIs de Simulación Proyectado vs Real */}
+      {/* ====================================================================
+          VISTA CONSOLIDADO 3 CULTIVOS (CAJAS + MANO DE OBRA SIMULTÁNEA)
+      ==================================================================== */}
+      {activeCode === "CONSOLIDADO" && (() => {
+        const cMaxCajas = Math.max(...consolidatedRows.map((r) => r.totalCajas), 1);
+        const cMaxMo = Math.max(...consolidatedRows.map((r) => r.totalMo), plantillaActiva, 1);
+        const cStepX = consolidatedRows.length > 0 ? plotW / consolidatedRows.length : plotW;
+        const cPlantillaY = padT + plotH - (Math.min(plantillaActiva, cMaxMo) / cMaxMo) * plotH;
+
+        return (
+          <div className="space-y-5">
+            {/* KPIs Consolidados */}
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="bg-slate-900 text-white rounded-2xl p-4">
+                <div className="text-[11px] font-bold text-slate-300">Total Rancho · Ciclo {cicloClave}</div>
+                <div className="text-xl font-black font-mono">
+                  {consSummary.totalCajas.toLocaleString("es-MX")} cajas
+                </div>
+                <div className="text-[10px] text-slate-300">
+                  CL {consSummary.totalCl.toLocaleString("es-MX")} · Primo {consSummary.totalPr.toLocaleString("es-MX")} · Arand {consSummary.totalAr.toLocaleString("es-MX")} · Fresa {consSummary.totalFr.toLocaleString("es-MX")}
+                </div>
+              </div>
+              <div className="bg-white rounded-2xl p-4 border border-amber-300">
+                <div className="text-[11px] font-bold text-amber-800">Semana Pico Simultánea (Cajas)</div>
+                <div className="text-xl font-black text-slate-900">
+                  {consSummary.peakCajas?.semanaLabel} ({consSummary.peakCajas?.mes}): {(consSummary.peakCajas?.totalCajas ?? 0).toLocaleString("es-MX")}
+                </div>
+                <div className="text-[11px] text-slate-500">Todos los cultivos empalmados</div>
+              </div>
+              <div className="bg-white rounded-2xl p-4 border border-indigo-300">
+                <div className="text-[11px] font-bold text-indigo-800">Pico Mano de Obra Simultánea</div>
+                <div className="text-xl font-black text-indigo-950">
+                  {consSummary.peakMo?.totalMo ?? 0} personas
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  En {consSummary.peakMo?.semanaLabel} ({consSummary.peakMo?.mes}) al mismo tiempo
+                </div>
+              </div>
+              <div className="bg-white rounded-2xl p-4 border border-rose-300">
+                <div className="text-[11px] font-bold text-rose-800">Brecha Máxima vs Plantilla RH</div>
+                <div className="text-xl font-black text-rose-900">
+                  +{consSummary.peakMo?.brecha ?? 0} por contratar
+                </div>
+                <div className="text-[11px] text-slate-500">Plantilla activa actual: {plantillaActiva}</div>
+              </div>
+              <div className="bg-white rounded-2xl p-4 border border-slate-200 flex flex-col justify-between">
+                <div className="text-[11px] font-bold text-slate-600">Exportar Consolidado</div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportObjectsToCsv(
+                      `Consolidado_3_Cultivos_${cicloClave}.csv`,
+                      [
+                        { key: "semanaLabel", label: "Semana" },
+                        { key: "mes", label: "Mes" },
+                        { key: "fresa", label: "Fresa Cajas" },
+                        { key: "arand", label: "Arandano Cajas" },
+                        { key: "frambCl", label: "Frambuesa CL Cajas" },
+                        { key: "frambPr", label: "Frambuesa Primo Cajas" },
+                        { key: "totalCajas", label: "Total Cajas" },
+                        { key: "totalMo", label: "Total MO Simultanea" },
+                        { key: "brecha", label: "Brecha RH" },
+                      ],
+                      consolidatedRows as unknown as Record<string, unknown>[]
+                    )
+                  }
+                  className="mt-2 px-3 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" /> Descargar CSV Consolidado
+                </button>
+              </div>
+            </div>
+
+            {/* Gráfico Consolidado 1: Cajas Simultáneas por Cultivo */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                  <BarChart3 className="w-5 h-5 text-emerald-700" />
+                  CONSOLIDADO Ciclo {cicloClave}: Producción Semanal Simultánea (Cajas — Todos los Cultivos)
+                </h4>
+                <div className="flex flex-wrap items-center gap-3 text-xs font-bold">
+                  <span className="flex items-center gap-1 text-emerald-700"><span className="w-3 h-3 rounded-xs bg-emerald-600 inline-block" /> Framb. Caña Larga</span>
+                  <span className="flex items-center gap-1 text-purple-700"><span className="w-3 h-3 rounded-xs bg-purple-600 inline-block" /> Framb. Primocaña</span>
+                  <span className="flex items-center gap-1 text-sky-700"><span className="w-3 h-3 rounded-xs bg-sky-600 inline-block" /> Arándano</span>
+                  <span className="flex items-center gap-1 text-rose-700"><span className="w-3 h-3 rounded-xs bg-rose-500 inline-block" /> Fresa</span>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <svg viewBox={`0 0 ${harvestChartW} ${harvestChartH}`} className="w-full min-w-[960px] h-80">
+                  {[0.25, 0.5, 0.75, 1].map((frac) => {
+                    const y = padT + plotH - frac * plotH;
+                    return (
+                      <g key={frac}>
+                        <line x1={padL} y1={y} x2={harvestChartW - padR} y2={y} stroke="#e2e8f0" strokeDasharray="4 4" />
+                        <text x={padL - 10} y={y + 5} textAnchor="end" fontSize="12" fontWeight="600" fill="#475569">
+                          {Math.round(cMaxCajas * frac).toLocaleString("es-MX")}
+                        </text>
+                      </g>
+                    );
+                  })}
+                  {consolidatedRows.map((r, i) => {
+                    const barW = Math.max(10, cStepX * 0.65);
+                    const x = padL + i * cStepX + (cStepX - barW) / 2;
+                    const hFr = (r.fresa / cMaxCajas) * plotH;
+                    const hAr = (r.arand / cMaxCajas) * plotH;
+                    const hCl = (r.frambCl / cMaxCajas) * plotH;
+                    const hPr = (r.frambPr / cMaxCajas) * plotH;
+                    const yFr = padT + plotH - hFr;
+                    const yAr = yFr - hAr;
+                    const yCl = yAr - hCl;
+                    const yPr = yCl - hPr;
+                    return (
+                      <g key={r.semanaLabel}>
+                        {hFr > 0 && <rect x={x} y={yFr} width={barW} height={hFr} fill="#f43f5e" />}
+                        {hAr > 0 && <rect x={x} y={yAr} width={barW} height={hAr} fill="#0284c7" />}
+                        {hCl > 0 && <rect x={x} y={yCl} width={barW} height={hCl} fill="#059669" />}
+                        {hPr > 0 && <rect x={x} y={yPr} width={barW} height={hPr} fill="#9333ea" />}
+                        {r.totalCajas >= 1500 && (
+                          <text x={padL + i * cStepX + cStepX / 2} y={Math.max(16, yPr - 6)} textAnchor="middle" fontSize="10" fontWeight="700" fill="#0f172a">
+                            {(r.totalCajas / 1000).toFixed(1)}k
+                          </text>
+                        )}
+                        <text x={padL + i * cStepX + cStepX / 2} y={harvestChartH - 22} textAnchor="middle" fontSize="10" fontWeight="700" fill="#334155">
+                          {r.semanaLabel}
+                        </text>
+                        <text x={padL + i * cStepX + cStepX / 2} y={harvestChartH - 8} textAnchor="middle" fontSize="9" fill="#64748b">
+                          {r.mes}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+            </div>
+
+            {/* Gráfico Consolidado 2: Mano de Obra Simultánea Total */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                  <Users className="w-5 h-5 text-indigo-700" />
+                  CONSOLIDADO Ciclo {cicloClave}: Mano de Obra Simultánea Total vs. Plantilla Activa ({plantillaActiva})
+                </h4>
+              </div>
+              <div className="overflow-x-auto">
+                <svg viewBox={`0 0 ${harvestChartW} ${harvestChartH}`} className="w-full min-w-[960px] h-80">
+                  {[0.25, 0.5, 0.75, 1].map((frac) => {
+                    const y = padT + plotH - frac * plotH;
+                    return (
+                      <g key={frac}>
+                        <line x1={padL} y1={y} x2={harvestChartW - padR} y2={y} stroke="#e2e8f0" strokeDasharray="4 4" />
+                        <text x={padL - 10} y={y + 5} textAnchor="end" fontSize="12" fontWeight="600" fill="#475569">
+                          {Math.round(cMaxMo * frac)}
+                        </text>
+                      </g>
+                    );
+                  })}
+                  {consolidatedRows.map((r, i) => {
+                    const barW = Math.max(10, cStepX * 0.65);
+                    const x = padL + i * cStepX + (cStepX - barW) / 2;
+                    const hFr = (r.moFr / cMaxMo) * plotH;
+                    const hAr = (r.moAr / cMaxMo) * plotH;
+                    const hCl = (r.moCl / cMaxMo) * plotH;
+                    const hPr = (r.moPr / cMaxMo) * plotH;
+                    const yFr = padT + plotH - hFr;
+                    const yAr = yFr - hAr;
+                    const yCl = yAr - hCl;
+                    const yPr = yCl - hPr;
+                    return (
+                      <g key={r.semanaLabel + "-cmo"}>
+                        {hFr > 0 && <rect x={x} y={yFr} width={barW} height={hFr} fill="#f43f5e" />}
+                        {hAr > 0 && <rect x={x} y={yAr} width={barW} height={hAr} fill="#0284c7" />}
+                        {hCl > 0 && <rect x={x} y={yCl} width={barW} height={hCl} fill="#059669" />}
+                        {hPr > 0 && <rect x={x} y={yPr} width={barW} height={hPr} fill="#9333ea" />}
+                        <text x={padL + i * cStepX + cStepX / 2} y={Math.max(16, yPr - 6)} textAnchor="middle" fontSize="10" fontWeight="800" fill="#1e1b4b">
+                          {r.totalMo}
+                        </text>
+                        <text x={padL + i * cStepX + cStepX / 2} y={harvestChartH - 22} textAnchor="middle" fontSize="10" fontWeight="700" fill="#334155">
+                          {r.semanaLabel}
+                        </text>
+                        <text x={padL + i * cStepX + cStepX / 2} y={harvestChartH - 8} textAnchor="middle" fontSize="9" fill="#64748b">
+                          {r.mes}
+                        </text>
+                      </g>
+                    );
+                  })}
+                  <line x1={padL} y1={cPlantillaY} x2={harvestChartW - padR} y2={cPlantillaY} stroke="#e11d48" strokeWidth="2.5" strokeDasharray="8 5" />
+                </svg>
+              </div>
+            </div>
+
+            {/* Tabla Consolidada */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="px-4 py-3 bg-slate-50 border-b text-xs font-extrabold text-slate-900">
+                Calendario Consolidado Semanal — Ciclo {cicloClave} (Empalme de Cajas y Gente Requerida)
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-600 uppercase text-[10px]">
+                    <tr>
+                      <th className="px-3 py-2">Semana (Mes)</th>
+                      <th className="px-3 py-2 text-right">Fresa</th>
+                      <th className="px-3 py-2 text-right">Arándano</th>
+                      <th className="px-3 py-2 text-right">Framb. CL</th>
+                      <th className="px-3 py-2 text-right">Primocaña</th>
+                      <th className="px-3 py-2 text-right">TOTAL CAJAS</th>
+                      <th className="px-3 py-2 text-right">MO Simultánea</th>
+                      <th className="px-3 py-2 text-right">Brecha RH</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {consolidatedRows.map((r) => (
+                      <tr key={r.semanaLabel} className="hover:bg-slate-50">
+                        <td className="px-3 py-1.5 font-mono font-bold text-slate-900">{r.semanaLabel} ({r.mes})</td>
+                        <td className="px-3 py-1.5 text-right font-mono text-rose-700">{r.fresa > 0 ? r.fresa.toLocaleString("es-MX") : "—"}</td>
+                        <td className="px-3 py-1.5 text-right font-mono text-sky-700">{r.arand > 0 ? r.arand.toLocaleString("es-MX") : "—"}</td>
+                        <td className="px-3 py-1.5 text-right font-mono text-emerald-700 font-bold">{r.frambCl > 0 ? r.frambCl.toLocaleString("es-MX") : "—"}</td>
+                        <td className="px-3 py-1.5 text-right font-mono text-purple-700 font-bold">{r.frambPr > 0 ? r.frambPr.toLocaleString("es-MX") : "—"}</td>
+                        <td className="px-3 py-1.5 text-right font-mono font-black text-slate-900">{r.totalCajas.toLocaleString("es-MX")}</td>
+                        <td className="px-3 py-1.5 text-right font-mono font-black text-indigo-900">{r.totalMo} pers.</td>
+                        <td className="px-3 py-1.5 text-right">
+                          {r.brecha > 0 ? (
+                            <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-900 font-bold text-[10px]">+{r.brecha}</span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold text-[10px]">Cubierto</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* KPIs de Simulación Proyectado vs Real (Curva Individual) */}
+      {activeCode !== "CONSOLIDADO" && (
+      <>
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
           <div className="text-[11px] font-bold text-slate-500">Proyección Total Ciclo</div>
@@ -729,7 +1158,7 @@ export function CurvasSimuladorMoPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
               <BarChart3 className="w-5 h-5 text-emerald-700" />
-              Curva Semanal Proyectada vs. Real (Cajas) — {CURVE_META[activeCode].label}
+              Curva Semanal Proyectada vs. Real (Cajas) — Ciclo {cicloClave} · {CURVE_META[singleCode].label}
             </h4>
             <div className="flex items-center gap-3 text-xs font-bold">
               <span className="flex items-center gap-1.5 text-emerald-700">
@@ -1003,6 +1432,8 @@ export function CurvasSimuladorMoPanel({
           </table>
         </div>
       </div>
+      </>
+      )}
 
       {/* Referencia Histórica 2022–2026 (PLANTA GLOBAL) */}
       {historico.length > 0 && (
