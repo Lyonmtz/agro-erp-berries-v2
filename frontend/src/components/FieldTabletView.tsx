@@ -21,6 +21,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
+import { TabletCulturalesProgramadas } from "./TabletCulturalesProgramadas";
 import type {
   AuthSession,
   CachedCatalogs,
@@ -853,7 +854,13 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
 
       {/* SUB-TAB CULTURALES */}
       {subTab === "culturales" && (
-        <form onSubmit={handleCaptureCultural} className={`rounded-2xl p-4 sm:p-5 space-y-4 ${cardSurface}`}>
+        <div className="space-y-4">
+          <TabletCulturalesProgramadas
+            session={session}
+            workers={snapshot?.workers ?? []}
+            onRequestNip={openNipModal}
+          />
+          <form onSubmit={handleCaptureCultural} className={`rounded-2xl p-4 sm:p-5 space-y-4 ${cardSurface}`}>
           <h2 className="font-black text-base text-slate-950">
             Labores Culturales Individuales ({todayIso})
           </h2>
@@ -951,7 +958,8 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
           >
             {submitting ? "Guardando..." : `REGISTRAR ${laborCodigo} (${cantidadRealizada} ${unidadMedida})`}
           </button>
-        </form>
+          </form>
+        </div>
       )}
 
       {/* SUB-TAB TRASPLANTE MULTI-CAMIÓN */}

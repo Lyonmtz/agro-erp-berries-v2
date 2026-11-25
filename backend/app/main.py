@@ -19,6 +19,7 @@ from app.modules.centro_ejecutivo.router import router as ejecutivo_router
 from app.modules.config_maestra.router import router as config_maestra_router
 from app.modules.config_operativa.router import router as config_operativa_router
 from app.modules.costos_organigrama.router import router as costos_org_router
+from app.modules.culturales_campo.router import router as culturales_pro_router
 from app.modules.core_org.router import router as org_router
 from app.modules.cosecha_tablet.router import router as cosecha_router
 from app.modules.documentos.router import router as docs_router
@@ -78,6 +79,7 @@ app.include_router(rh_industrias_router)
 app.include_router(rh_integral_router)
 app.include_router(rh_psicometria_router)
 app.include_router(costos_org_router)
+app.include_router(culturales_pro_router)
 
 
 class PostulacionIn(BaseModel):

@@ -14,6 +14,7 @@ import {
 import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
 import { exportObjectsToCsv } from "../utils/exportCsv";
+import { CulturalesJefaturaPanel } from "./CulturalesJefaturaPanel";
 import { CurvasSimuladorMoPanel } from "./CurvasSimuladorMoPanel";
 
 interface Props {
@@ -117,7 +118,7 @@ const AGRONOMIC_GUIDES = [
   },
 ];
 
-type SubTab = "modulos" | "curvas_mo" | "fertirrigacion" | "sanidad";
+type SubTab = "modulos" | "curvas_mo" | "culturales_pro" | "fertirrigacion" | "sanidad";
 
 export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilter }: Props) {
   const [subTab, setSubTab] = useState<SubTab>("modulos");
@@ -281,6 +282,17 @@ export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilt
           Curvas y Simulador MO
         </button>
         <button
+          onClick={() => setSubTab("culturales_pro")}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "culturales_pro"
+              ? "bg-emerald-900 text-white shadow-sm"
+              : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <Sprout className="w-4 h-4" />
+          Labores Culturales (Grower · Jefatura · Tablero)
+        </button>
+        <button
           onClick={() => setSubTab("fertirrigacion")}
           className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
             subTab === "fertirrigacion"
@@ -323,6 +335,10 @@ export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilt
           modulos={filtered}
           cultivoFilter={cultivoFilter}
         />
+      )}
+
+      {subTab === "culturales_pro" && (
+        <CulturalesJefaturaPanel session={session} />
       )}
 
       {subTab === "modulos" && (
