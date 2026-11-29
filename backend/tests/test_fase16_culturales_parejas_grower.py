@@ -26,12 +26,18 @@ async def _login_admin(client: AsyncClient) -> dict:
 @pytest.mark.asyncio
 async def test_fase16_culturales_grower_jefatura_parejas_pausas_retrabajo_y_reprogramacion(
     async_client: AsyncClient,
+    db_session,
 ):
+    from sqlalchemy import text
+
+    await db_session.execute(text("DELETE FROM cult_capturas_lineas"))
+    await db_session.execute(text("DELETE FROM cult_encargos_grower"))
+    await db_session.commit()
     headers = await _login_admin(async_client)
     hoy = date.today()
     manana = hoy + timedelta(days=1)
 
-    # 1) Obtener 2 trabajadores disponibles hoy
+    # 1) Obtener 2 trabajadores disponibles hoy (si la BD de prueba tiene < 2, crear 2 de prueba)
     r_disp = await async_client.get(
         "/api/v1/culturales-pro/disponibles",
         params={"fecha": str(hoy)},
@@ -39,6 +45,43 @@ async def test_fase16_culturales_grower_jefatura_parejas_pausas_retrabajo_y_repr
     )
     assert r_disp.status_code == 200, r_disp.text
     libres = [x for x in r_disp.json()["items"] if not x["ocupado_hoy"]]
+    if len(libres) < 2:
+        import uuid
+        for idx in range(2 - len(libres)):
+            p_row = (
+                await db_session.execute(
+                    text(
+                        """
+                        INSERT INTO personas (nombre, apellido_paterno, clave_interna_qr, activo)
+                        VALUES ('Cultural', :ap, :qr, TRUE)
+                        RETURNING id::text AS id
+                        """
+                    ),
+                    {"ap": f"F16-{idx}", "qr": f"QR-F16-{uuid.uuid4().hex[:6]}"},
+                )
+            ).mappings().first()
+            await db_session.execute(
+                text(
+                    """
+                    INSERT INTO relaciones_laborales (
+                        persona_id, empresa_id, numero_empleado, circuito_pago,
+                        puesto_nominal_id, estatus, fecha_ingreso
+                    )
+                    VALUES (
+                        CAST(:pid AS uuid), 1, :num, 'IMSS_MERQRY',
+                        (SELECT id FROM puestos ORDER BY id LIMIT 1), 'ACTIVO', CURRENT_DATE
+                    )
+                    """
+                ),
+                {"pid": p_row["id"], "num": f"F16-{uuid.uuid4().hex[:5]}"},
+            )
+        await db_session.commit()
+        r_disp = await async_client.get(
+            "/api/v1/culturales-pro/disponibles",
+            params={"fecha": str(hoy)},
+            headers=headers,
+        )
+        libres = [x for x in r_disp.json()["items"] if not x["ocupado_hoy"]]
     assert len(libres) >= 2, "Se requieren al menos 2 trabajadores activos para probar pareja."
     p1, p2 = libres[0]["persona_id"], libres[1]["persona_id"]
 
@@ -112,12 +155,19 @@ async def test_fase16_culturales_grower_jefatura_parejas_pausas_retrabajo_y_repr
     assert r_dup_p.status_code == 409
 
     # 5) Verificar que una labor programada para MAÑANA no puede iniciarse hoy (409 JORNADA_FUTURA)
+    r_disp_fut = await async_client.get(
+        f"/api/v1/culturales-pro/disponibles?fecha={manana}",
+        headers=headers,
+    )
+    assert r_disp_fut.status_code == 200
+    libres_fut = [w["persona_id"] for w in r_disp_fut.json()["items"] if not w["ocupado_hoy"]]
+    p_fut = libres_fut[0] if libres_fut else p1
     r_rep_fut = await async_client.post(
         f"/api/v1/culturales-pro/encargos/{r_enc_fut.json()['id']}/repartir",
         headers=headers,
-        json={"tramos": [{"lado": "SUR", "meta_unidades": 20, "personas_ids": [p1]}]},
+        json={"tramos": [{"lado": "SUR", "meta_unidades": 20, "personas_ids": [p_fut]}]},
     )
-    assert r_rep_fut.status_code == 201
+    assert r_rep_fut.status_code == 201, r_rep_fut.text
     asig_fut_id = r_rep_fut.json()["asignaciones"][0]["id"]
     r_ini_fut = await async_client.post(f"/api/v1/culturales-pro/asignaciones/{asig_fut_id}/iniciar", headers=headers)
     assert r_ini_fut.status_code == 409

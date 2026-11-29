@@ -8,6 +8,7 @@ import {
   Download,
   FileSpreadsheet,
   Package,
+  Scale,
   Smartphone,
   Tag,
   Truck,
@@ -22,6 +23,7 @@ import type {
 } from "../types";
 import { FieldTabletView } from "./FieldTabletView";
 import { OutboxMonitorView } from "./OutboxMonitorView";
+import { EmpaquePesajeClamsPanel } from "./EmpaquePesajeClamsPanel";
 
 interface Props {
   session: AuthSession;
@@ -107,7 +109,7 @@ interface KardexSaldo {
   saldo_actual: number;
 }
 
-type SubTab = "campo" | "embarques" | "etiqueta" | "tarimas" | "pendientes";
+type SubTab = "campo" | "pesaje_clams" | "embarques" | "etiqueta" | "tarimas" | "pendientes";
 
 export function CosechaLogisticaView({
   session,
@@ -357,6 +359,17 @@ export function CosechaLogisticaView({
           Captura en Campo (Modo Táctil)
         </button>
         <button
+          onClick={() => setSubTab("pesaje_clams")}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "pesaje_clams"
+              ? "bg-indigo-900 text-white shadow-sm"
+              : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <Scale className="w-4 h-4" />
+          Pesaje Clams (2.140 kg) y Rotación Arándano
+        </button>
+        <button
           onClick={() => setSubTab("embarques")}
           className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
             subTab === "embarques"
@@ -417,6 +430,8 @@ export function CosechaLogisticaView({
           onOutboxUpdated={onOutboxUpdated}
         />
       )}
+
+      {subTab === "pesaje_clams" && <EmpaquePesajeClamsPanel session={session} />}
 
       {subTab === "embarques" && (
         <div className="space-y-5">

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -174,14 +174,49 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const todayIso = new Date().toISOString().slice(0, 10);
 
-  // Estado formulario Cosecha
+  // Estado formulario Cosecha (Diferenciada 3 Cultivos: Frambuesa / Fresa / Arándano)
+  const [cultivoChipFilter, setCultivoChipFilter] = useState<"TODOS" | "FRAMB" | "FRESA" | "ARAND">("TODOS");
   const [loteId, setLoteId] = useState<number>(catalogs?.lotes[0]?.id ?? 1);
   const [cajasExp, setCajasExp] = useState<number>(10);
   const [cajasNac, setCajasNac] = useState<number>(1);
   const [cajasMerma, setCajasMerma] = useState<number>(0);
+  const [clamsSueltos, setClamsSueltos] = useState<number>(0);
+  const [clamsPorCaja, setClamsPorCaja] = useState<number>(12);
+  const [cubetasCantidad, setCubetasCantidad] = useState<number>(4);
+  const [ladoModulo, setLadoModulo] = useState<"NORTE" | "SUR" | "COMPLETO">("NORTE");
+  const [rotacionHoy, setRotacionHoy] = useState<{
+    dia_nombre: string;
+    lote_id: number;
+    codigo_lote: string;
+    lado_modulo: "NORTE" | "SUR" | "COMPLETO";
+  } | null>(null);
   const [codigoCaja, setCodigoCaja] = useState<string>(
     () => `CAJA-${todayIso.replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`
   );
+
+  useEffect(() => {
+    if (simulatedOffline) return;
+    let cancelled = false;
+    apiRequest<{
+      hoy_sugerido: {
+        dia_nombre: string;
+        lote_id: number;
+        codigo_lote: string;
+        lado_modulo: "NORTE" | "SUR" | "COMPLETO";
+      } | null;
+    }>(`/api/v1/cosecha/arandano/rotacion?fecha=${todayIso}`, { token: session.access_token })
+      .then((res) => {
+        if (!cancelled && res.hoy_sugerido) {
+          setRotacionHoy(res.hoy_sugerido);
+        }
+      })
+      .catch(() => {
+        // Silencioso si está offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session.access_token, simulatedOffline, todayIso]);
 
   // Estado formulario Culturales
   const [laborCodigo, setLaborCodigo] = useState("PODA_BROTES");
@@ -234,8 +269,31 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
     return catalogs?.lotes.find((l) => l.id === loteId) ?? catalogs?.lotes[0];
   }, [catalogs, loteId]);
 
+  const activeCultivoModo: "FRAMB" | "FRESA" | "ARAND" = useMemo(() => {
+    const raw = `${activeLote?.codigo_lote ?? ""} ${activeLote?.cultivo ?? ""}`.toUpperCase();
+    if (raw.includes("ARAND")) return "ARAND";
+    if (raw.includes("FRESA")) return "FRESA";
+    return "FRAMB";
+  }, [activeLote]);
+
+  const filteredLotes = useMemo(() => {
+    const list = catalogs?.lotes ?? [];
+    if (cultivoChipFilter === "TODOS") return list;
+    return list.filter((l) => {
+      const raw = `${l.codigo_lote} ${l.cultivo}`.toUpperCase();
+      if (cultivoChipFilter === "ARAND") return raw.includes("ARAND");
+      if (cultivoChipFilter === "FRESA") return raw.includes("FRESA");
+      return raw.includes("FRAMB");
+    });
+  }, [catalogs, cultivoChipFilter]);
+
   const loteBloqueadoPhi = Boolean(activeLote && activeLote.estatus_fitosanitario !== "LIBRE_CORTE");
-  const totalCajas = cajasExp + cajasNac + cajasMerma;
+  const totalCajas =
+    activeCultivoModo === "FRESA"
+      ? Number((clamsSueltos / Math.max(1, clamsPorCaja)).toFixed(2)) + cajasNac + cajasMerma
+      : activeCultivoModo === "ARAND"
+      ? 0
+      : cajasExp + cajasNac + cajasMerma;
   const pctMerma = totalCajas > 0 ? (cajasMerma / totalCajas) * 100 : 0;
   const sessionTotalCajas = useMemo(
     () => sessionLogs.reduce((acc, item) => acc + (item.cajas ?? 0), 0),
@@ -348,21 +406,45 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
       });
       return;
     }
-    if (totalCajas <= 0) {
+    const tieneVolumen =
+      activeCultivoModo === "ARAND"
+        ? cubetasCantidad > 0
+        : activeCultivoModo === "FRESA"
+        ? clamsSueltos > 0 || cajasNac > 0 || cajasMerma > 0
+        : totalCajas > 0 || clamsSueltos > 0;
+
+    if (!tieneVolumen) {
       if (soundEnabled) playFeedbackTone("err");
-      setFeedback({ kind: "err", text: "Capture al menos 1 caja antes de guardar." });
+      setFeedback({
+        kind: "err",
+        text:
+          activeCultivoModo === "ARAND"
+            ? "Capture al menos 0.5 cubetas antes de guardar."
+            : activeCultivoModo === "FRESA"
+            ? "Capture al menos 1 clam antes de guardar."
+            : "Capture al menos 1 caja o clam suelto antes de guardar.",
+      });
       return;
     }
+
+    const unidadCampo = activeCultivoModo === "ARAND" ? "CUBETA" : activeCultivoModo === "FRESA" ? "CLAM" : "CAJA";
+    const resumenTexto =
+      activeCultivoModo === "ARAND"
+        ? `${cubetasCantidad} cubetas · ${activeLote.codigo_lote} (${ladoModulo})`
+        : activeCultivoModo === "FRESA"
+        ? `${clamsSueltos} clams (${(clamsSueltos / Math.max(1, clamsPorCaja)).toFixed(2)} cjs eq.) · ${activeLote.codigo_lote}`
+        : `${cajasExp} cjs Exp + ${clamsSueltos} clams sueltos · ${cajasNac} Nac · ${cajasMerma} Merma (${activeLote.codigo_lote})`;
+
     selectWorker(activeWorker);
     openNipModal(
-      "Firma Electrónica de Cosecha / Recolección",
-      `${cajasExp} Exp · ${cajasNac} Nac · ${cajasMerma} Merma (${totalCajas} cajas) en ${activeLote.codigo_lote}`,
+      `Firma Electrónica · Cosecha ${activeCultivoModo}`,
+      resumenTexto,
       activeWorker,
       async () => {
         await dispatchViaOutbox(
           "COSECHA_CAPTURA",
           "/api/v1/cosecha/capturas",
-          `✓ NIP · Cosecha ${activeWorker.numero_empleado} · ${cajasExp}E/${cajasNac}N/${cajasMerma}M (${activeLote.codigo_lote})`,
+          `✓ NIP · ${activeCultivoModo} ${activeWorker.numero_empleado} · ${resumenTexto}`,
           {
             fecha: todayIso,
             lote_id: activeLote.id,
@@ -370,14 +452,19 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
             relacion_laboral_id: activeWorker.relacion_laboral_id,
             modo_captura: "VIVO",
             codigo_trazabilidad_caja: codigoCaja.trim(),
-            cajas_exportacion: cajasExp,
-            cajas_nacional: cajasNac,
-            cajas_merma_rezaga: cajasMerma,
+            unidad_campo: unidadCampo,
+            cajas_exportacion: activeCultivoModo === "FRAMB" ? cajasExp : 0,
+            cajas_nacional: activeCultivoModo === "ARAND" ? 0 : cajasNac,
+            cajas_merma_rezaga: activeCultivoModo === "ARAND" ? 0 : cajasMerma,
+            clams_sueltos: activeCultivoModo === "ARAND" ? 0 : clamsSueltos,
+            clams_por_caja: clamsPorCaja,
+            cubetas_cantidad: activeCultivoModo === "ARAND" ? cubetasCantidad : 0,
+            lado_modulo: activeCultivoModo === "ARAND" ? ladoModulo : undefined,
             nip_confirmado: true,
           },
-          totalCajas
+          activeCultivoModo === "ARAND" ? cubetasCantidad : totalCajas
         );
-        setCodigoCaja(`CAJA-${todayIso.replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`);
+        setCodigoCaja(`${activeCultivoModo}-${todayIso.replace(/-/g, "")}-${Math.floor(1000 + Math.random() * 9000)}`);
       }
     );
   };
@@ -745,11 +832,49 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
           </div>
 
           <div className="space-y-2.5">
-            <label className="text-xs font-extrabold uppercase text-slate-700 block">
-              Seleccionar Lote / Invernadero (1 toque)
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-extrabold uppercase text-slate-700 block">
+                Seleccionar Lote / Invernadero (1 toque)
+              </label>
+              <div className="flex flex-wrap gap-1">
+                {(
+                  [
+                    { id: "TODOS", label: "Todos" },
+                    { id: "FRAMB", label: "Frambuesa" },
+                    { id: "FRESA", label: "Fresa" },
+                    { id: "ARAND", label: "Arándano" },
+                  ] as const
+                ).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setCultivoChipFilter(c.id);
+                      if (c.id === "ARAND" && rotacionHoy) {
+                        setLoteId(rotacionHoy.lote_id);
+                        setLadoModulo(rotacionHoy.lado_modulo);
+                      } else if (c.id !== "TODOS") {
+                        const first = (catalogs?.lotes ?? []).find((l) =>
+                          `${l.codigo_lote} ${l.cultivo}`.toUpperCase().includes(c.id)
+                        );
+                        if (first) setLoteId(first.id);
+                        if (c.id === "FRESA") setClamsPorCaja(8);
+                        if (c.id === "FRAMB") setClamsPorCaja(12);
+                      }
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-black border touch-manipulation ${
+                      cultivoChipFilter === c.id
+                        ? "bg-slate-900 text-white border-slate-900"
+                        : "bg-slate-100 text-slate-700 border-slate-300"
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-40 overflow-y-auto pr-1">
-              {(catalogs?.lotes ?? []).map((l) => {
+              {filteredLotes.map((l) => {
                 const blocked = l.estatus_fitosanitario !== "LIBRE_CORTE";
                 const selected = activeLote?.id === l.id;
                 return (
@@ -788,9 +913,21 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
       {subTab === "cosecha" && (
         <form onSubmit={handleCaptureCosecha} className={`rounded-2xl p-4 sm:p-5 space-y-4 ${cardSurface}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-black text-base text-slate-950">
-              Captura Rápida de Cosecha ({todayIso})
-            </h2>
+            <div>
+              <h2 className="font-black text-base text-slate-950">
+                Captura de Cosecha ·{" "}
+                <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 text-xs font-black">
+                  {activeCultivoModo === "FRAMB"
+                    ? "FRAMBUESA (Cajas + Clams sueltos)"
+                    : activeCultivoModo === "FRESA"
+                    ? "FRESA (Clams por cosechador)"
+                    : "ARÁNDANO (Cubetas por persona / medio módulo)"}
+                </span>
+              </h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Fecha: {todayIso} · Lote activo: <strong>{activeLote?.codigo_lote ?? "—"}</strong>
+              </p>
+            </div>
             <button
               type="button"
               onClick={handleCierreTecnicoUnidad}
@@ -804,16 +941,123 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <TouchStepper label="Cajas Exportación" value={cajasExp} onChange={setCajasExp} accent="emerald" />
-            <TouchStepper label="Cajas Nacional" value={cajasNac} onChange={setCajasNac} accent="blue" increments={[1, 2, 5]} />
-            <TouchStepper label="Merma / Rezaga" value={cajasMerma} onChange={setCajasMerma} accent="rose" increments={[1, 2, 5]} />
-          </div>
+          {/* MODO FRAMBUESA: Cajas completas + Clams sueltos + Nacional + Merma */}
+          {activeCultivoModo === "FRAMB" && (
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <TouchStepper label="Cajas Exportación" value={cajasExp} onChange={setCajasExp} accent="emerald" />
+              <TouchStepper
+                label="Clams Sueltos (0-11)"
+                value={clamsSueltos}
+                onChange={setClamsSueltos}
+                accent="slate"
+                increments={[1, 3, 6]}
+              />
+              <TouchStepper label="Cajas Nacional" value={cajasNac} onChange={setCajasNac} accent="blue" increments={[1, 2, 5]} />
+              <TouchStepper label="Merma / Rezaga" value={cajasMerma} onChange={setCajasMerma} accent="rose" increments={[1, 2, 5]} />
+            </div>
+          )}
+
+          {/* MODO FRESA: Clams por cosechador + Nacional + Merma */}
+          {activeCultivoModo === "FRESA" && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2 text-xs text-rose-950">
+                <span className="font-bold">
+                  Fresa en campo se captura por <strong>Clams individuales</strong> por cosechador.
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-bold">Clams/caja:</span>
+                  {[8, 12].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setClamsPorCaja(n)}
+                      className={`px-2.5 py-1 rounded-lg font-black border ${
+                        clamsPorCaja === n
+                          ? "bg-rose-700 text-white border-rose-900"
+                          : "bg-white text-rose-900 border-rose-300"
+                      }`}
+                    >
+                      {n} clams
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <TouchStepper
+                  label="Clams Exportación"
+                  value={clamsSueltos}
+                  onChange={setClamsSueltos}
+                  accent="emerald"
+                  increments={[1, 4, 8]}
+                />
+                <TouchStepper label="Cajas Nacional" value={cajasNac} onChange={setCajasNac} accent="blue" increments={[1, 2, 5]} />
+                <TouchStepper label="Merma / Rezaga" value={cajasMerma} onChange={setCajasMerma} accent="rose" increments={[1, 2, 5]} />
+              </div>
+            </div>
+          )}
+
+          {/* MODO ARÁNDANO: Rotación hoy (6 medios módulos) + Lado Norte/Sur + Cubetas */}
+          {activeCultivoModo === "ARAND" && (
+            <div className="space-y-3">
+              {rotacionHoy && (
+                <div className="rounded-xl bg-indigo-50 border-2 border-indigo-300 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-indigo-950">
+                  <div>
+                    <span className="font-black uppercase">Rotación Arándano ({rotacionHoy.dia_nombre}):</span>{" "}
+                    Hoy toca <strong>{rotacionHoy.codigo_lote}</strong> · lado{" "}
+                    <strong className="px-1.5 py-0.5 rounded bg-indigo-700 text-white">{rotacionHoy.lado_modulo}</strong>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoteId(rotacionHoy.lote_id);
+                      setLadoModulo(rotacionHoy.lado_modulo);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-700 text-white font-black touch-manipulation"
+                  >
+                    Aplicar Módulo de Hoy
+                  </button>
+                </div>
+              )}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <TouchStepper
+                  label="Cubetas Recolectadas"
+                  value={cubetasCantidad}
+                  onChange={setCubetasCantidad}
+                  accent="blue"
+                  increments={[1, 2, 5]}
+                />
+                <div className="rounded-2xl border-2 border-indigo-200 bg-indigo-50/50 p-3.5 space-y-2.5">
+                  <span className="text-xs font-extrabold uppercase text-indigo-950 block">
+                    Medio Módulo / Sección (Norte / Sur)
+                  </span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(["NORTE", "SUR", "COMPLETO"] as const).map((lado) => (
+                      <button
+                        key={lado}
+                        type="button"
+                        onClick={() => setLadoModulo(lado)}
+                        className={`min-h-[52px] rounded-xl font-black text-xs border-2 touch-manipulation ${
+                          ladoModulo === lado
+                            ? "bg-indigo-800 text-white border-indigo-950"
+                            : "bg-white text-indigo-900 border-indigo-200"
+                        }`}
+                      >
+                        {lado}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-indigo-900">
+                    Las cubetas de Arándano pasan directo a estación de <strong>Pesaje de Clams (meta 2.140 kg netos / 12×6 oz sin tara)</strong> en Empaque.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="grid sm:grid-cols-2 gap-3 items-center">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
-                Folio Trazabilidad Caja (autogenerado)
+                Folio Trazabilidad (autogenerado)
               </label>
               <input
                 type="text"
@@ -824,13 +1068,26 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
               />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100 rounded-xl px-4 py-3 text-sm border border-slate-300">
-              <span>
-                Total: <strong className="text-lg">{totalCajas} cajas</strong> · Merma:{" "}
-                <strong className={pctMerma > 7 ? "text-rose-700" : "text-emerald-800"}>
-                  {pctMerma.toFixed(1)}%
-                </strong>
-              </span>
-              {pctMerma > 7 && (
+              {activeCultivoModo === "ARAND" ? (
+                <span>
+                  Total: <strong className="text-lg">{cubetasCantidad} cubetas</strong> · Lado{" "}
+                  <strong className="text-indigo-800">{ladoModulo}</strong>
+                </span>
+              ) : activeCultivoModo === "FRESA" ? (
+                <span>
+                  Total: <strong className="text-lg">{clamsSueltos} clams</strong> (
+                  <strong>{(clamsSueltos / Math.max(1, clamsPorCaja)).toFixed(2)} cjs eq.</strong>)
+                </span>
+              ) : (
+                <span>
+                  Total: <strong className="text-lg">{totalCajas} cajas</strong>
+                  {clamsSueltos > 0 && <strong className="text-emerald-800"> + {clamsSueltos} clams</strong>} · Merma:{" "}
+                  <strong className={pctMerma > 7 ? "text-rose-700" : "text-emerald-800"}>
+                    {pctMerma.toFixed(1)}%
+                  </strong>
+                </span>
+              )}
+              {pctMerma > 7 && activeCultivoModo !== "ARAND" && (
                 <span className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-xs font-black">
                   MERMA &gt; 7%
                 </span>
@@ -847,7 +1104,11 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
               ? "Guardando captura..."
               : loteBloqueadoPhi
               ? "CAPTURA BLOQUEADA POR INTERVALO PHI"
-              : `FIRMAR CON NIP Y GUARDAR ${totalCajas} CAJAS · ${activeWorker?.numero_empleado ?? "TRABAJADOR"}`}
+              : activeCultivoModo === "ARAND"
+              ? `FIRMAR CON NIP Y GUARDAR ${cubetasCantidad} CUBETAS (${ladoModulo}) · ${activeWorker?.numero_empleado ?? "TRABAJADOR"}`
+              : activeCultivoModo === "FRESA"
+              ? `FIRMAR CON NIP Y GUARDAR ${clamsSueltos} CLAMS · ${activeWorker?.numero_empleado ?? "TRABAJADOR"}`
+              : `FIRMAR CON NIP Y GUARDAR ${totalCajas} CAJAS${clamsSueltos > 0 ? ` + ${clamsSueltos} CLAMS` : ""} · ${activeWorker?.numero_empleado ?? "TRABAJADOR"}`}
           </button>
         </form>
       )}

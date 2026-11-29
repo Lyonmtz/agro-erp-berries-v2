@@ -38,7 +38,20 @@ class CapturaCosechaIn(BaseModel):
     cajas_exportacion: float = Field(default=0, ge=0)
     cajas_nacional: float = Field(default=0, ge=0)
     cajas_merma_rezaga: float = Field(default=0, ge=0)
+    unidad_campo: str = Field(default="CAJA", pattern="^(CAJA|CLAM|CUBETA)$")
+    clams_sueltos: int = Field(default=0, ge=0)
+    clams_por_caja: int = Field(default=12, ge=1, le=36)
+    cubetas_cantidad: float = Field(default=0, ge=0)
+    kg_estimados_campo: float = Field(default=0, ge=0)
+    lado_modulo: Optional[str] = Field(default=None, pattern="^(NORTE|SUR|COMPLETO)$")
     nip_confirmado: bool = False
+
+
+class RotacionArandanoUpdateIn(BaseModel):
+    lote_id: int
+    lado_modulo: str = Field(..., pattern="^(NORTE|SUR|COMPLETO)$")
+    activo: bool = True
+    notas: Optional[str] = None
 
 
 class CierreOperativoIn(BaseModel):
@@ -162,9 +175,20 @@ async def registrar_captura_cosecha_offline(
     - Serializa concurrencia contra cierre con pg_advisory_xact_lock(CIERRE_CAMPO:emp:fecha).
     - Alerta merma > 7% sin auto-descontar ni bloquear pago.
     """
-    total_cajas = Decimal(str(data.cajas_exportacion)) + Decimal(str(data.cajas_nacional)) + Decimal(str(data.cajas_merma_rezaga))
-    if total_cajas <= 0:
-        raise HTTPException(status_code=400, detail="Debe registrar al menos una caja (> 0).")
+    cajas_exp_eff = Decimal(str(data.cajas_exportacion))
+    # Fresa en modo CLAM: si solo capturan clams por cosechador, calculamos equivalente en cajas
+    if data.unidad_campo == "CLAM" and cajas_exp_eff == 0 and data.clams_sueltos > 0:
+        cajas_exp_eff = (Decimal(str(data.clams_sueltos)) / Decimal(str(data.clams_por_caja))).quantize(
+            Decimal("0.001"), rounding=ROUND_HALF_UP
+        )
+
+    total_cajas = cajas_exp_eff + Decimal(str(data.cajas_nacional)) + Decimal(str(data.cajas_merma_rezaga))
+    tiene_volumen_campo = total_cajas > 0 or data.clams_sueltos > 0 or Decimal(str(data.cubetas_cantidad)) > 0
+    if not tiene_volumen_campo:
+        raise HTTPException(
+            status_code=400,
+            detail="Debe registrar al menos una caja, clam o cubeta (> 0).",
+        )
 
     lote = (
         await db.execute(
@@ -258,9 +282,12 @@ async def registrar_captura_cosecha_offline(
                 },
             )
 
-        pct_merma = (
-            (Decimal(str(data.cajas_merma_rezaga)) / total_cajas) * Decimal("100")
-        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if total_cajas > 0:
+            pct_merma = (
+                (Decimal(str(data.cajas_merma_rezaga)) / total_cajas) * Decimal("100")
+            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        else:
+            pct_merma = Decimal("0.00")
         alerta_7 = pct_merma > Decimal("7.00")
 
         try:
@@ -273,6 +300,8 @@ async def registrar_captura_cosecha_offline(
                             lote_id, cultivo_id, persona_id, relacion_laboral_id, circuito_pago,
                             modo_captura, autorizacion_id, codigo_trazabilidad_caja,
                             cajas_exportacion, cajas_nacional, cajas_merma_rezaga,
+                            unidad_campo, clams_sueltos, clams_por_caja, cubetas_cantidad,
+                            kg_estimados_campo, lado_modulo,
                             porcentaje_merma, alerta_merma_7pct, nip_confirmado,
                             estatus_flujo, capturado_por_usuario_id
                         ) VALUES (
@@ -280,11 +309,17 @@ async def registrar_captura_cosecha_offline(
                             :lid, :cid, CAST(:pid AS uuid), CAST(:rlid AS uuid), :circ,
                             :modo, CAST(:aut AS uuid), :qr,
                             :cexp, :cnac, :cmer,
+                            :ucampo, :clams, :clams_caja, :cubetas,
+                            :kg_est, :lado,
                             :pm, :al7, :nip,
                             'CAPTURADA', CAST(:uid AS uuid)
                         )
                         RETURNING id::text AS id, fecha, es_domingo, circuito_pago,
                                   cajas_exportacion, cajas_nacional, cajas_merma_rezaga,
+                                  unidad_campo, clams_sueltos, clams_por_caja,
+                                  cubetas_cantidad::float AS cubetas_cantidad,
+                                  kg_estimados_campo::float AS kg_estimados_campo,
+                                  lado_modulo,
                                   porcentaje_merma, alerta_merma_7pct, estatus_flujo
                         """
                     ),
@@ -302,9 +337,15 @@ async def registrar_captura_cosecha_offline(
                         "modo": data.modo_captura,
                         "aut": aut_id,
                         "qr": data.codigo_trazabilidad_caja.strip(),
-                        "cexp": data.cajas_exportacion,
+                        "cexp": float(cajas_exp_eff),
                         "cnac": data.cajas_nacional,
                         "cmer": data.cajas_merma_rezaga,
+                        "ucampo": data.unidad_campo,
+                        "clams": data.clams_sueltos,
+                        "clams_caja": data.clams_por_caja,
+                        "cubetas": data.cubetas_cantidad,
+                        "kg_est": data.kg_estimados_campo,
+                        "lado": data.lado_modulo,
                         "pm": pct_merma,
                         "al7": alerta_7,
                         "nip": data.nip_confirmado,
@@ -910,3 +951,210 @@ async def mi_consulta_trabajador(
         )
     ]
     return {"persona_id": pid, "cosecha": cosecha, "culturales": culturales}
+
+
+@router.get("/capturas-dia")
+async def resumen_capturas_cosecha_dia(
+    fecha: date = Query(default_factory=date.today),
+    cultivo_codigo: Optional[str] = Query(None),
+    actor: AuthenticatedActor = Depends(require_permission("campo.cosecha.registrar", min_level=1)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Resumen diario de capturas diferenciadas por cultivo (Frambuesa cajas+clams, Fresa clams, Arándano cubetas)."""
+    clauses = ["cc.fecha = :f"]
+    params: Dict[str, Any] = {"f": fecha}
+    if cultivo_codigo:
+        clauses.append("c.codigo = :cult")
+        params["cult"] = cultivo_codigo.strip().upper()
+
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                f"""
+                SELECT
+                    cc.id::text AS id,
+                    cc.fecha::text AS fecha,
+                    c.codigo AS cultivo_codigo,
+                    c.nombre AS cultivo_nombre,
+                    l.id AS lote_id,
+                    l.codigo_lote,
+                    cc.lado_modulo,
+                    cc.persona_id::text AS persona_id,
+                    rl.numero_empleado,
+                    CONCAT_WS(' ', p.nombre, p.apellido_paterno, p.apellido_materno) AS nombre_trabajador,
+                    cc.unidad_campo,
+                    cc.cajas_exportacion::float AS cajas_exportacion,
+                    cc.cajas_nacional::float AS cajas_nacional,
+                    cc.cajas_merma_rezaga::float AS cajas_merma_rezaga,
+                    cc.clams_sueltos,
+                    cc.clams_por_caja,
+                    cc.cubetas_cantidad::float AS cubetas_cantidad,
+                    cc.kg_estimados_campo::float AS kg_estimados_campo,
+                    cc.nip_confirmado,
+                    cc.estatus_flujo,
+                    cc.codigo_trazabilidad_caja,
+                    cc.creado_en::text AS creado_en
+                FROM campo_capturas_cosecha cc
+                JOIN cultivos c ON c.id = cc.cultivo_id
+                JOIN lotes_produccion l ON l.id = cc.lote_id
+                JOIN personas p ON p.id = cc.persona_id
+                JOIN relaciones_laborales rl ON rl.id = cc.relacion_laboral_id
+                WHERE {' AND '.join(clauses)}
+                ORDER BY cc.creado_en DESC
+                LIMIT 300
+                """
+            ),
+            params,
+        )
+    ]
+
+    resumen_cultivos: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        cod = r["cultivo_codigo"]
+        acc = resumen_cultivos.setdefault(
+            cod,
+            {
+                "cultivo_codigo": cod,
+                "cultivo_nombre": r["cultivo_nombre"],
+                "capturas": 0,
+                "cajas_exportacion": 0.0,
+                "cajas_nacional": 0.0,
+                "cajas_merma_rezaga": 0.0,
+                "clams_sueltos": 0,
+                "cubetas_cantidad": 0.0,
+                "kg_estimados_campo": 0.0,
+            },
+        )
+        acc["capturas"] += 1
+        acc["cajas_exportacion"] = round(acc["cajas_exportacion"] + float(r["cajas_exportacion"] or 0), 3)
+        acc["cajas_nacional"] = round(acc["cajas_nacional"] + float(r["cajas_nacional"] or 0), 3)
+        acc["cajas_merma_rezaga"] = round(acc["cajas_merma_rezaga"] + float(r["cajas_merma_rezaga"] or 0), 3)
+        acc["clams_sueltos"] += int(r["clams_sueltos"] or 0)
+        acc["cubetas_cantidad"] = round(acc["cubetas_cantidad"] + float(r["cubetas_cantidad"] or 0), 2)
+        acc["kg_estimados_campo"] = round(acc["kg_estimados_campo"] + float(r["kg_estimados_campo"] or 0), 3)
+
+    return {
+        "fecha": fecha.isoformat(),
+        "totales_por_cultivo": list(resumen_cultivos.values()),
+        "items": rows,
+    }
+
+
+@router.get("/arandano/rotacion")
+async def obtener_rotacion_arandano(
+    fecha: date = Query(default_factory=date.today),
+    actor: AuthenticatedActor = Depends(require_permission("campo.cosecha.registrar", min_level=1)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Devuelve la rotación semanal editable de 6 medios módulos de Arándano y la sugerencia para la fecha."""
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT
+                    ar.id,
+                    ar.dia_semana,
+                    ar.dia_nombre,
+                    ar.lote_id,
+                    l.codigo_lote,
+                    ar.lado_modulo,
+                    ar.activo,
+                    ar.notas,
+                    ar.actualizado_en::text AS actualizado_en
+                FROM arandano_rotacion_semanal ar
+                JOIN lotes_produccion l ON l.id = ar.lote_id
+                ORDER BY ar.dia_semana
+                """
+            )
+        )
+    ]
+    lotes_arand = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT l.id, l.codigo_lote, l.estatus_fitosanitario
+                FROM lotes_produccion l
+                JOIN cultivos c ON c.id = l.cultivo_id
+                WHERE c.codigo = 'ARAND' AND l.activo = TRUE
+                ORDER BY l.codigo_lote
+                """
+            )
+        )
+    ]
+    dia_iso = fecha.isoweekday()  # 1=Lun .. 7=Dom
+    sugerido = next((r for r in rows if r["dia_semana"] == dia_iso and r["activo"]), None)
+    return {
+        "fecha": fecha.isoformat(),
+        "dia_semana_actual": dia_iso,
+        "hoy_sugerido": sugerido,
+        "rotacion": rows,
+        "lotes_arandano": lotes_arand,
+    }
+
+
+@router.put("/arandano/rotacion/{dia_semana}")
+async def actualizar_rotacion_arandano(
+    dia_semana: int,
+    data: RotacionArandanoUpdateIn,
+    actor: AuthenticatedActor = Depends(require_permission("campo.cosecha.registrar", min_level=1)),
+    db: AsyncSession = Depends(get_db),
+):
+    if dia_semana < 1 or dia_semana > 7:
+        raise HTTPException(status_code=422, detail="dia_semana debe estar entre 1 (Lunes) y 7 (Domingo).")
+
+    lote = (
+        await db.execute(
+            text(
+                """
+                SELECT l.id, l.codigo_lote, c.codigo AS cultivo_codigo
+                FROM lotes_produccion l
+                JOIN cultivos c ON c.id = l.cultivo_id
+                WHERE l.id = :lid AND l.activo = TRUE
+                """
+            ),
+            {"lid": data.lote_id},
+        )
+    ).mappings().first()
+    if not lote or lote["cultivo_codigo"] != "ARAND":
+        raise HTTPException(status_code=400, detail="El lote seleccionado debe ser un módulo activo de Arándano.")
+
+    dias = {1: "Lunes", 2: "Martes", 3: "Miércoles", 4: "Jueves", 5: "Viernes", 6: "Sábado", 7: "Domingo"}
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO arandano_rotacion_semanal (
+                    dia_semana, dia_nombre, lote_id, lado_modulo, activo, notas,
+                    actualizado_por_usuario_id, actualizado_en
+                ) VALUES (
+                    :dia, :dnom, :lid, :lado, :act, :notas, CAST(:uid AS uuid), NOW()
+                )
+                ON CONFLICT (dia_semana) DO UPDATE SET
+                    lote_id = EXCLUDED.lote_id,
+                    lado_modulo = EXCLUDED.lado_modulo,
+                    activo = EXCLUDED.activo,
+                    notas = EXCLUDED.notas,
+                    actualizado_por_usuario_id = EXCLUDED.actualizado_por_usuario_id,
+                    actualizado_en = NOW()
+                RETURNING id, dia_semana, dia_nombre, lote_id, lado_modulo, activo, notas,
+                          actualizado_en::text AS actualizado_en
+                """
+            ),
+            {
+                "dia": dia_semana,
+                "dnom": dias[dia_semana],
+                "lid": data.lote_id,
+                "lado": data.lado_modulo,
+                "act": data.activo,
+                "notas": data.notas,
+                "uid": actor.usuario_id,
+            },
+        )
+    ).mappings().first()
+    res = dict(row)
+    res["codigo_lote"] = lote["codigo_lote"]
+    await db.commit()
+    return res

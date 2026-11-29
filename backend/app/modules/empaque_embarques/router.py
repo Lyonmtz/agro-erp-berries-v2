@@ -644,3 +644,386 @@ async def registrar_movimiento_kardex(
     )
     await db.commit()
     return created
+
+
+# =====================================================================
+# FASE 17: PESAJE INDIVIDUAL DE CLAMS EN EMPAQUE (SIN TARA -> 2.140 KG NETOS / 12x6oz)
+# =====================================================================
+
+
+class CrearCajaPesajeIn(BaseModel):
+    fecha: date = Field(default_factory=date.today)
+    cultivo_codigo: str = Field(default="ARAND", pattern="^(ARAND|FRAMB|FRESA)$")
+    lote_id: Optional[int] = None
+    lado_modulo: Optional[str] = Field(default=None, pattern="^(NORTE|SUR|COMPLETO)$")
+    presentacion_etiqueta: str = Field(default="12x6oz", min_length=2, max_length=40)
+    clams_esperados: int = Field(default=12, ge=1, le=36)
+    peso_meta_neto_kg: float = Field(default=2.140, gt=0.1, le=20.0)
+    tolerancia_min_kg: float = Field(default=2.110, gt=0.1, le=20.0)
+    tolerancia_max_kg: float = Field(default=2.220, gt=0.1, le=20.0)
+    pesador_persona_id: Optional[str] = None
+    observaciones: Optional[str] = None
+
+
+class RegistrarClamPesoIn(BaseModel):
+    numero_clam: Optional[int] = Field(default=None, ge=1, le=36)
+    peso_neto_g: float = Field(..., gt=10.0, le=2000.0, description="Peso neto de fruta en gramos (sin tara)")
+
+
+class CerrarCajaPesajeIn(BaseModel):
+    nip_confirmado: bool = False
+    observaciones: Optional[str] = None
+
+
+async def _recalcular_caja_pesaje(db: AsyncSession, caja_id: str) -> Dict[str, Any]:
+    caja = (
+        await db.execute(
+            text(
+                """
+                SELECT id::text, folio_caja, fecha::text, cultivo_codigo, lote_id, lado_modulo,
+                       presentacion_etiqueta, clams_esperados,
+                       peso_meta_neto_kg::float, tolerancia_min_kg::float, tolerancia_max_kg::float,
+                       sin_tara, estatus, pesador_persona_id::text, nip_confirmado, observaciones,
+                       creado_en::text, cerrada_en::text
+                FROM empaque_cajas_pesaje
+                WHERE id = CAST(:cid AS uuid)
+                """
+            ),
+            {"cid": caja_id},
+        )
+    ).mappings().first()
+    if not caja:
+        raise HTTPException(status_code=404, detail="Caja de pesaje no encontrada.")
+
+    clams = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT id::text, numero_clam, peso_neto_g::float, peso_meta_clam_g::float,
+                       estatus_clam, capturado_en::text
+                FROM empaque_clams_pesaje
+                WHERE caja_id = CAST(:cid AS uuid)
+                ORDER BY numero_clam
+                """
+            ),
+            {"cid": caja_id},
+        )
+    ]
+
+    total_g = sum(Decimal(str(c["peso_neto_g"])) for c in clams)
+    peso_kg = (total_g / Decimal("1000")).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+    meta_g = Decimal(str(caja["peso_meta_neto_kg"])) * Decimal("1000")
+    var_g = (total_g - meta_g).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    n_clams = len(clams)
+
+    nuevo_estatus = caja["estatus"]
+    if nuevo_estatus != "CERRADA":
+        if n_clams < int(caja["clams_esperados"]):
+            nuevo_estatus = "EN_PESAJE"
+        else:
+            if float(peso_kg) < float(caja["tolerancia_min_kg"]):
+                nuevo_estatus = "BAJO_PESO"
+            elif float(peso_kg) > float(caja["tolerancia_max_kg"]):
+                nuevo_estatus = "SOBREPESO"
+            else:
+                nuevo_estatus = "COMPLETA_OK"
+
+    await db.execute(
+        text(
+            """
+            UPDATE empaque_cajas_pesaje
+            SET clams_pesados = :n,
+                peso_neto_acumulado_kg = :kg,
+                variacion_vs_meta_g = :vg,
+                estatus = :est
+            WHERE id = CAST(:cid AS uuid)
+            """
+        ),
+        {"n": n_clams, "kg": peso_kg, "vg": var_g, "est": nuevo_estatus, "cid": caja_id},
+    )
+
+    out = dict(caja)
+    out["clams_pesados"] = n_clams
+    out["peso_neto_acumulado_kg"] = float(peso_kg)
+    out["variacion_vs_meta_g"] = float(var_g)
+    out["estatus"] = nuevo_estatus
+    out["peso_meta_clam_g"] = round((float(caja["peso_meta_neto_kg"]) * 1000.0) / int(caja["clams_esperados"]), 2)
+    out["promedio_clam_g"] = round(float(total_g) / n_clams, 2) if n_clams > 0 else 0.0
+    out["clams"] = clams
+    return out
+
+
+@router.get("/pesaje-clams")
+async def listar_cajas_pesaje_clams(
+    fecha: date = Query(default_factory=date.today),
+    cultivo_codigo: Optional[str] = Query(None),
+    actor: AuthenticatedActor = Depends(require_permission("empaque_embarques.leer", min_level=1)),
+    db: AsyncSession = Depends(get_db),
+):
+    clauses = ["cp.fecha = :f"]
+    params: Dict[str, Any] = {"f": fecha}
+    if cultivo_codigo:
+        clauses.append("cp.cultivo_codigo = :cult")
+        params["cult"] = cultivo_codigo.strip().upper()
+
+    cajas = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                f"""
+                SELECT
+                    cp.id::text, cp.folio_caja, cp.fecha::text, cp.cultivo_codigo,
+                    cp.lote_id, l.codigo_lote, cp.lado_modulo,
+                    cp.presentacion_etiqueta, cp.clams_esperados,
+                    cp.peso_meta_neto_kg::float, cp.tolerancia_min_kg::float, cp.tolerancia_max_kg::float,
+                    cp.sin_tara, cp.clams_pesados,
+                    cp.peso_neto_acumulado_kg::float, cp.variacion_vs_meta_g::float,
+                    cp.estatus, cp.pesador_persona_id::text,
+                    CONCAT_WS(' ', p.nombre, p.apellido_paterno) AS pesador_nombre,
+                    cp.nip_confirmado, cp.observaciones, cp.creado_en::text, cp.cerrada_en::text
+                FROM empaque_cajas_pesaje cp
+                LEFT JOIN lotes_produccion l ON l.id = cp.lote_id
+                LEFT JOIN personas p ON p.id = cp.pesador_persona_id
+                WHERE {' AND '.join(clauses)}
+                ORDER BY cp.creado_en DESC
+                LIMIT 100
+                """
+            ),
+            params,
+        )
+    ]
+
+    if cajas:
+        ids = [c["id"] for c in cajas]
+        clams_rows = [
+            dict(r._mapping)
+            for r in await db.execute(
+                text(
+                    """
+                    SELECT caja_id::text, id::text, numero_clam,
+                           peso_neto_g::float, peso_meta_clam_g::float, estatus_clam, capturado_en::text
+                    FROM empaque_clams_pesaje
+                    WHERE caja_id = ANY(CAST(:ids AS uuid[]))
+                    ORDER BY numero_clam
+                    """
+                ),
+                {"ids": ids},
+            )
+        ]
+        by_caja: Dict[str, List[Dict[str, Any]]] = {}
+        for cr in clams_rows:
+            by_caja.setdefault(cr["caja_id"], []).append(cr)
+        for c in cajas:
+            c_clams = by_caja.get(c["id"], [])
+            c["clams"] = c_clams
+            c["peso_meta_clam_g"] = round((c["peso_meta_neto_kg"] * 1000.0) / c["clams_esperados"], 2)
+            c["promedio_clam_g"] = (
+                round(sum(x["peso_neto_g"] for x in c_clams) / len(c_clams), 2) if c_clams else 0.0
+            )
+
+    kpis = {
+        "total_cajas": len(cajas),
+        "cajas_cerradas": sum(1 for c in cajas if c["estatus"] == "CERRADA"),
+        "cajas_ok": sum(
+            1
+            for c in cajas
+            if c["estatus"] in ("COMPLETA_OK", "CERRADA")
+            and c["peso_neto_acumulado_kg"] >= c["tolerancia_min_kg"]
+            and c["peso_neto_acumulado_kg"] <= c["tolerancia_max_kg"]
+        ),
+        "cajas_bajo_peso": sum(1 for c in cajas if c["estatus"] == "BAJO_PESO"),
+        "cajas_sobrepeso": sum(1 for c in cajas if c["estatus"] == "SOBREPESO"),
+        "kg_netos_empacados": round(sum(c["peso_neto_acumulado_kg"] for c in cajas), 3),
+    }
+    return {"fecha": fecha.isoformat(), "kpis": kpis, "items": cajas}
+
+
+@router.post("/pesaje-clams/cajas", status_code=status.HTTP_201_CREATED)
+async def crear_caja_pesaje_clams(
+    data: CrearCajaPesajeIn,
+    actor: AuthenticatedActor = Depends(require_permission("empaque_embarques.escribir", min_level=1)),
+    db: AsyncSession = Depends(get_db),
+):
+    seq_val = (await db.execute(text("SELECT nextval('seq_empaque_caja_pesaje')"))).scalar()
+    folio = f"PES-{data.cultivo_codigo}-{data.fecha.strftime('%m%d')}-{int(seq_val):04d}"
+    pesador_id = _uuid(data.pesador_persona_id, "pesador_persona_id") if data.pesador_persona_id else None
+
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO empaque_cajas_pesaje (
+                    folio_caja, fecha, cultivo_codigo, lote_id, lado_modulo,
+                    presentacion_etiqueta, clams_esperados,
+                    peso_meta_neto_kg, tolerancia_min_kg, tolerancia_max_kg,
+                    sin_tara, pesador_persona_id, observaciones, creado_por_usuario_id
+                ) VALUES (
+                    :folio, :f, :cult, :lid, :lado,
+                    :pres, :clams, :meta, :tmin, :tmax,
+                    TRUE, CAST(:pesador AS uuid), :obs, CAST(:uid AS uuid)
+                )
+                RETURNING id::text
+                """
+            ),
+            {
+                "folio": folio,
+                "f": data.fecha,
+                "cult": data.cultivo_codigo,
+                "lid": data.lote_id,
+                "lado": data.lado_modulo,
+                "pres": data.presentacion_etiqueta.strip(),
+                "clams": data.clams_esperados,
+                "meta": data.peso_meta_neto_kg,
+                "tmin": data.tolerancia_min_kg,
+                "tmax": data.tolerancia_max_kg,
+                "pesador": pesador_id,
+                "obs": data.observaciones,
+                "uid": actor.usuario_id,
+            },
+        )
+    ).mappings().first()
+    res = await _recalcular_caja_pesaje(db, row["id"])
+    await db.commit()
+    return res
+
+
+@router.post("/pesaje-clams/cajas/{caja_id}/clams", status_code=status.HTTP_201_CREATED)
+async def registrar_clam_pesaje(
+    caja_id: str,
+    data: RegistrarClamPesoIn,
+    actor: AuthenticatedActor = Depends(require_permission("empaque_embarques.escribir", min_level=1)),
+    db: AsyncSession = Depends(get_db),
+):
+    cid = _uuid(caja_id, "caja_id")
+    caja = (
+        await db.execute(
+            text(
+                """
+                SELECT id::text, clams_esperados, peso_meta_neto_kg::float, estatus
+                FROM empaque_cajas_pesaje
+                WHERE id = CAST(:cid AS uuid)
+                """
+            ),
+            {"cid": cid},
+        )
+    ).mappings().first()
+    if not caja:
+        raise HTTPException(status_code=404, detail="Caja de pesaje no encontrada.")
+    if caja["estatus"] == "CERRADA":
+        raise HTTPException(status_code=409, detail="La caja ya está cerrada; no se pueden agregar o modificar clams.")
+
+    clams_existentes = [
+        int(r[0])
+        for r in await db.execute(
+            text("SELECT numero_clam FROM empaque_clams_pesaje WHERE caja_id = CAST(:cid AS uuid) ORDER BY numero_clam"),
+            {"cid": cid},
+        )
+    ]
+
+    if data.numero_clam is not None:
+        num = data.numero_clam
+    else:
+        ocupados = set(clams_existentes)
+        libres = [n for n in range(1, int(caja["clams_esperados"]) + 1) if n not in ocupados]
+        if not libres:
+            raise HTTPException(
+                status_code=409,
+                detail=f"La caja ya tiene sus {caja['clams_esperados']} clams pesados. Elimine/repese uno específico o cierre la caja.",
+            )
+        num = libres[0]
+
+    if num > int(caja["clams_esperados"]):
+        raise HTTPException(
+            status_code=422,
+            detail=f"numero_clam ({num}) excede clams_esperados ({caja['clams_esperados']}).",
+        )
+
+    meta_clam_g = round((float(caja["peso_meta_neto_kg"]) * 1000.0) / int(caja["clams_esperados"]), 2)
+    if data.peso_neto_g < meta_clam_g - 3.0:
+        est_clam = "BAJO"
+    elif data.peso_neto_g > meta_clam_g + 8.0:
+        est_clam = "ALTO"
+    else:
+        est_clam = "OK"
+
+    await db.execute(
+        text(
+            """
+            INSERT INTO empaque_clams_pesaje (caja_id, numero_clam, peso_neto_g, peso_meta_clam_g, estatus_clam)
+            VALUES (CAST(:cid AS uuid), :num, :pg, :mg, :est)
+            ON CONFLICT (caja_id, numero_clam) DO UPDATE SET
+                peso_neto_g = EXCLUDED.peso_neto_g,
+                peso_meta_clam_g = EXCLUDED.peso_meta_clam_g,
+                estatus_clam = EXCLUDED.estatus_clam,
+                capturado_en = NOW()
+            """
+        ),
+        {"cid": cid, "num": num, "pg": data.peso_neto_g, "mg": meta_clam_g, "est": est_clam},
+    )
+    res = await _recalcular_caja_pesaje(db, cid)
+    await db.commit()
+    return res
+
+
+@router.delete("/pesaje-clams/cajas/{caja_id}/clams/{numero_clam}")
+async def eliminar_clam_pesaje(
+    caja_id: str,
+    numero_clam: int,
+    actor: AuthenticatedActor = Depends(require_permission("empaque_embarques.escribir", min_level=1)),
+    db: AsyncSession = Depends(get_db),
+):
+    cid = _uuid(caja_id, "caja_id")
+    caja = (
+        await db.execute(
+            text("SELECT estatus FROM empaque_cajas_pesaje WHERE id = CAST(:cid AS uuid)"),
+            {"cid": cid},
+        )
+    ).mappings().first()
+    if not caja:
+        raise HTTPException(status_code=404, detail="Caja de pesaje no encontrada.")
+    if caja["estatus"] == "CERRADA":
+        raise HTTPException(status_code=409, detail="La caja ya está cerrada.")
+
+    await db.execute(
+        text("DELETE FROM empaque_clams_pesaje WHERE caja_id = CAST(:cid AS uuid) AND numero_clam = :num"),
+        {"cid": cid, "num": numero_clam},
+    )
+    res = await _recalcular_caja_pesaje(db, cid)
+    await db.commit()
+    return res
+
+
+@router.post("/pesaje-clams/cajas/{caja_id}/cerrar")
+async def cerrar_caja_pesaje(
+    caja_id: str,
+    data: CerrarCajaPesajeIn,
+    actor: AuthenticatedActor = Depends(require_permission("empaque_embarques.escribir", min_level=1)),
+    db: AsyncSession = Depends(get_db),
+):
+    cid = _uuid(caja_id, "caja_id")
+    estado = await _recalcular_caja_pesaje(db, cid)
+    if estado["estatus"] == "CERRADA":
+        return estado
+    if estado["clams_pesados"] < estado["clams_esperados"]:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Faltan clams por pesar ({estado['clams_pesados']}/{estado['clams_esperados']}) antes de cerrar la caja.",
+        )
+
+    await db.execute(
+        text(
+            """
+            UPDATE empaque_cajas_pesaje
+            SET estatus = 'CERRADA',
+                nip_confirmado = :nip,
+                observaciones = COALESCE(:obs, observaciones),
+                cerrada_en = NOW()
+            WHERE id = CAST(:cid AS uuid)
+            """
+        ),
+        {"cid": cid, "nip": data.nip_confirmado, "obs": data.observaciones},
+    )
+    res = await _recalcular_caja_pesaje(db, cid)
+    await db.commit()
+    return res
