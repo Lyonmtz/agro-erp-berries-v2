@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Download,
   History,
+  RefreshCw,
   RotateCcw,
   Save,
   TrendingUp,
@@ -206,6 +207,10 @@ export function CurvasSimuladorMoPanel({
   const [primoRatioPct, setPrimoRatioPct] = useState<number>(50);
   const [primoOffsetWeeks, setPrimoOffsetWeeks] = useState<number>(17);
   const [saving, setSaving] = useState(false);
+  const [syncingCampo, setSyncingCampo] = useState(false);
+  const [realesCampoDetectados, setRealesCampoDetectados] = useState<
+    { curva_codigo: string; cajas_detectadas: number; kg_detectados: number; cubetas_campo: number; semanas_con_datos: number }[]
+  >([]);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -270,6 +275,13 @@ export function CurvasSimuladorMoPanel({
       const res = await apiRequest<{
         curvas: CurvaApi[];
         ventanas_precio_fijo?: VentanaPrecioFijo[];
+        resumen_reales_campo?: {
+          curva_codigo: string;
+          cajas_detectadas: number;
+          kg_detectados: number;
+          cubetas_campo: number;
+          semanas_con_datos: number;
+        }[];
         historico_2022_2026: HistoricoRow[];
       }>(
         "/api/v1/agronomia/curvas?ciclo_clave=2026-2027",
@@ -280,6 +292,7 @@ export function CurvasSimuladorMoPanel({
         map[c.cultivo_codigo] = c;
       });
       setCurvasDb(map);
+      setRealesCampoDetectados(res.resumen_reales_campo || []);
       const vents = res.ventanas_precio_fijo || [];
       setVentanasDb(vents);
       const vFramb = vents.find((v) => v.cultivo_codigo === "FRAMB") || vents[0];
@@ -598,6 +611,35 @@ export function CurvasSimuladorMoPanel({
     }
   };
 
+  const handleSincronizarRealesCampo = async () => {
+    setSyncingCampo(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      const res = await apiRequest<{
+        semanas_actualizadas: number;
+        actualizadas: { curva_codigo: string; semana_num: number; cajas_reales: number; kg_reales: number }[];
+        resumen_por_curva: { curva_codigo: string; cajas_detectadas: number; cubetas_campo: number }[];
+      }>("/api/v1/agronomia/curvas/sincronizar-reales-campo", {
+        method: "POST",
+        token: session.access_token,
+        body: { ciclo_clave: cicloClave },
+      });
+      await loadCurvas();
+      const totalSync = res.actualizadas.reduce((a, b) => a + b.cajas_reales, 0);
+      const arandCubetas = res.resumen_por_curva.find((x) => x.curva_codigo === "ARAND")?.cubetas_campo ?? 0;
+      setMsg(
+        res.semanas_actualizadas > 0
+          ? `Sincronización completada: ${res.semanas_actualizadas} semana(s) actualizadas (${totalSync.toLocaleString("es-MX")} cajas reales desde Campo y Empaque${arandCubetas > 0 ? ` · ${arandCubetas} cubetas Arándano en campo` : ""}).`
+          : `Sin nuevas cajas cerradas en Campo/Empaque para sincronizar aún${arandCubetas > 0 ? ` (${arandCubetas} cubetas de Arándano registradas en campo pendientes de pesaje en Empaque)` : ""}.`
+      );
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "Error sincronizando reales desde Campo y Empaque.");
+    } finally {
+      setSyncingCampo(false);
+    }
+  };
+
   const handleSaveRealWeek = async (semOrig: number, cajasRealesVal: number) => {
     setErr(null);
     try {
@@ -691,6 +733,21 @@ export function CurvasSimuladorMoPanel({
                 {CURVE_META[k].short}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => void handleSincronizarRealesCampo()}
+              disabled={syncingCampo}
+              className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-700 hover:bg-emerald-800 text-white inline-flex items-center gap-1.5 shadow-xs"
+              title="Alimentar cajas y kg reales automáticamente desde capturas de Tablet (Frambuesa/Fresa) y Pesaje 2.140 kg en Empaque (Arándano)"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingCampo ? "animate-spin" : ""}`} />
+              {syncingCampo ? "Sincronizando..." : "Sincronizar Campo/Empaque"}
+              {realesCampoDetectados.reduce((a, b) => a + b.cajas_detectadas, 0) > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-950/60 text-[10px]">
+                  {Math.round(realesCampoDetectados.reduce((a, b) => a + b.cajas_detectadas, 0)).toLocaleString("es-MX")} cjs
+                </span>
+              )}
+            </button>
             {activeCode !== "CONSOLIDADO" && (
               <button
                 type="button"

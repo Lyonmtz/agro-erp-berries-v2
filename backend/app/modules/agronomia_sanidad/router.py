@@ -532,11 +532,216 @@ async def obtener_curvas_produccion(
             }
         )
 
+    resumen_campo = await _consultar_reales_campo_empaque(db, date(2026, 10, 1), date(2027, 9, 30))
+
     return {
         "ciclo_clave": ciclo_clave,
         "curvas": list(agrupadas.values()),
         "ventanas_precio_fijo": ventanas,
+        "resumen_reales_campo": resumen_campo["resumen_por_curva"],
         "historico_2022_2026": HISTORICO_PLANTA_GLOBAL_2022_2026,
+    }
+
+
+async def _consultar_reales_campo_empaque(
+    db: AsyncSession,
+    fecha_inicio: date,
+    fecha_fin: date,
+) -> Dict[str, Any]:
+    """
+    Agrupa producción real por semana ISO desde:
+      - campo_capturas_cosecha (FRAMB -> FRAMB_CL / FRAMB_PRIMO con cajas + clams_sueltos; FRESA -> cajas+clams; ARAND -> cubetas ref)
+      - empaque_cajas_pesaje (ARAND -> cajas cerradas/completas con peso neto real sin tara hacia 2.140 kg/caja)
+    """
+    campo_rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT
+                    c.codigo AS cultivo_codigo,
+                    EXTRACT(WEEK FROM cc.fecha)::int AS semana_num,
+                    SUM(
+                        cc.cajas_exportacion + cc.cajas_nacional
+                        + CASE
+                            WHEN cc.unidad_campo = 'CAJA' AND cc.clams_sueltos > 0
+                            THEN (cc.clams_sueltos::numeric / GREATEST(cc.clams_por_caja, 1))
+                            ELSE 0
+                          END
+                    )::float AS cajas_campo,
+                    SUM(cc.clams_sueltos)::int AS clams_totales,
+                    SUM(cc.cubetas_cantidad)::float AS cubetas_totales
+                FROM campo_capturas_cosecha cc
+                JOIN cultivos c ON c.id = cc.cultivo_id
+                WHERE cc.fecha BETWEEN :fi AND :ff
+                GROUP BY c.codigo, EXTRACT(WEEK FROM cc.fecha)::int
+                """
+            ),
+            {"fi": fecha_inicio, "ff": fecha_fin},
+        )
+    ]
+
+    empaque_rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT
+                    cultivo_codigo,
+                    EXTRACT(WEEK FROM fecha)::int AS semana_num,
+                    COUNT(*)::int AS cajas_empacadas,
+                    COALESCE(SUM(peso_neto_acumulado_kg), 0)::float AS kg_netos_reales
+                FROM empaque_cajas_pesaje
+                WHERE fecha BETWEEN :fi AND :ff
+                  AND estatus IN ('COMPLETA_OK', 'CERRADA')
+                GROUP BY cultivo_codigo, EXTRACT(WEEK FROM fecha)::int
+                """
+            ),
+            {"fi": fecha_inicio, "ff": fecha_fin},
+        )
+    ]
+
+    por_curva_semana: Dict[tuple, Dict[str, Any]] = {}
+    resumen_por_curva: Dict[str, Dict[str, Any]] = {}
+
+    def _add(curva_cod: str, sem: int, cajas: float, kg: Optional[float], cubetas: float = 0.0, fuente: str = "CAMPO"):
+        key = (curva_cod, sem)
+        slot = por_curva_semana.setdefault(
+            key, {"curva_codigo": curva_cod, "semana_num": sem, "cajas_reales": 0.0, "kg_reales": None, "cubetas": 0.0, "fuentes": []}
+        )
+        slot["cajas_reales"] = round(slot["cajas_reales"] + cajas, 2)
+        if kg is not None:
+            slot["kg_reales"] = round((slot["kg_reales"] or 0.0) + kg, 2)
+        slot["cubetas"] = round(slot["cubetas"] + cubetas, 2)
+        if fuente not in slot["fuentes"]:
+            slot["fuentes"].append(fuente)
+
+        rc = resumen_por_curva.setdefault(
+            curva_cod, {"curva_codigo": curva_cod, "cajas_detectadas": 0.0, "kg_detectados": 0.0, "cubetas_campo": 0.0, "semanas_con_datos": 0}
+        )
+        rc["cajas_detectadas"] = round(rc["cajas_detectadas"] + cajas, 2)
+        rc["kg_detectados"] = round(rc["kg_detectados"] + (kg or 0.0), 2)
+        rc["cubetas_campo"] = round(rc["cubetas_campo"] + cubetas, 2)
+
+    for r in campo_rows:
+        cod = r["cultivo_codigo"]
+        sem = int(r["semana_num"])
+        cajas = float(r["cajas_campo"] or 0.0)
+        cubetas = float(r["cubetas_totales"] or 0.0)
+        if cod == "FRAMB":
+            curva_cod = "FRAMB_PRIMO" if 23 <= sem <= 44 else "FRAMB_CL"
+            if cajas > 0:
+                _add(curva_cod, sem, cajas, None, 0.0, "CAMPO_COSECHA")
+        elif cod == "FRESA":
+            if cajas > 0:
+                _add("FRESA", sem, cajas, None, 0.0, "CAMPO_COSECHA")
+        elif cod == "ARAND":
+            if cajas > 0 or cubetas > 0:
+                _add("ARAND", sem, cajas, None, cubetas, "CAMPO_CUBETAS")
+
+    for r in empaque_rows:
+        cod = r["cultivo_codigo"]
+        sem = int(r["semana_num"])
+        cajas = float(r["cajas_empacadas"] or 0)
+        kg = float(r["kg_netos_reales"] or 0.0)
+        if cod == "ARAND" and cajas > 0:
+            _add("ARAND", sem, cajas, kg, 0.0, "EMPAQUE_PESAJE_2140")
+
+    for curva_cod, rc in resumen_por_curva.items():
+        rc["semanas_con_datos"] = sum(
+            1 for (cc, _), v in por_curva_semana.items() if cc == curva_cod and (v["cajas_reales"] > 0 or v["cubetas"] > 0)
+        )
+
+    return {
+        "por_curva_semana": por_curva_semana,
+        "resumen_por_curva": list(resumen_por_curva.values()),
+    }
+
+
+class SincronizarRealesCampoIn(BaseModel):
+    ciclo_clave: str = Field("2026-2027", min_length=4, max_length=30)
+    fecha_inicio: date = Field(default_factory=lambda: date(2026, 10, 1))
+    fecha_fin: date = Field(default_factory=lambda: date(2027, 9, 30))
+
+
+@router.post("/curvas/sincronizar-reales-campo")
+async def sincronizar_reales_desde_campo_y_empaque(
+    data: SincronizarRealesCampoIn,
+    actor: AuthenticatedActor = Depends(require_permission("agronomia.escribir", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Sincroniza automáticamente cajas_reales y kg_reales en prod_curvas_ciclo_semanal
+    a partir de las capturas reales de campo (Frambuesa/Fresa) y pesaje de clams en empaque (Arándano 2.140 kg).
+    """
+    datos = await _consultar_reales_campo_empaque(db, data.fecha_inicio, data.fecha_fin)
+    actualizadas: List[Dict[str, Any]] = []
+    fuera_de_curva: List[Dict[str, Any]] = []
+
+    for (_, _), item in datos["por_curva_semana"].items():
+        if item["cajas_reales"] <= 0:
+            continue
+        cur = (
+            await db.execute(
+                text(
+                    """
+                    SELECT id, kg_por_caja::float, cajas_proyectadas::float
+                    FROM prod_curvas_ciclo_semanal
+                    WHERE ciclo_clave = :cic AND cultivo_codigo = :cult AND semana_num = :sem
+                    """
+                ),
+                {"cic": data.ciclo_clave, "cult": item["curva_codigo"], "sem": item["semana_num"]},
+            )
+        ).mappings().first()
+        if not cur:
+            fuera_de_curva.append(item)
+            continue
+
+        kg_real = (
+            item["kg_reales"]
+            if item["kg_reales"] is not None
+            else round(item["cajas_reales"] * float(cur["kg_por_caja"]), 2)
+        )
+        await db.execute(
+            text(
+                """
+                UPDATE prod_curvas_ciclo_semanal
+                   SET cajas_reales = :cr,
+                       kg_reales = :kr,
+                       observaciones = :obs,
+                       actualizado_en = NOW()
+                 WHERE id = :id
+                """
+            ),
+            {
+                "id": cur["id"],
+                "cr": round(item["cajas_reales"], 2),
+                "kr": round(kg_real, 2),
+                "obs": f"Sincronizado desde {', '.join(item['fuentes'])}",
+            },
+        )
+        actualizadas.append(
+            {
+                "curva_codigo": item["curva_codigo"],
+                "semana_num": item["semana_num"],
+                "cajas_reales": round(item["cajas_reales"], 2),
+                "kg_reales": round(kg_real, 2),
+                "fuentes": item["fuentes"],
+            }
+        )
+
+    await registrar_auditoria(
+        db, actor, modulo="agronomia_sanidad", accion="SINCRONIZAR_REALES_CAMPO_CURVAS",
+        tipo_entidad="prod_curvas_ciclo_semanal", id_entidad=data.ciclo_clave,
+        datos_despues={"semanas_actualizadas": len(actualizadas)},
+    )
+    await db.commit()
+    return {
+        "ciclo_clave": data.ciclo_clave,
+        "semanas_actualizadas": len(actualizadas),
+        "actualizadas": actualizadas,
+        "fuera_de_curva": fuera_de_curva,
+        "resumen_por_curva": datos["resumen_por_curva"],
     }
 
 

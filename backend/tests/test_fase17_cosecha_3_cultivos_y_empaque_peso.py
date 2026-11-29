@@ -272,3 +272,20 @@ async def test_fase17_cosecha_3_cultivos_rotacion_arandano_y_pesaje_clams_2140(
     assert kpis["total_cajas"] >= 1
     assert kpis["cajas_cerradas"] >= 1
     assert kpis["kg_netos_empacados"] >= 2.142
+
+    # 8) Sincronizar automáticamente los reales de Campo + Empaque hacia las Curvas (Proyectado vs Real)
+    r_sync = await client.post(
+        "/api/v1/agronomia/curvas/sincronizar-reales-campo",
+        headers=admin_headers,
+        json={"ciclo_clave": "2026-2027", "fecha_inicio": "2026-10-01", "fecha_fin": "2027-09-30"},
+    )
+    assert r_sync.status_code == 200, r_sync.text
+    sync_data = r_sync.json()
+    assert sync_data["semanas_actualizadas"] >= 2
+    by_key = {(x["curva_codigo"], x["semana_num"]): x for x in sync_data["actualizadas"]}
+    # 2026-12-15 corresponde a la Semana ISO 51 -> FRESA (3.0 cajas equiv de 24 clams) y ARAND (1+ caja pesada 2.142 kg)
+    assert ("FRESA", 51) in by_key
+    assert by_key[("FRESA", 51)]["cajas_reales"] == 3.0
+    assert ("ARAND", 51) in by_key
+    assert by_key[("ARAND", 51)]["cajas_reales"] >= 1.0
+    assert by_key[("ARAND", 51)]["kg_reales"] >= 2.14
