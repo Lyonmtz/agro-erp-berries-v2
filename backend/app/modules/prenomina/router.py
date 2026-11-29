@@ -116,6 +116,7 @@ async def generar_prenomina_semanal(
         raise HTTPException(status_code=404, detail="No existe regla semanal activa para esta empresa.")
 
     # Agregar SOLO capturas en estado AUTORIZADA (excluye CAPTURADA y CIERRE_TECNICO sin revision!)
+    # Incluye clams_sueltos de Frambuesa (convertidos con clams_por_caja) y conserva desglose de clams/cubetas.
     agg = (
         await db.execute(
             text(
@@ -124,17 +125,35 @@ async def generar_prenomina_semanal(
                     c.persona_id::text AS persona_id,
                     c.relacion_laboral_id::text AS relacion_laboral_id,
                     rl.numero_empleado,
+                    CONCAT_WS(' ', p.nombre, p.apellido_paterno) AS nombre_trabajador,
                     c.circuito_pago,
                     COUNT(DISTINCT c.fecha) AS dias_trabajados,
-                    COALESCE(SUM(CASE WHEN NOT c.es_domingo THEN (c.cajas_exportacion + c.cajas_nacional) ELSE 0 END), 0) AS cajas_ls,
-                    COALESCE(SUM(CASE WHEN c.es_domingo THEN (c.cajas_exportacion + c.cajas_nacional) ELSE 0 END), 0) AS cajas_domingo,
-                    COALESCE(SUM(c.cajas_merma_rezaga), 0) AS cajas_merma
+                    COALESCE(SUM(CASE WHEN NOT c.es_domingo THEN (
+                        c.cajas_exportacion + c.cajas_nacional
+                        + CASE
+                            WHEN c.unidad_campo = 'CAJA' AND c.clams_sueltos > 0
+                            THEN ROUND((c.clams_sueltos::numeric / GREATEST(c.clams_por_caja, 1)), 2)
+                            ELSE 0
+                          END
+                    ) ELSE 0 END), 0) AS cajas_ls,
+                    COALESCE(SUM(CASE WHEN c.es_domingo THEN (
+                        c.cajas_exportacion + c.cajas_nacional
+                        + CASE
+                            WHEN c.unidad_campo = 'CAJA' AND c.clams_sueltos > 0
+                            THEN ROUND((c.clams_sueltos::numeric / GREATEST(c.clams_por_caja, 1)), 2)
+                            ELSE 0
+                          END
+                    ) ELSE 0 END), 0) AS cajas_domingo,
+                    COALESCE(SUM(c.cajas_merma_rezaga), 0) AS cajas_merma,
+                    COALESCE(SUM(c.clams_sueltos), 0)::int AS clams_sueltos,
+                    COALESCE(SUM(c.cubetas_cantidad), 0)::float AS cubetas_cantidad
                 FROM campo_capturas_cosecha c
                 JOIN relaciones_laborales rl ON rl.id = c.relacion_laboral_id
+                JOIN personas p ON p.id = c.persona_id
                 WHERE c.empresa_id = :emp
                   AND c.fecha BETWEEN :fi AND :ff
                   AND c.estatus_flujo = 'AUTORIZADA'
-                GROUP BY c.persona_id, c.relacion_laboral_id, rl.numero_empleado, c.circuito_pago
+                GROUP BY c.persona_id, c.relacion_laboral_id, rl.numero_empleado, p.nombre, p.apellido_paterno, c.circuito_pago
                 ORDER BY rl.numero_empleado
                 """
             ),
@@ -245,9 +264,13 @@ async def generar_prenomina_semanal(
         detalles.append(
             {
                 "numero_empleado": r.numero_empleado,
+                "nombre_trabajador": r.nombre_trabajador,
                 "circuito_pago": r.circuito_pago,
+                "dias_trabajados": int(r.dias_trabajados),
                 "cajas_ls": float(r.cajas_ls),
                 "cajas_domingo": float(r.cajas_domingo),
+                "clams_sueltos": int(r.clams_sueltos or 0),
+                "cubetas_cantidad": float(r.cubetas_cantidad or 0),
                 "pago_ls": float(calc["pago_ls"]),
                 "pago_domingo_base": float(calc["pago_domingo_base"]),
                 "pago_domingo_excedente": float(calc["pago_domingo_excedente"]),
@@ -296,6 +319,155 @@ async def generar_prenomina_semanal(
         "total_especial_contabilidad": float(tot_esp),
         "total_general": float(tot_gen),
         "detalles": detalles,
+    }
+
+
+class AutorizarCapturasRangoIn(BaseModel):
+    empresa_id: int
+    fecha_inicio: date
+    fecha_fin: date
+
+
+@router.get("/semanal/resumen-operativo")
+async def resumen_operativo_prenomina(
+    empresa_id: int,
+    fecha_inicio: date,
+    fecha_fin: date,
+    actor: AuthenticatedActor = Depends(require_permission("prenomina.calcular", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Consolida para Oficina/Nómina el avance semanal de:
+      1) Cosecha 3 cultivos por estatus (pendientes vs autorizadas)
+      2) Labores Culturales Pro (días, líneas originales, retrabajos y pausas por persona)
+    """
+    assert_scope(actor, "prenomina.calcular", empresa_id=empresa_id, min_level=2)
+
+    estatus_rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT estatus_flujo, COUNT(*)::int AS capturas,
+                       COALESCE(SUM(cajas_exportacion + cajas_nacional), 0)::float AS cajas,
+                       COALESCE(SUM(clams_sueltos), 0)::int AS clams,
+                       COALESCE(SUM(cubetas_cantidad), 0)::float AS cubetas
+                FROM campo_capturas_cosecha
+                WHERE empresa_id = :emp AND fecha BETWEEN :fi AND :ff
+                GROUP BY estatus_flujo
+                ORDER BY estatus_flujo
+                """
+            ),
+            {"emp": empresa_id, "fi": fecha_inicio, "ff": fecha_fin},
+        )
+    ]
+
+    cultivos_rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT c.codigo AS cultivo_codigo, c.nombre AS cultivo_nombre,
+                       COUNT(*)::int AS capturas,
+                       COUNT(DISTINCT cc.persona_id)::int AS trabajadores,
+                       COALESCE(SUM(cc.cajas_exportacion + cc.cajas_nacional), 0)::float AS cajas,
+                       COALESCE(SUM(cc.clams_sueltos), 0)::int AS clams_sueltos,
+                       COALESCE(SUM(cc.cubetas_cantidad), 0)::float AS cubetas
+                FROM campo_capturas_cosecha cc
+                JOIN cultivos c ON c.id = cc.cultivo_id
+                WHERE cc.empresa_id = :emp AND cc.fecha BETWEEN :fi AND :ff
+                GROUP BY c.codigo, c.nombre
+                ORDER BY c.codigo
+                """
+            ),
+            {"emp": empresa_id, "fi": fecha_inicio, "ff": fecha_fin},
+        )
+    ]
+
+    culturales_rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT
+                    ai.persona_id::text AS persona_id,
+                    COALESCE(rl.numero_empleado, MAX(ai.numero_empleado), '—') AS numero_empleado,
+                    CONCAT_WS(' ', p.nombre, p.apellido_paterno) AS nombre_trabajador,
+                    COALESCE(rl.circuito_pago, 'IMSS_MERQRY') AS circuito_pago,
+                    COUNT(DISTINCT ae.fecha_jornada)::int AS dias_culturales,
+                    COALESCE(SUM(ai.lineas_atribuidas), 0)::float AS lineas_originales,
+                    COALESCE(SUM(ai.retrabajo_atribuido), 0)::float AS lineas_retrabajo,
+                    COALESCE(SUM(ai.minutos_pausa_total), 0)::int AS minutos_pausa
+                FROM cult_asignacion_integrantes ai
+                JOIN cult_asignaciones_equipo ae ON ae.id = ai.asignacion_id
+                JOIN personas p ON p.id = ai.persona_id
+                LEFT JOIN relaciones_laborales rl ON rl.persona_id = ai.persona_id AND rl.empresa_id = :emp AND rl.estatus = 'ACTIVO'
+                WHERE ae.fecha_jornada BETWEEN :fi AND :ff
+                GROUP BY ai.persona_id, rl.numero_empleado, p.nombre, p.apellido_paterno, rl.circuito_pago
+                ORDER BY dias_culturales DESC, nombre_trabajador
+                """
+            ),
+            {"emp": empresa_id, "fi": fecha_inicio, "ff": fecha_fin},
+        )
+    ]
+
+    pendientes_autorizar = sum(
+        r["capturas"] for r in estatus_rows if r["estatus_flujo"] in ("CAPTURADA", "CIERRE_TECNICO", "EN_REVISION")
+    )
+    autorizadas = sum(r["capturas"] for r in estatus_rows if r["estatus_flujo"] == "AUTORIZADA")
+
+    return {
+        "empresa_id": empresa_id,
+        "fecha_inicio": fecha_inicio.isoformat(),
+        "fecha_fin": fecha_fin.isoformat(),
+        "pendientes_autorizar": pendientes_autorizar,
+        "capturas_autorizadas": autorizadas,
+        "por_estatus": estatus_rows,
+        "por_cultivo": cultivos_rows,
+        "culturales_pro": culturales_rows,
+    }
+
+
+@router.post("/semanal/autorizar-capturas-rango")
+async def autorizar_capturas_semana_prenomina(
+    data: AutorizarCapturasRangoIn,
+    actor: AuthenticatedActor = Depends(require_permission("prenomina.calcular", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Autoriza en bloque las capturas de cosecha del rango semanal para habilitar el cálculo de prenómina."""
+    assert_scope(actor, "prenomina.calcular", empresa_id=data.empresa_id, min_level=3)
+    res = await db.execute(
+        text(
+            """
+            UPDATE campo_capturas_cosecha
+               SET estatus_flujo = 'AUTORIZADA',
+                   revisado_por_usuario_id = CAST(:uid AS uuid),
+                   revisado_en = NOW()
+             WHERE empresa_id = :emp
+               AND fecha BETWEEN :fi AND :ff
+               AND estatus_flujo IN ('CAPTURADA', 'CIERRE_TECNICO', 'EN_REVISION')
+            RETURNING id::text
+            """
+        ),
+        {"uid": actor.usuario_id, "emp": data.empresa_id, "fi": data.fecha_inicio, "ff": data.fecha_fin},
+    )
+    ids = [r[0] for r in res.all()]
+    await registrar_auditoria(
+        db,
+        actor,
+        modulo="prenomina",
+        accion="AUTORIZAR_CAPTURAS_PRENOMINA_RANGO",
+        tipo_entidad="campo_capturas_cosecha",
+        id_entidad=f"{data.empresa_id}:{data.fecha_inicio}:{data.fecha_fin}",
+        empresa_id=data.empresa_id,
+        datos_despues={"capturas_autorizadas": len(ids)},
+    )
+    await db.commit()
+    return {
+        "empresa_id": data.empresa_id,
+        "fecha_inicio": data.fecha_inicio.isoformat(),
+        "fecha_fin": data.fecha_fin.isoformat(),
+        "capturas_autorizadas": len(ids),
     }
 
 

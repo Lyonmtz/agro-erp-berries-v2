@@ -289,3 +289,38 @@ async def test_fase17_cosecha_3_cultivos_rotacion_arandano_y_pesaje_clams_2140(
     assert ("ARAND", 51) in by_key
     assert by_key[("ARAND", 51)]["cajas_reales"] >= 1.0
     assert by_key[("ARAND", 51)]["kg_reales"] >= 2.14
+
+    # 9) Conexión a Prenómina Semanal: Resumen Operativo -> Autorizar Rango -> Generar Prenómina (incluye clams sueltos)
+    r_res = await client.get(
+        f"/api/v1/prenomina/semanal/resumen-operativo?empresa_id={lotes['FRAMB']['empresa_id']}&fecha_inicio=2026-12-14&fecha_fin=2026-12-20",
+        headers=admin_headers,
+    )
+    assert r_res.status_code == 200, r_res.text
+    assert r_res.json()["pendientes_autorizar"] >= 2
+
+    r_aut = await client.post(
+        "/api/v1/prenomina/semanal/autorizar-capturas-rango",
+        headers=admin_headers,
+        json={"empresa_id": lotes["FRAMB"]["empresa_id"], "fecha_inicio": "2026-12-14", "fecha_fin": "2026-12-20"},
+    )
+    assert r_aut.status_code == 200, r_aut.text
+    assert r_aut.json()["capturas_autorizadas"] >= 2
+
+    r_pre = await client.post(
+        "/api/v1/prenomina/semanal/generar",
+        headers=admin_headers,
+        json={
+            "empresa_id": lotes["FRAMB"]["empresa_id"],
+            "anio": 2026,
+            "semana_seah": 51,
+            "fecha_inicio": "2026-12-14",
+            "fecha_fin": "2026-12-20",
+        },
+    )
+    assert r_pre.status_code == 201, r_pre.text
+    pre_data = r_pre.json()
+    assert pre_data["total_trabajadores"] >= 1
+    # 12 cjs + 7/12 clams (0.58) Frambuesa + 3.0 cjs Fresa = 15.58 cajas L-S
+    det_w = pre_data["detalles"][0]
+    assert det_w["cajas_ls"] >= 15.5
+    assert det_w["clams_sueltos"] >= 31  # 7 Frambuesa + 24 Fresa
