@@ -2372,7 +2372,7 @@ class CompletarDatosCosechador2026In(BaseModel):
 async def listar_ranking_cosechadores_2026(
     filtro: str = Query(
         "TODOS",
-        pattern="^(TODOS|POR_RECLUTAR|ACTIVOS|CON_ABANDONO|FALTAN_DATOS)$",
+        pattern="^(TODOS|POR_RECLUTAR|ACTIVOS|CON_ABANDONO|FALTAN_DATOS|DOMINGOS)$",
     ),
     q: Optional[str] = Query(None, max_length=120),
     actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=1)),
@@ -2398,14 +2398,25 @@ async def listar_ranking_cosechadores_2026(
                     h.cajas_por_semana_json,
                     h.total_cajas::float AS total_cajas,
                     h.semanas_activas,
+                    h.primera_semana,
+                    h.ultima_semana,
                     h.promedio_semanal::float AS promedio_semanal,
                     h.mejor_semana,
                     h.max_cajas_semana::float AS max_cajas_semana,
+                    h.domingos_trabajados,
+                    h.cajas_en_domingos::float AS cajas_en_domingos,
+                    h.dias_trabajados_muestra,
+                    h.descansos_faltas_muestra,
+                    h.promedio_cajas_dia::float AS promedio_cajas_dia,
+                    h.cumple_meta_14_dia,
+                    h.score_recontratacion,
+                    h.recomendacion_rh,
+                    h.documentos_cargados,
                     h.persona_id::text AS persona_id,
                     h.solicitud_id::text AS solicitud_id,
                     s.folio AS solicitud_folio,
                     s.estado AS solicitud_estado,
-                    COALESCE(s.telefono, '') AS telefono,
+                    COALESCE(p.telefono, s.telefono, '') AS telefono,
                     h.estatus_cruce,
                     h.datos_faltantes_json,
                     h.prioridad_reclutamiento,
@@ -2413,7 +2424,10 @@ async def listar_ranking_cosechadores_2026(
                 FROM rh_historial_cosechadores_2026 h
                 LEFT JOIN solicitudes_empleo s ON s.id = h.solicitud_id
                 LEFT JOIN personas p ON p.id = h.persona_id
-                ORDER BY h.ranking_posicion ASC, h.total_cajas DESC
+                ORDER BY
+                    CASE WHEN h.es_abandono THEN 2 WHEN h.persona_id IS NOT NULL THEN 1 ELSE 0 END ASC,
+                    h.score_recontratacion DESC,
+                    h.total_cajas DESC
                 """
             )
         )
@@ -2444,9 +2458,10 @@ async def listar_ranking_cosechadores_2026(
         "total_cosechadores": len(rows),
         "activos_en_plantilla": sum(1 for r in rows if r["persona_id"] and not r["es_abandono"]),
         "por_reclutar_estrellas": sum(
-            1 for r in rows if not r["persona_id"] and not r["es_abandono"] and r["prioridad_reclutamiento"] == "ALTA_ESTRELLA"
+            1 for r in rows if not r["persona_id"] and not r["es_abandono"] and r["recomendacion_rh"] == "LLAMAR_YA_TOP"
         ),
         "por_reclutar_total": sum(1 for r in rows if not r["persona_id"] and not r["es_abandono"]),
+        "trabajaron_domingos": sum(1 for r in rows if (r["domingos_trabajados"] or 0) > 0),
         "alertas_abandono": sum(1 for r in rows if r["es_abandono"]),
         "faltan_datos": sum(1 for r in rows if len(r["datos_faltantes_json"] or []) > 0),
         "total_cajas_primocana": round(sum(float(r["total_cajas"] or 0) for r in rows), 2),
@@ -2462,6 +2477,8 @@ async def listar_ranking_cosechadores_2026(
         filtered = [r for r in filtered if r["es_abandono"]]
     elif filtro == "FALTAN_DATOS":
         filtered = [r for r in filtered if len(r["datos_faltantes_json"] or []) > 0]
+    elif filtro == "DOMINGOS":
+        filtered = [r for r in filtered if (r["domingos_trabajados"] or 0) > 0]
 
     if q and q.strip():
         needle = q.strip().upper()

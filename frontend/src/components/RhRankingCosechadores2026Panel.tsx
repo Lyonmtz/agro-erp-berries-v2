@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   Award,
+  CalendarCheck,
   CheckCircle2,
   Download,
   ExternalLink,
@@ -10,6 +11,7 @@ import {
   Save,
   Search,
   Sparkles,
+  Sun,
   UserCheck,
   UserPlus,
 } from "lucide-react";
@@ -34,9 +36,20 @@ interface RankingItem {
   cajas_por_semana_json: Record<string, number>;
   total_cajas: number;
   semanas_activas: number;
+  primera_semana: string | null;
+  ultima_semana: string | null;
   promedio_semanal: number;
   mejor_semana: string | null;
   max_cajas_semana: number;
+  domingos_trabajados: number;
+  cajas_en_domingos: number;
+  dias_trabajados_muestra: number;
+  descansos_faltas_muestra: number;
+  promedio_cajas_dia: number;
+  cumple_meta_14_dia: boolean;
+  score_recontratacion: number;
+  recomendacion_rh: string;
+  documentos_cargados: number;
   persona_id: string | null;
   solicitud_id: string | null;
   solicitud_folio: string | null;
@@ -53,13 +66,14 @@ interface ResumenRanking {
   activos_en_plantilla: number;
   por_reclutar_estrellas: number;
   por_reclutar_total: number;
+  trabajaron_domingos: number;
   alertas_abandono: number;
   faltan_datos: number;
   total_cajas_primocana: number;
   meta_tabulador_8h_cajas: number;
 }
 
-type Filtro = "TODOS" | "POR_RECLUTAR" | "ACTIVOS" | "CON_ABANDONO" | "FALTAN_DATOS";
+type Filtro = "TODOS" | "POR_RECLUTAR" | "DOMINGOS" | "ACTIVOS" | "CON_ABANDONO" | "FALTAN_DATOS";
 
 export function RhRankingCosechadores2026Panel({ session, onOpenSolicitud }: Props) {
   const [filtro, setFiltro] = useState<Filtro>("POR_RECLUTAR");
@@ -71,7 +85,6 @@ export function RhRankingCosechadores2026Panel({ session, onOpenSolicitud }: Pro
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  // Modal inline para completar teléfono / CURP rápidamente
   const [editing, setEditing] = useState<RankingItem | null>(null);
   const [editTel, setEditTel] = useState("");
   const [editCurp, setEditCurp] = useState("");
@@ -141,33 +154,41 @@ export function RhRankingCosechadores2026Panel({ session, onOpenSolicitud }: Pro
   const handleExportCsv = () => {
     const rows = items.map((i) => ({
       ranking_posicion: i.ranking_posicion,
+      score_recontratacion: i.score_recontratacion,
+      recomendacion_rh: i.recomendacion_rh,
       nombre_completo: i.nombre_completo,
       merqry_id: i.merqry_id ?? "",
       curp: i.curp ?? i.curp_observacion ?? "",
       telefono: i.telefono || "PENDIENTE",
-      puesto_historico: i.puesto_historico,
-      prioridad_reclutamiento: i.prioridad_reclutamiento,
       estatus_cruce: i.estatus_cruce,
       total_cajas: i.total_cajas,
       semanas_activas: i.semanas_activas,
+      estancia: i.primera_semana && i.ultima_semana ? `${i.primera_semana}-${i.ultima_semana}` : "",
       promedio_semanal: i.promedio_semanal,
-      mejor_semana: i.mejor_semana ? `${i.mejor_semana} (${i.max_cajas_semana})` : "",
+      promedio_cajas_dia: i.promedio_cajas_dia,
+      cumple_meta_14: i.cumple_meta_14_dia ? "SI" : "NO",
+      domingos_trabajados: i.domingos_trabajados,
+      cajas_en_domingos: i.cajas_en_domingos,
       datos_faltantes: (i.datos_faltantes_json ?? []).join(" | "),
       solicitud_folio: i.solicitud_folio ?? "",
     }));
     const headers: { key: keyof (typeof rows)[number]; label: string }[] = [
       { key: "ranking_posicion", label: "Rank" },
+      { key: "score_recontratacion", label: "Score RH (0-100)" },
+      { key: "recomendacion_rh", label: "Recomendación RH" },
       { key: "nombre_completo", label: "Nombre" },
       { key: "merqry_id", label: "ID MerQry" },
       { key: "curp", label: "CURP" },
       { key: "telefono", label: "Teléfono" },
-      { key: "puesto_historico", label: "Puesto 2026" },
-      { key: "prioridad_reclutamiento", label: "Prioridad" },
       { key: "estatus_cruce", label: "Estatus BD" },
       { key: "total_cajas", label: "Total Cajas 2026" },
-      { key: "semanas_activas", label: "Semanas Activas" },
+      { key: "semanas_activas", label: "Semanas Duradas" },
+      { key: "estancia", label: "Rango Semanas" },
       { key: "promedio_semanal", label: "Prom Cajas/Sem" },
-      { key: "mejor_semana", label: "Mejor Semana" },
+      { key: "promedio_cajas_dia", label: "Prom Cajas/Día" },
+      { key: "cumple_meta_14", label: "Cumple Meta 14/día" },
+      { key: "domingos_trabajados", label: "Domingos Trab." },
+      { key: "cajas_en_domingos", label: "Cajas en Domingos" },
       { key: "datos_faltantes", label: "Datos Faltantes" },
       { key: "solicitud_folio", label: "Folio Prospecto" },
     ];
@@ -176,43 +197,49 @@ export function RhRankingCosechadores2026Panel({ session, onOpenSolicitud }: Pro
 
   return (
     <div className="space-y-4">
-      {/* KPIs principales */}
       {resumen && (
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
           <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm">
-            <div className="text-[11px] font-bold text-slate-500 uppercase">Total Ranking 2026</div>
+            <div className="text-[11px] font-bold text-slate-500 uppercase">Total Ranking</div>
             <div className="text-2xl font-black text-slate-900">{resumen.total_cosechadores}</div>
             <div className="text-[11px] text-slate-500">
-              {resumen.total_cajas_primocana.toLocaleString("es-MX")} cajas S22–S37
+              {resumen.total_cajas_primocana.toLocaleString("es-MX")} cajas
             </div>
           </div>
           <div className="bg-amber-50 rounded-2xl p-3 border border-amber-300 shadow-sm">
             <div className="text-[11px] font-bold text-amber-800 uppercase flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5" /> Estrellas por Reclutar
+              <Sparkles className="w-3.5 h-3.5" /> Llamar YA (Top)
             </div>
             <div className="text-2xl font-black text-amber-900">{resumen.por_reclutar_estrellas}</div>
-            <div className="text-[11px] text-amber-700">≥ 1,000 cajas (de {resumen.por_reclutar_total} por reclutar)</div>
+            <div className="text-[11px] text-amber-700">de {resumen.por_reclutar_total} por reclutar</div>
           </div>
           <div className="bg-emerald-50 rounded-2xl p-3 border border-emerald-200 shadow-sm">
             <div className="text-[11px] font-bold text-emerald-800 uppercase flex items-center gap-1">
-              <UserCheck className="w-3.5 h-3.5" /> Ya Activos en Plantilla
+              <UserCheck className="w-3.5 h-3.5" /> Ya Activos
             </div>
             <div className="text-2xl font-black text-emerald-900">{resumen.activos_en_plantilla}</div>
-            <div className="text-[11px] text-emerald-700">Cruzados con MerQry activos</div>
+            <div className="text-[11px] text-emerald-700">IMSS + Efectivo</div>
+          </div>
+          <div className="bg-orange-50 rounded-2xl p-3 border border-orange-200 shadow-sm">
+            <div className="text-[11px] font-bold text-orange-800 uppercase flex items-center gap-1">
+              <Sun className="w-3.5 h-3.5" /> Domingos
+            </div>
+            <div className="text-2xl font-black text-orange-900">{resumen.trabajaron_domingos}</div>
+            <div className="text-[11px] text-orange-700">Trabajaron domingo</div>
           </div>
           <div className="bg-sky-50 rounded-2xl p-3 border border-sky-200 shadow-sm">
             <div className="text-[11px] font-bold text-sky-800 uppercase flex items-center gap-1">
-              <UserPlus className="w-3.5 h-3.5" /> Faltan Datos / Exp.
+              <UserPlus className="w-3.5 h-3.5" /> Faltan Datos
             </div>
             <div className="text-2xl font-black text-sky-900">{resumen.faltan_datos}</div>
-            <div className="text-[11px] text-sky-700">Sin CURP, teléfono o docs</div>
+            <div className="text-[11px] text-sky-700">Tel / CURP / Docs</div>
           </div>
           <div className="bg-rose-50 rounded-2xl p-3 border border-rose-200 shadow-sm">
             <div className="text-[11px] font-bold text-rose-800 uppercase flex items-center gap-1">
-              <AlertTriangle className="w-3.5 h-3.5" /> Alerta Abandono
+              <AlertTriangle className="w-3.5 h-3.5" /> Abandono
             </div>
             <div className="text-2xl font-black text-rose-900">{resumen.alertas_abandono}</div>
-            <div className="text-[11px] text-rose-700">Bloqueados salvo autorización</div>
+            <div className="text-[11px] text-rose-700">No recomendables</div>
           </div>
         </div>
       )}
@@ -222,11 +249,12 @@ export function RhRankingCosechadores2026Panel({ session, onOpenSolicitud }: Pro
         <div className="flex flex-wrap gap-1.5">
           {(
             [
-              ["POR_RECLUTAR", "Por Reclutar (Prioridad)"],
+              ["POR_RECLUTAR", "Por Reclutar (Score)"],
+              ["DOMINGOS", "Trabajaron Domingos"],
+              ["ACTIVOS", "Ya Activos (56)"],
               ["TODOS", "Todos (96)"],
-              ["ACTIVOS", "Ya Activos"],
               ["FALTAN_DATOS", "Faltan Datos"],
-              ["CON_ABANDONO", "Alertas Abandono"],
+              ["CON_ABANDONO", "Abandono (25)"],
             ] as [Filtro, string][]
           ).map(([key, label]) => (
             <button
@@ -250,7 +278,7 @@ export function RhRankingCosechadores2026Panel({ session, onOpenSolicitud }: Pro
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Buscar nombre, CURP o ID..."
-              className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-300 text-xs w-56"
+              className="pl-8 pr-3 py-1.5 rounded-xl border border-slate-300 text-xs w-52"
             />
           </div>
           <button
@@ -283,7 +311,6 @@ export function RhRankingCosechadores2026Panel({ session, onOpenSolicitud }: Pro
         </div>
       )}
 
-      {/* Editor rápido inline para completar teléfono / CURP */}
       {editing && (
         <div className="bg-sky-50 border border-sky-300 rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between">
@@ -347,19 +374,19 @@ export function RhRankingCosechadores2026Panel({ session, onOpenSolicitud }: Pro
         </div>
       )}
 
-      {/* Tabla principal */}
+      {/* Tabla analítica */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600 uppercase">
-              <th className="py-2.5 px-3">#</th>
+              <th className="py-2.5 px-3">Rank / Score</th>
               <th className="py-2.5 px-3">Cosechador / ID / CURP</th>
-              <th className="py-2.5 px-3">Estatus &amp; Prioridad</th>
-              <th className="py-2.5 px-3 text-right">Total Cajas</th>
-              <th className="py-2.5 px-3 text-right">Prom / Sem</th>
-              <th className="py-2.5 px-3">Semanas Pico (S22–S37)</th>
+              <th className="py-2.5 px-3">Decisión RH</th>
+              <th className="py-2.5 px-3 text-right">Cajas / Día</th>
+              <th className="py-2.5 px-3">Estancia &amp; Domingos</th>
+              <th className="py-2.5 px-3">Últimas Semanas</th>
               <th className="py-2.5 px-3">Faltantes</th>
-              <th className="py-2.5 px-3 text-right">Acciones RH</th>
+              <th className="py-2.5 px-3 text-right">Acciones</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -373,52 +400,90 @@ export function RhRankingCosechadores2026Panel({ session, onOpenSolicitud }: Pro
                   className={
                     item.es_abandono
                       ? "bg-rose-50/50 hover:bg-rose-50"
-                      : item.prioridad_reclutamiento === "ALTA_ESTRELLA"
+                      : item.recomendacion_rh === "LLAMAR_YA_TOP"
                       ? "bg-amber-50/40 hover:bg-amber-50/80"
                       : "hover:bg-slate-50"
                   }
                 >
-                  <td className="py-2.5 px-3 font-black text-slate-700">#{item.ranking_posicion}</td>
+                  <td className="py-2.5 px-3 whitespace-nowrap">
+                    <div className="font-black text-slate-900">#{item.ranking_posicion}</div>
+                    <span
+                      className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-black ${
+                        item.score_recontratacion >= 70
+                          ? "bg-emerald-700 text-white"
+                          : item.score_recontratacion >= 45
+                          ? "bg-sky-100 text-sky-900"
+                          : item.score_recontratacion > 0
+                          ? "bg-slate-200 text-slate-700"
+                          : "bg-rose-200 text-rose-900"
+                      }`}
+                    >
+                      {item.score_recontratacion}/100
+                    </span>
+                  </td>
                   <td className="py-2.5 px-3">
                     <div className="font-bold text-slate-900">{item.nombre_completo}</div>
                     <div className="text-[11px] text-slate-500 flex flex-wrap gap-2">
                       {item.merqry_id && <span>ID: {item.merqry_id}</span>}
                       <span>{item.curp ?? item.curp_observacion ?? "Sin CURP"}</span>
-                      <span className="text-slate-400">• {item.puesto_historico}</span>
                     </div>
                     {item.telefono && item.telefono !== "PENDIENTE" && (
                       <div className="text-[11px] text-emerald-700 font-bold">Tel: {item.telefono}</div>
                     )}
                   </td>
-                  <td className="py-2.5 px-3">
+                  <td className="py-2.5 px-3 whitespace-nowrap">
                     {item.es_abandono ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-black">
                         <AlertTriangle className="w-3 h-3" /> ABANDONO
                       </span>
                     ) : item.persona_id ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
-                        <UserCheck className="w-3 h-3" /> ACTIVO EN PLANTILLA
+                        <UserCheck className="w-3 h-3" /> YA ACTIVO
                       </span>
-                    ) : item.prioridad_reclutamiento === "ALTA_ESTRELLA" ? (
+                    ) : item.recomendacion_rh === "LLAMAR_YA_TOP" ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black">
-                        <Award className="w-3 h-3" /> ESTRELLA • RECLUTAR
+                        <Award className="w-3 h-3" /> LLAMAR YA (TOP)
+                      </span>
+                    ) : item.recomendacion_rh === "LLAMAR_CONFIABLE" ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 text-[10px] font-black">
+                        <CalendarCheck className="w-3 h-3" /> CONFIABLE
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold">
-                        {item.solicitud_folio ?? "PROSPECTO"} ({item.prioridad_reclutamiento})
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">
+                        EVALUAR ESTANCIA
                       </span>
                     )}
                   </td>
-                  <td className="py-2.5 px-3 text-right font-black text-slate-900">
-                    {item.total_cajas.toLocaleString("es-MX")}
+                  <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                    <div className="font-black text-slate-900">
+                      {item.total_cajas.toLocaleString("es-MX")} cjs
+                    </div>
+                    <div
+                      className={`text-[11px] font-bold ${
+                        item.cumple_meta_14_dia ? "text-emerald-700" : "text-slate-500"
+                      }`}
+                    >
+                      {item.promedio_cajas_dia.toFixed(1)}/día {item.cumple_meta_14_dia ? "✓≥14" : ""}
+                    </div>
                   </td>
-                  <td className="py-2.5 px-3 text-right text-slate-700">
-                    <div className="font-bold">{item.promedio_semanal.toFixed(1)}</div>
-                    <div className="text-[10px] text-slate-400">{item.semanas_activas} sem</div>
+                  <td className="py-2.5 px-3 whitespace-nowrap">
+                    <div className="text-[11px] font-bold text-slate-800">
+                      {item.semanas_activas} sem{" "}
+                      <span className="text-slate-400 font-normal">
+                        ({item.primera_semana ?? "-"}→{item.ultima_semana ?? "-"})
+                      </span>
+                    </div>
+                    {item.domingos_trabajados > 0 ? (
+                      <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-orange-100 text-orange-900 text-[10px] font-black">
+                        <Sun className="w-3 h-3" /> {item.domingos_trabajados} dom ({Math.round(item.cajas_en_domingos)} cjs)
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-slate-400">Sin domingo en muestra</span>
+                    )}
                   </td>
                   <td className="py-2.5 px-3">
-                    <div className="flex flex-wrap gap-1 max-w-xs">
-                      {activeWeeks.slice(-6).map((w) => (
+                    <div className="flex flex-wrap gap-1 max-w-[200px]">
+                      {activeWeeks.slice(-5).map((w) => (
                         <span
                           key={w.s}
                           className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${

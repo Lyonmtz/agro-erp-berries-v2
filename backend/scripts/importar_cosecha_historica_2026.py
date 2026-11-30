@@ -1,20 +1,16 @@
 """
-Importador idempotente del archivo Excel de Cosecha Frambuesa Ciclo 2025-2026:
+Importador idempotente y motor analítico del archivo Excel de Cosecha Frambuesa Ciclo 2025-2026:
   1. Hoja 'RANKING ' (S22-S37): 96 cosechadores/apoyo con cajas semana a semana.
-     - Cruza contra personas activas reales (es_sintetico = FALSE) por CURP,
-       numero_empleado (MerQry ID) o nombre normalizado.
-     - Cruza contra solicitudes_empleo por CURP o nombre normalizado.
-     - Para cosechadores que NO están ni en personas ni en solicitudes_empleo,
-       crea un registro de prospecto en solicitudes_empleo (estado='NUEVO',
-       canal_origen='COSECHA_2026_HIST', telefono='PENDIENTE' si falta) para que
-       RH los contacte y complete sus expedientes.
-     - Para prospectos existentes, enriquece observaciones y alerta_reingreso con
-       su productividad 2026 y bandera de ABANDONO si aplica.
-     - Guarda el registro completo semanal en rh_historial_cosechadores_2026.
-  2. Hojas 'RESULTADOS CAÑA LARGA' (S04-S19) y 'RESULTADOS PRIMO CAÑA' (S22-S37):
-     - Guarda el resumen histórico semanal en prod_historico_cosecha_semanal_2026
-       (Nacional 6oz, Exportación 6oz, Exportación 12oz, Total Real vs Proyección,
-       y meta de tabulador 14 cajas / 8 hr).
+  2. Hojas diarias 'SEM 35', 'SEM 36', 'SEM 37': extrae asistencia diaria Lunes-Domingo,
+     DOMINGOS TRABAJADOS, cajas en domingo, promedio diario y cumplimiento de meta (14 cajas/día).
+  3. Cruce contra personas activas REALES (es_sintetico = FALSE):
+     - Quien ya está ACTIVO en la base REAL queda marcado como ACTIVO_EN_PLANTILLA (YA_ACTIVO).
+     - TODO cosechador que NO está en la base REAL se considera PROSPECTO en solicitudes_empleo,
+       calculando qué datos y documentos tiene/le faltan, su Score de Recontratación (0-100) y
+       la recomendación para RH (LLAMAR_YA_TOP, LLAMAR_CONFIABLE, EVALUAR_POCA_ESTANCIA,
+       NO_RECOMENDABLE_ABANDONO).
+  4. Hojas 'RESULTADOS CAÑA LARGA' (S04-S19) y 'RESULTADOS PRIMO CAÑA' (S22-S37):
+     resumen histórico semanal en prod_historico_cosecha_semanal_2026.
 
 Uso:
   python -m scripts.importar_cosecha_historica_2026 --excel /tmp/cosecha_2025_2026.xlsx
@@ -53,7 +49,87 @@ def parse_float(value: Any) -> float:
         return 0.0
 
 
-def parse_ranking_sheet(ws) -> List[Dict[str, Any]]:
+def parse_daily_sheets(wb) -> Dict[str, Dict[str, Any]]:
+    """Extrae desempeño diario L-D y domingos trabajados de SEM 35, SEM 36, SEM 37."""
+    daily_by_name: Dict[str, Dict[str, Any]] = {}
+
+    for sheet_name in ("SEM 35", "SEM 36", "SEM 37"):
+        if sheet_name not in wb.sheetnames:
+            continue
+        ws = wb[sheet_name]
+        # Buscar fila de encabezados con NOMBRES y DOMINGO
+        hdr_row = None
+        col_map: Dict[str, int] = {}
+        for r in range(1, min(ws.max_row + 1, 15)):
+            row_vals = [normalize_text(ws.cell(r, c).value) for c in range(1, min(ws.max_column + 1, 20))]
+            if "NOMBRES" in row_vals or "NOMBRE" in row_vals:
+                hdr_row = r
+                for idx, val in enumerate(row_vals, start=1):
+                    if val in ("NOMBRES", "NOMBRE"):
+                        col_map["NOMBRE"] = idx
+                    elif val == "LUNES":
+                        col_map["LUN"] = idx
+                    elif val == "MARTES":
+                        col_map["MAR"] = idx
+                    elif val == "MIERCOLES":
+                        col_map["MIE"] = idx
+                    elif val == "JUEVES":
+                        col_map["JUE"] = idx
+                    elif val == "VIERNES":
+                        col_map["VIE"] = idx
+                    elif val == "SABADO":
+                        col_map["SAB"] = idx
+                    elif val == "DOMINGO":
+                        col_map["DOM"] = idx
+                break
+        if not hdr_row or "NOMBRE" not in col_map:
+            continue
+
+        day_keys = [k for k in ("LUN", "MAR", "MIE", "JUE", "VIE", "SAB", "DOM") if k in col_map]
+        for r in range(hdr_row + 1, ws.max_row + 1):
+            raw_name = ws.cell(r, col_map["NOMBRE"]).value
+            if not raw_name or not str(raw_name).strip():
+                continue
+            n_key = normalize_text(raw_name)
+            if n_key in ("TOTAL", "TOTALES", "NOMBRES", "NOMBRE"):
+                continue
+
+            entry = daily_by_name.setdefault(
+                n_key,
+                {
+                    "domingos_trabajados": 0,
+                    "cajas_en_domingos": 0.0,
+                    "dias_trabajados": 0,
+                    "descansos_faltas": 0,
+                    "cajas_dias_muestra": 0.0,
+                    "semanas": {},
+                },
+            )
+            if sheet_name in entry["semanas"]:
+                continue
+            sem_dict: Dict[str, Any] = {}
+            for dk in day_keys:
+                v = ws.cell(r, col_map[dk]).value
+                if isinstance(v, (int, float)) and v > 0:
+                    val_f = round(float(v), 2)
+                    sem_dict[dk] = val_f
+                    entry["dias_trabajados"] += 1
+                    entry["cajas_dias_muestra"] += val_f
+                    if dk == "DOM":
+                        entry["domingos_trabajados"] += 1
+                        entry["cajas_en_domingos"] += val_f
+                elif isinstance(v, str) and v.strip():
+                    txt = normalize_text(v)
+                    if any(w in txt for w in ("DESCANSO", "FALTA", "PERMISO", "INCAP", "BAJA")):
+                        sem_dict[dk] = txt
+                        entry["descansos_faltas"] += 1
+            if sem_dict:
+                entry["semanas"][sheet_name] = sem_dict
+
+    return daily_by_name
+
+
+def parse_ranking_sheet(ws, daily_by_name: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
     headers = [ws.cell(1, c).value for c in range(1, ws.max_column + 1)]
     week_cols: List[Tuple[int, str]] = []
     for idx, h in enumerate(headers, start=1):
@@ -93,6 +169,8 @@ def parse_ranking_sheet(ws) -> List[Dict[str, Any]]:
 
         cajas_sem: Dict[str, float] = {}
         semanas_activas = 0
+        primera_sem: Optional[str] = None
+        ultima_sem: Optional[str] = None
         mejor_sem: Optional[str] = None
         max_sem = 0.0
         suma_semanas = 0.0
@@ -102,6 +180,9 @@ def parse_ranking_sheet(ws) -> List[Dict[str, Any]]:
             suma_semanas += val
             if val > 0:
                 semanas_activas += 1
+                if primera_sem is None:
+                    primera_sem = sem_key
+                ultima_sem = sem_key
                 if val > max_sem:
                     max_sem = val
                     mejor_sem = sem_key
@@ -109,6 +190,28 @@ def parse_ranking_sheet(ws) -> List[Dict[str, Any]]:
         total_col = parse_float(ws.cell(r, 22).value) if ws.max_column >= 22 else 0.0
         total_cajas = total_col if total_col > 0 else round(suma_semanas, 2)
         promedio = round(total_cajas / semanas_activas, 2) if semanas_activas > 0 else 0.0
+
+        daily = daily_by_name.get(nombre_norm, {})
+        domingos_trab = int(daily.get("domingos_trabajados", 0))
+        cajas_dom = round(float(daily.get("cajas_en_domingos", 0.0)), 2)
+        dias_muestra = int(daily.get("dias_trabajados", 0))
+        desc_muestra = int(daily.get("descansos_faltas", 0))
+        prom_dia = (
+            round(float(daily.get("cajas_dias_muestra", 0.0)) / dias_muestra, 2)
+            if dias_muestra > 0
+            else round(promedio / 6.0, 2)
+        )
+        cumple_meta_14 = prom_dia >= 14.0
+
+        # Score compuesto de recontratación (0-100)
+        if es_abandono:
+            score = 0
+        else:
+            pts_prod = min(40, int((promedio / 160.0) * 40))
+            pts_estancia = min(25, int((semanas_activas / 12.0) * 25))
+            pts_dom = 20 if domingos_trab >= 2 else (12 if domingos_trab == 1 else 0)
+            pts_meta = 15 if cumple_meta_14 else int((prom_dia / 14.0) * 10)
+            score = max(0, min(100, pts_prod + pts_estancia + pts_dom + pts_meta))
 
         records.append(
             {
@@ -122,9 +225,19 @@ def parse_ranking_sheet(ws) -> List[Dict[str, Any]]:
                 "cajas_por_semana_json": cajas_sem,
                 "total_cajas": total_cajas,
                 "semanas_activas": semanas_activas,
+                "primera_semana": primera_sem,
+                "ultima_semana": ultima_sem,
                 "promedio_semanal": promedio,
                 "mejor_semana": mejor_sem,
                 "max_cajas_semana": max_sem,
+                "domingos_trabajados": domingos_trab,
+                "cajas_en_domingos": cajas_dom,
+                "dias_trabajados_muestra": dias_muestra,
+                "descansos_faltas_muestra": desc_muestra,
+                "promedio_cajas_dia": prom_dia,
+                "cumple_meta_14_dia": cumple_meta_14,
+                "score_recontratacion": score,
+                "detalle_diario_json": daily.get("semanas", {}),
             }
         )
 
@@ -169,7 +282,8 @@ async def run_import(excel_path: str, dry_run: bool = False) -> Dict[str, Any]:
     if not ranking_sheet_name:
         raise ValueError(f"No se encontró la hoja RANKING en {excel_path}. Hojas: {wb.sheetnames}")
 
-    ranking_rows = parse_ranking_sheet(wb[ranking_sheet_name])
+    daily_by_name = parse_daily_sheets(wb)
+    ranking_rows = parse_ranking_sheet(wb[ranking_sheet_name], daily_by_name)
     weekly_rows: List[Dict[str, Any]] = []
     if "RESULTADOS CAÑA LARGA" in wb.sheetnames:
         weekly_rows.extend(parse_resultados_sheet(wb["RESULTADOS CAÑA LARGA"], "CANA_LARGA"))
@@ -190,10 +304,11 @@ async def run_import(excel_path: str, dry_run: bool = False) -> Dict[str, Any]:
                 text(
                     """
                     SELECT p.id, p.curp, p.nombre, p.apellido_paterno, p.apellido_materno,
-                           rl.numero_empleado, p.activo
+                           p.telefono, p.rfc, p.nss,
+                           rl.numero_empleado, rl.merqry_employee_id, rl.circuito_pago, p.activo
                     FROM personas p
-                    LEFT JOIN relaciones_laborales rl ON rl.persona_id = p.id
-                    WHERE p.es_sintetico = FALSE
+                    LEFT JOIN relaciones_laborales rl ON rl.persona_id = p.id AND rl.estatus = 'ACTIVO'
+                    WHERE p.es_sintetico = FALSE AND p.activo = TRUE
                     """
                 )
             )
@@ -203,16 +318,28 @@ async def run_import(excel_path: str, dry_run: bool = False) -> Dict[str, Any]:
             await db.execute(
                 text(
                     """
-                    SELECT id, folio, curp, nombre_completo, estado, telefono, telefono_whatsapp,
-                           observaciones, alerta_reingreso
-                    FROM solicitudes_empleo
+                    SELECT s.id, s.folio, s.curp, s.nombre_completo, s.estado, s.telefono,
+                           s.observaciones, s.alerta_reingreso,
+                           COALESCE((
+                               SELECT COUNT(*) FROM expedientes_documentos ed
+                               WHERE ed.solicitud_id = s.id AND ed.estatus IN ('RECIBIDO', 'VALIDADO')
+                           ), 0) AS docs_cargados
+                    FROM solicitudes_empleo s
                     """
                 )
             )
         ).fetchall()
 
         p_by_curp = {normalize_text(p.curp): p for p in personas if p.curp}
-        p_by_emp = {str(p.numero_empleado).strip(): p for p in personas if p.numero_empleado}
+        p_by_emp = {}
+        for p in personas:
+            if p.merqry_employee_id:
+                p_by_emp[str(p.merqry_employee_id).strip()] = p
+            if p.numero_empleado:
+                raw_num = str(p.numero_empleado).strip()
+                p_by_emp[raw_num] = p
+                if "-" in raw_num:
+                    p_by_emp[raw_num.split("-")[-1]] = p
         p_by_name: Dict[str, Any] = {}
         for p in personas:
             p_by_name[normalize_text(f"{p.apellido_paterno or ''} {p.apellido_materno or ''} {p.nombre or ''}")] = p
@@ -224,10 +351,12 @@ async def run_import(excel_path: str, dry_run: bool = False) -> Dict[str, Any]:
         summary = {
             "total_ranking": len(ranking_rows),
             "activos_en_plantilla": 0,
-            "prospectos_existentes_enriquecidos": 0,
-            "prospectos_nuevos_creados": 0,
+            "prospectos_por_reclutar": 0,
+            "llamar_ya_top": 0,
+            "llamar_confiable": 0,
+            "evaluar_poca_estancia": 0,
             "alertas_abandono": 0,
-            "sin_curp_valida": 0,
+            "trabajaron_domingos": sum(1 for r in ranking_rows if r["domingos_trabajados"] > 0),
             "semanas_historicas_cargadas": len(weekly_rows),
             "dry_run": dry_run,
         }
@@ -238,11 +367,7 @@ async def run_import(excel_path: str, dry_run: bool = False) -> Dict[str, Any]:
             mid = rec["merqry_id"]
             es_abandono = rec["es_abandono"]
             total_cajas = rec["total_cajas"]
-
-            if es_abandono:
-                summary["alertas_abandono"] += 1
-            if not curp_val:
-                summary["sin_curp_valida"] += 1
+            score = rec["score_recontratacion"]
 
             p_match = (
                 (curp_val and p_by_curp.get(curp_val))
@@ -253,51 +378,60 @@ async def run_import(excel_path: str, dry_run: bool = False) -> Dict[str, Any]:
 
             persona_id = p_match.id if p_match else None
             solicitud_id = s_match.id if s_match else None
+            docs_cargados = int(s_match.docs_cargados) if s_match else 0
 
             datos_faltantes: List[str] = []
-            if not curp_val:
+            if not (curp_val or (p_match and p_match.curp) or (s_match and s_match.curp)):
                 datos_faltantes.append("CURP")
 
             if es_abandono:
                 prioridad = "NO_RECOMENDABLE"
+                recomendacion = "NO_RECOMENDABLE_ABANDONO"
+                summary["alertas_abandono"] += 1
             elif persona_id:
                 prioridad = "YA_ACTIVO"
-            elif total_cajas >= 1000:
-                prioridad = "ALTA_ESTRELLA"
-            elif total_cajas >= 400:
-                prioridad = "MEDIA"
+                recomendacion = "YA_ACTIVO"
             else:
-                prioridad = "BAJA"
+                summary["prospectos_por_reclutar"] += 1
+                if score >= 70 or total_cajas >= 1000:
+                    prioridad = "ALTA_ESTRELLA"
+                    recomendacion = "LLAMAR_YA_TOP"
+                    summary["llamar_ya_top"] += 1
+                elif score >= 45 or (rec["semanas_activas"] >= 5 and rec["cumple_meta_14_dia"]):
+                    prioridad = "MEDIA"
+                    recomendacion = "LLAMAR_CONFIABLE"
+                    summary["llamar_confiable"] += 1
+                else:
+                    prioridad = "BAJA"
+                    recomendacion = "EVALUAR_POCA_ESTANCIA"
+                    summary["evaluar_poca_estancia"] += 1
 
+            dom_txt = f"Domingos: {rec['domingos_trabajados']} ({rec['cajas_en_domingos']:,.0f} cjs)" if rec["domingos_trabajados"] > 0 else "Sin domingos en muestra S35-36"
             resumen_tag = (
-                f"[COSECHA 2026 FRAMBUESA] Total: {total_cajas:,.1f} cajas en "
-                f"{rec['semanas_activas']} sem (prom {rec['promedio_semanal']:,.1f} cjs/sem, "
-                f"mejor {rec['mejor_semana'] or '-'}: {rec['max_cajas_semana']:,.1f} cjs). "
-                f"Puesto 2026: {rec['puesto_historico']}."
+                f"[COSECHA 2026 FRAMBUESA] Total: {total_cajas:,.1f} cjs en {rec['semanas_activas']} sem "
+                f"({rec['primera_semana'] or '-'}-{rec['ultima_semana'] or '-'}, prom {rec['promedio_semanal']:,.1f}/sem, "
+                f"~{rec['promedio_cajas_dia']:,.1f}/día). {dom_txt}. Score RH: {score}/100 ({recomendacion})."
             )
-            if mid:
-                resumen_tag += f" ID MerQry: {mid}."
-            if rec["curp_observacion"]:
-                resumen_tag += f" Obs CURP: {rec['curp_observacion']}."
 
             alerta_txt = (
-                f"ALERTA ABANDONO COSECHA 2026 ({total_cajas:,.1f} cajas) — Validar con Gerencia/RH antes de recontratar."
+                f"ALERTA ABANDONO COSECHA 2026 ({total_cajas:,.1f} cajas) — Validar con Gerencia/RH."
                 if es_abandono
-                else f"EX-COSECHADOR 2026 ({total_cajas:,.1f} cajas en {rec['semanas_activas']} sem) — Prioridad {prioridad}."
+                else f"EX-COSECHADOR 2026 ({total_cajas:,.1f} cjs, Score {score}/100) — {recomendacion}."
             )
 
             if persona_id:
                 estatus_cruce = "ALERTA_ABANDONO" if es_abandono else "ACTIVO_EN_PLANTILLA"
                 summary["activos_en_plantilla"] += 1
+                if not p_match.telefono:
+                    datos_faltantes.append("TELEFONO")
             elif solicitud_id:
                 estatus_cruce = "ALERTA_ABANDONO" if es_abandono else "PROSPECTO_EXISTENTE"
-                summary["prospectos_existentes_enriquecidos"] += 1
                 tel = (s_match.telefono or "").strip()
                 if not tel or tel.upper() in ("PENDIENTE", "N/A", "0"):
                     datos_faltantes.append("TELEFONO")
+                if docs_cargados == 0:
+                    datos_faltantes.append("EXPEDIENTE_DOCS")
                 if not dry_run:
-                    obs_actual = s_match.observaciones or ""
-                    nueva_obs = obs_actual if "[COSECHA 2026 FRAMBUESA]" in obs_actual else (f"{obs_actual}\n{resumen_tag}".strip())
                     await db.execute(
                         text(
                             """
@@ -310,17 +444,14 @@ async def run_import(excel_path: str, dry_run: bool = False) -> Dict[str, Any]:
                             WHERE id = :sid
                             """
                         ),
-                        {"alerta": alerta_txt, "obs": nueva_obs, "curp": curp_val, "sid": solicitud_id},
+                        {"alerta": alerta_txt, "obs": resumen_tag, "curp": curp_val, "sid": solicitud_id},
                     )
             else:
                 estatus_cruce = "ALERTA_ABANDONO" if es_abandono else "PROSPECTO_NUEVO_CREADO"
-                summary["prospectos_nuevos_creados"] += 1
                 datos_faltantes.extend(["TELEFONO", "EXPEDIENTE_DOCS"])
-
                 empresa_pref = "BIO" if "BIO" in rec["puesto_historico"].upper() else "NFA"
                 folio_nuevo = f"SOL-C26-{idx:03d}"
                 estado_nuevo = "DESCARTADO" if es_abandono else "NUEVO"
-
                 if not dry_run:
                     inserted = await db.execute(
                         text(
@@ -350,7 +481,7 @@ async def run_import(excel_path: str, dry_run: bool = False) -> Dict[str, Any]:
                             "empresa": empresa_pref,
                             "nombre": rec["nombre_completo"],
                             "curp": curp_val,
-                            "exp": f"Cosecha Frambuesa 2026: {total_cajas:,.1f} cajas ({rec['semanas_activas']} semanas)",
+                            "exp": f"Cosecha Frambuesa 2026: {total_cajas:,.1f} cajas ({rec['semanas_activas']} sem)",
                             "puesto_id": puesto_cosechador_id,
                             "estado": estado_nuevo,
                             "obs": resumen_tag,
@@ -367,8 +498,12 @@ async def run_import(excel_path: str, dry_run: bool = False) -> Dict[str, Any]:
                             ciclo, cultivo, etapa, ranking_posicion, merqry_id,
                             curp, curp_observacion, puesto_historico, es_abandono,
                             nombre_completo, nombre_normalizado, cajas_por_semana_json,
-                            total_cajas, semanas_activas, promedio_semanal,
-                            mejor_semana, max_cajas_semana, persona_id, solicitud_id,
+                            total_cajas, semanas_activas, primera_semana, ultima_semana,
+                            promedio_semanal, mejor_semana, max_cajas_semana,
+                            domingos_trabajados, cajas_en_domingos, dias_trabajados_muestra,
+                            descansos_faltas_muestra, promedio_cajas_dia, cumple_meta_14_dia,
+                            score_recontratacion, recomendacion_rh, detalle_diario_json,
+                            documentos_cargados, persona_id, solicitud_id,
                             estatus_cruce, datos_faltantes_json, prioridad_reclutamiento,
                             notas_rh, actualizado_en
                         )
@@ -376,8 +511,12 @@ async def run_import(excel_path: str, dry_run: bool = False) -> Dict[str, Any]:
                             '2025-2026', 'FRAMBUESA', 'PRIMOCANA_S22_S37', :rank, :mid,
                             :curp, :curp_obs, :puesto, :es_ab,
                             :nombre, :norm_name, CAST(:cajas_json AS jsonb),
-                            :total, :semanas, :prom,
-                            :mejor_sem, :max_sem, :persona_id, :solicitud_id,
+                            :total, :semanas, :p_sem, :u_sem,
+                            :prom, :mejor_sem, :max_sem,
+                            :dom_trab, :cajas_dom, :dias_m,
+                            :desc_m, :prom_dia, :meta14,
+                            :score, :recom, CAST(:diario_json AS jsonb),
+                            :docs_cnt, :persona_id, :solicitud_id,
                             :estatus, CAST(:faltantes_json AS jsonb), :prioridad,
                             :notas, now()
                         )
@@ -391,10 +530,22 @@ async def run_import(excel_path: str, dry_run: bool = False) -> Dict[str, Any]:
                             cajas_por_semana_json = EXCLUDED.cajas_por_semana_json,
                             total_cajas = EXCLUDED.total_cajas,
                             semanas_activas = EXCLUDED.semanas_activas,
+                            primera_semana = EXCLUDED.primera_semana,
+                            ultima_semana = EXCLUDED.ultima_semana,
                             promedio_semanal = EXCLUDED.promedio_semanal,
                             mejor_semana = EXCLUDED.mejor_semana,
                             max_cajas_semana = EXCLUDED.max_cajas_semana,
-                            persona_id = COALESCE(EXCLUDED.persona_id, rh_historial_cosechadores_2026.persona_id),
+                            domingos_trabajados = EXCLUDED.domingos_trabajados,
+                            cajas_en_domingos = EXCLUDED.cajas_en_domingos,
+                            dias_trabajados_muestra = EXCLUDED.dias_trabajados_muestra,
+                            descansos_faltas_muestra = EXCLUDED.descansos_faltas_muestra,
+                            promedio_cajas_dia = EXCLUDED.promedio_cajas_dia,
+                            cumple_meta_14_dia = EXCLUDED.cumple_meta_14_dia,
+                            score_recontratacion = EXCLUDED.score_recontratacion,
+                            recomendacion_rh = EXCLUDED.recomendacion_rh,
+                            detalle_diario_json = EXCLUDED.detalle_diario_json,
+                            documentos_cargados = EXCLUDED.documentos_cargados,
+                            persona_id = EXCLUDED.persona_id,
                             solicitud_id = COALESCE(EXCLUDED.solicitud_id, rh_historial_cosechadores_2026.solicitud_id),
                             estatus_cruce = EXCLUDED.estatus_cruce,
                             datos_faltantes_json = EXCLUDED.datos_faltantes_json,
@@ -415,9 +566,21 @@ async def run_import(excel_path: str, dry_run: bool = False) -> Dict[str, Any]:
                         "cajas_json": json.dumps(rec["cajas_por_semana_json"]),
                         "total": total_cajas,
                         "semanas": rec["semanas_activas"],
+                        "p_sem": rec["primera_semana"],
+                        "u_sem": rec["ultima_semana"],
                         "prom": rec["promedio_semanal"],
                         "mejor_sem": rec["mejor_semana"],
                         "max_sem": rec["max_cajas_semana"],
+                        "dom_trab": rec["domingos_trabajados"],
+                        "cajas_dom": rec["cajas_en_domingos"],
+                        "dias_m": rec["dias_trabajados_muestra"],
+                        "desc_m": rec["descansos_faltas_muestra"],
+                        "prom_dia": rec["promedio_cajas_dia"],
+                        "meta14": rec["cumple_meta_14_dia"],
+                        "score": score,
+                        "recom": recomendacion,
+                        "diario_json": json.dumps(rec["detalle_diario_json"]),
+                        "docs_cnt": docs_cargados,
                         "persona_id": persona_id,
                         "solicitud_id": solicitud_id,
                         "estatus": estatus_cruce,
@@ -466,9 +629,9 @@ async def run_import(excel_path: str, dry_run: bool = False) -> Dict[str, Any]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Importa Ranking Cosechadores 2026 y resumen semanal de Frambuesa.")
-    parser.add_argument("--excel", required=True, help="Ruta al archivo COSECHA_FRAMBUESA_CICLO_2025-2026_ACTUALIZADA.xlsx")
-    parser.add_argument("--dry-run", action="store_true", help="Solo simula y muestra conteos sin escribir en BD.")
+    parser = argparse.ArgumentParser(description="Importa Ranking Cosechadores 2026 y analítica diaria/domingos.")
+    parser.add_argument("--excel", required=True)
+    parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     result = asyncio.run(run_import(args.excel, dry_run=args.dry_run))
     print(json.dumps(result, indent=2, ensure_ascii=False))
