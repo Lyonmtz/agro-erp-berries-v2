@@ -29,6 +29,7 @@ import { RhImportadoresPanel } from "./RhImportadoresPanel";
 import { RhPerfilesPuestoPanel } from "./RhPerfilesPuestoPanel";
 import { RhPsicometriaPanel } from "./RhPsicometriaPanel";
 import { RhRankingCosechadores2026Panel } from "./RhRankingCosechadores2026Panel";
+import { RhVacacionesSaldosPanel } from "./RhVacacionesSaldosPanel";
 
 interface Props {
   session: AuthSession;
@@ -132,7 +133,7 @@ interface PlantillaRh {
   fuente_documento: string | null;
 }
 
-type SubView = "pipeline" | "ranking2026" | "importar" | "psicometria" | "entrevistas" | "perfiles" | "personal" | "capacitacion" | "presupuestos" | "plantillas";
+type SubView = "pipeline" | "ranking2026" | "vacaciones" | "importar" | "psicometria" | "entrevistas" | "perfiles" | "personal" | "capacitacion" | "presupuestos" | "plantillas";
 
 const DOC_STATUSES = ["PENDIENTE", "RECIBIDO", "VALIDADO", "NO_APLICA"] as const;
 const ESTADOS = [
@@ -494,6 +495,17 @@ export function RhRecruitmentView({ session }: Props) {
             Ranking Cosechadores 2026
           </button>
           <button
+            onClick={() => setSubView("vacaciones")}
+            className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+              subView === "vacaciones"
+                ? "bg-emerald-800 text-white"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            <History className="w-4 h-4" />
+            Vacaciones IMSS / Especial
+          </button>
+          <button
             onClick={() => setSubView("importar")}
             className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
               subView === "importar"
@@ -608,6 +620,8 @@ export function RhRecruitmentView({ session }: Props) {
             void loadPipeline();
           }}
         />
+      ) : subView === "vacaciones" ? (
+        <RhVacacionesSaldosPanel session={session} />
       ) : subView === "presupuestos" ? (
         <PersonalTabuladorPanel session={session} scope="presupuestos_empresa" />
       ) : subView === "capacitacion" ? (

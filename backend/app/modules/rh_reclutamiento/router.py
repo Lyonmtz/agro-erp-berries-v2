@@ -2591,3 +2591,134 @@ async def completar_datos_cosechador_2026(
         "telefono": tel_clean,
         "datos_faltantes_json": faltantes,
     }
+
+
+class RegistrarGoceVacacionesIn(BaseModel):
+    dias_tomados_imss: Optional[float] = Field(None, ge=0, le=60)
+    dias_tomados_especial: Optional[float] = Field(None, ge=0, le=60)
+    dias_pendientes_imss: Optional[float] = Field(None, ge=0, le=60)
+    dias_pendientes_especial: Optional[float] = Field(None, ge=0, le=60)
+    notas: Optional[str] = None
+
+
+@rh_router.get("/vacaciones-saldos")
+async def listar_saldos_vacaciones(
+    filtro: str = Query("TODOS", pattern="^(TODOS|CON_ESPECIAL|CON_IMSS|PROPORCIONAL)$"),
+    q: Optional[str] = Query(None, max_length=120),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=1)),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT
+                    id::text,
+                    persona_id::text AS persona_id,
+                    empresa_clave,
+                    merqry_id,
+                    nombre_completo,
+                    puesto,
+                    area,
+                    fecha_ingreso_especial::text,
+                    fecha_baja_especial::text,
+                    dias_pendientes_especial::float AS dias_pendientes_especial,
+                    dias_tomados_especial::float AS dias_tomados_especial,
+                    GREATEST(dias_pendientes_especial - dias_tomados_especial, 0)::float AS saldo_especial,
+                    fecha_alta_imss::text,
+                    dias_pendientes_imss::float AS dias_pendientes_imss,
+                    dias_tomados_imss::float AS dias_tomados_imss,
+                    GREATEST(dias_pendientes_imss - dias_tomados_imss, 0)::float AS saldo_imss,
+                    es_proporcional_imss,
+                    origen_carga,
+                    notas
+                FROM rh_saldos_vacaciones
+                ORDER BY empresa_clave ASC, nombre_completo ASC
+                """
+            )
+        )
+    ]
+
+    resumen = {
+        "total_personas": len(rows),
+        "saldo_total_imss": round(sum(float(r["saldo_imss"] or 0) for r in rows), 2),
+        "saldo_total_especial": round(sum(float(r["saldo_especial"] or 0) for r in rows), 2),
+        "con_saldo_especial": sum(1 for r in rows if float(r["saldo_especial"] or 0) > 0),
+        "proporcionales_imss": sum(1 for r in rows if r["es_proporcional_imss"]),
+    }
+
+    filtered = rows
+    if filtro == "CON_ESPECIAL":
+        filtered = [r for r in filtered if float(r["saldo_especial"] or 0) > 0]
+    elif filtro == "CON_IMSS":
+        filtered = [r for r in filtered if float(r["saldo_imss"] or 0) > 0]
+    elif filtro == "PROPORCIONAL":
+        filtered = [r for r in filtered if r["es_proporcional_imss"]]
+
+    if q and q.strip():
+        needle = q.strip().upper()
+        filtered = [
+            r
+            for r in filtered
+            if needle in (r["nombre_completo"] or "").upper()
+            or needle in (r["merqry_id"] or "").upper()
+            or needle in (r["area"] or "").upper()
+        ]
+
+    return {"resumen": resumen, "items": filtered}
+
+
+@rh_router.patch("/vacaciones-saldos/{saldo_id}/registrar-goce")
+async def registrar_goce_vacaciones(
+    saldo_id: str,
+    data: RegistrarGoceVacacionesIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    sid = _uuid(saldo_id, "saldo_id")
+    row = (
+        await db.execute(
+            text(
+                """
+                UPDATE rh_saldos_vacaciones
+                SET dias_tomados_imss = COALESCE(:dti, dias_tomados_imss),
+                    dias_tomados_especial = COALESCE(:dte, dias_tomados_especial),
+                    dias_pendientes_imss = COALESCE(:dpi, dias_pendientes_imss),
+                    dias_pendientes_especial = COALESCE(:dpe, dias_pendientes_especial),
+                    notas = COALESCE(:notas, notas),
+                    actualizado_en = now()
+                WHERE id = CAST(:sid AS UUID)
+                RETURNING id::text,
+                          dias_pendientes_imss::float AS dias_pendientes_imss,
+                          dias_tomados_imss::float AS dias_tomados_imss,
+                          GREATEST(dias_pendientes_imss - dias_tomados_imss, 0)::float AS saldo_imss,
+                          dias_pendientes_especial::float AS dias_pendientes_especial,
+                          dias_tomados_especial::float AS dias_tomados_especial,
+                          GREATEST(dias_pendientes_especial - dias_tomados_especial, 0)::float AS saldo_especial
+                """
+            ),
+            {
+                "dti": data.dias_tomados_imss,
+                "dte": data.dias_tomados_especial,
+                "dpi": data.dias_pendientes_imss,
+                "dpe": data.dias_pendientes_especial,
+                "notas": data.notas,
+                "sid": sid,
+            },
+        )
+    ).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Registro de saldo de vacaciones no encontrado.")
+    updated = dict(row)
+    await registrar_auditoria(
+        db,
+        actor,
+        modulo="rh_reclutamiento",
+        accion="ACTUALIZAR_SALDO_VACACIONES",
+        tipo_entidad="rh_saldos_vacaciones",
+        id_entidad=sid,
+        datos_despues=updated,
+    )
+    await db.commit()
+    return updated

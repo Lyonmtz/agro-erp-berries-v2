@@ -104,3 +104,53 @@ async def test_ranking_cosechadores_2026_listar_y_completar_datos(
             {"iid": row_id},
         )
         await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_vacaciones_saldos_imss_vs_especial(async_client: AsyncClient, db_session):
+    test_norm = f"TEST VACACIONES {uuid4().hex[:8].upper()}"
+    sid = (
+        await db_session.execute(
+            text(
+                """
+                INSERT INTO rh_saldos_vacaciones (
+                    empresa_clave, merqry_id, nombre_completo, nombre_normalizado,
+                    puesto, area, dias_pendientes_especial, dias_pendientes_imss
+                )
+                VALUES ('BIO', '99888', :nom, :nnorm, 'JORNALERO', 'EMPAQUE', 4, 12)
+                RETURNING id::text
+                """
+            ),
+            {"nom": test_norm, "nnorm": test_norm},
+        )
+    ).scalar_one()
+    await db_session.commit()
+
+    try:
+        headers = await _login_admin(async_client)
+        r_list = await async_client.get(
+            "/api/v1/rh/vacaciones-saldos",
+            params={"filtro": "CON_ESPECIAL", "q": test_norm},
+            headers=headers,
+        )
+        assert r_list.status_code == 200, r_list.text
+        items = r_list.json()["items"]
+        assert len(items) == 1
+        assert items[0]["saldo_especial"] == 4.0
+        assert items[0]["saldo_imss"] == 12.0
+
+        r_upd = await async_client.patch(
+            f"/api/v1/rh/vacaciones-saldos/{sid}/registrar-goce",
+            json={"dias_tomados_especial": 2, "dias_tomados_imss": 3, "notas": "Goce QA"},
+            headers=headers,
+        )
+        assert r_upd.status_code == 200, r_upd.text
+        body = r_upd.json()
+        assert body["saldo_especial"] == 2.0
+        assert body["saldo_imss"] == 9.0
+    finally:
+        await db_session.execute(
+            text("DELETE FROM rh_saldos_vacaciones WHERE id = CAST(:sid AS UUID)"),
+            {"sid": sid},
+        )
+        await db_session.commit()
