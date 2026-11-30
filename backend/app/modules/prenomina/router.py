@@ -5,7 +5,7 @@ import json
 from typing import Optional
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +14,7 @@ from app.core.audit import registrar_auditoria
 from app.core.database import get_db
 from app.core.security import AuthenticatedActor, assert_scope, require_permission
 from app.modules.prenomina.motor_semanal import calcular_prenomina_trabajador_semanal
+from app.modules.rh_reclutamiento.doc_engine import build_pdf_bytes
 
 router = APIRouter(prefix="/api/v1/prenomina", tags=["Prenómina Semanal (Fase 3B)"])
 
@@ -219,6 +220,8 @@ async def generar_prenomina_semanal(
             minimo_semanal_garantizado=Decimal(str(regla.minimo_semanal_garantizado)),
             dias_minimos_para_garantia=int(regla.dias_minimos_para_garantia),
             alerta_merma_pct=Decimal(str(regla.alerta_merma_pct)),
+            cubetas_arandano=Decimal(str(r.cubetas_cantidad or 0)),
+            tarifa_cubeta_arandano=Decimal(str(getattr(regla, "tarifa_cubeta_arandano", 35) or 0)),
         )
         if r.circuito_pago == "IMSS_MERQRY":
             tot_imss += calc["total_pagar"]
@@ -231,11 +234,13 @@ async def generar_prenomina_semanal(
                 INSERT INTO prenomina_semanal_detalle (
                     prenomina_semanal_id, persona_id, relacion_laboral_id, numero_empleado,
                     circuito_pago, dias_trabajados, cajas_ls, cajas_domingo, cajas_merma,
+                    cubetas_arandano, pago_cubetas_arandano,
                     porcentaje_merma_semanal, alerta_merma, pago_ls, pago_domingo_base,
                     pago_domingo_excedente, subtotal_destajo, ajuste_minimo_semanal, total_pagar
                 ) VALUES (
                     CAST(:pre AS uuid), CAST(:pid AS uuid), CAST(:rlid AS uuid), :num,
                     :circ, :dias, :cls, :cdom, :cmer,
+                    :cub, :pcub,
                     :pmer, :al, :pls, :pdb,
                     :pde, :sub, :aju, :tot
                 )
@@ -251,6 +256,8 @@ async def generar_prenomina_semanal(
                 "cls": r.cajas_ls,
                 "cdom": r.cajas_domingo,
                 "cmer": r.cajas_merma,
+                "cub": r.cubetas_cantidad or 0,
+                "pcub": calc["pago_cubetas_arandano"],
                 "pmer": calc["porcentaje_merma_semanal"],
                 "al": calc["alerta_merma"],
                 "pls": calc["pago_ls"],
@@ -271,6 +278,7 @@ async def generar_prenomina_semanal(
                 "cajas_domingo": float(r.cajas_domingo),
                 "clams_sueltos": int(r.clams_sueltos or 0),
                 "cubetas_cantidad": float(r.cubetas_cantidad or 0),
+                "pago_cubetas_arandano": float(calc["pago_cubetas_arandano"]),
                 "pago_ls": float(calc["pago_ls"]),
                 "pago_domingo_base": float(calc["pago_domingo_base"]),
                 "pago_domingo_excedente": float(calc["pago_domingo_excedente"]),
@@ -650,6 +658,102 @@ async def consultar_prenomina_semanal_separada(
     }
 
 
+@router.get("/semanal/{prenomina_id}/recibos.pdf")
+async def descargar_recibos_prenomina_pdf(
+    prenomina_id: str,
+    numero_empleado: Optional[str] = None,
+    actor: AuthenticatedActor = Depends(require_permission("prenomina.calcular", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Genera recibos semanales imprimibles (PDF) para 1 trabajador o toda la prenómina semanal."""
+    pid = _uuid(prenomina_id, "Prenómina semanal")
+    pre = (
+        await db.execute(
+            text(
+                """
+                SELECT ps.id::text, ps.empresa_id, e.clave AS empresa_clave, e.razon_social,
+                       ps.anio, ps.semana_seah, ps.fecha_inicio::text, ps.fecha_fin::text,
+                       ps.estatus, ps.hash_cierre_inmutable
+                FROM prenomina_semanal ps
+                JOIN empresas e ON e.id = ps.empresa_id
+                WHERE ps.id = CAST(:id AS uuid)
+                """
+            ),
+            {"id": pid},
+        )
+    ).mappings().first()
+    if not pre:
+        raise HTTPException(status_code=404, detail="Prenómina no encontrada.")
+    assert_scope(actor, "prenomina.calcular", empresa_id=pre["empresa_id"], min_level=2)
+
+    clauses = ["d.prenomina_semanal_id = CAST(:id AS uuid)"]
+    params = {"id": pid}
+    if numero_empleado:
+        clauses.append("d.numero_empleado = :num")
+        params["num"] = numero_empleado.strip()
+
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                f"""
+                SELECT d.numero_empleado,
+                       CONCAT_WS(' ', p.nombre, p.apellido_paterno, p.apellido_materno) AS nombre_completo,
+                       d.circuito_pago, d.dias_trabajados,
+                       d.cajas_ls::float, d.cajas_domingo::float,
+                       COALESCE(d.cubetas_arandano, 0)::float AS cubetas_arandano,
+                       COALESCE(d.pago_cubetas_arandano, 0)::float AS pago_cubetas_arandano,
+                       d.pago_ls::float, d.pago_domingo_base::float, d.pago_domingo_excedente::float,
+                       d.subtotal_destajo::float, d.ajuste_minimo_semanal::float, d.total_pagar::float,
+                       d.alerta_merma
+                FROM prenomina_semanal_detalle d
+                JOIN personas p ON p.id = d.persona_id
+                WHERE {' AND '.join(clauses)}
+                ORDER BY d.circuito_pago, d.numero_empleado
+                """
+            ),
+            params,
+        )
+    ]
+    if not rows:
+        raise HTTPException(status_code=404, detail="No hay recibos para el filtro solicitado.")
+
+    lines = [
+        f"EMPRESA: {pre['empresa_clave']} - {pre['razon_social']}",
+        f"SEMANA SEAH: S{pre['semana_seah']:02d}/{pre['anio']} ({pre['fecha_inicio']} al {pre['fecha_fin']}) | ESTATUS: {pre['estatus']}",
+        f"SELLADO INMUTABLE: {pre['hash_cierre_inmutable'] or 'EN REVISION / PRELIMINAR'}",
+        "========================================================================",
+    ]
+    for r in rows:
+        pago_dom = round(r["pago_domingo_base"] + r["pago_domingo_excedente"], 2)
+        lines.extend(
+            [
+                f"TRABAJADOR: [{r['numero_empleado']}] {r['nombre_completo']}  |  CIRCUITO: {r['circuito_pago']}",
+                f"  Dias trabajados: {r['dias_trabajados']}   |   Cajas L-S: {r['cajas_ls']:.2f}   |   Cajas Dom: {r['cajas_domingo']:.2f}   |   Cubetas Arandano: {r['cubetas_arandano']:.2f}",
+                f"  Destajo L-S: ${r['pago_ls']:,.2f}   |   Destajo Dom: ${pago_dom:,.2f}   |   Cubetas Arandano: ${r['pago_cubetas_arandano']:,.2f}",
+                f"  Subtotal Destajo: ${r['subtotal_destajo']:,.2f}   |   Ajuste Minimo Semanal: +${r['ajuste_minimo_semanal']:,.2f}",
+                f"  >>> TOTAL NETO A PAGAR: ${r['total_pagar']:,.2f} MXN {'[ALERTA MERMA >7%]' if r['alerta_merma'] else ''}",
+                "  Firma de conformidad / NIP confirmado: _______________________________",
+                "------------------------------------------------------------------------",
+            ]
+        )
+
+    pdf_bytes = build_pdf_bytes(
+        title=f"RECIBOS DE PRENOMINA SEMANAL - S{pre['semana_seah']:02d}/{pre['anio']}",
+        rendered_text="\n".join(lines),
+    )
+    fname = (
+        f"Recibo_{numero_empleado}_S{pre['semana_seah']:02d}_{pre['anio']}.pdf"
+        if numero_empleado
+        else f"Recibos_Prenomina_S{pre['semana_seah']:02d}_{pre['anio']}.pdf"
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
 # ============================================================================
 # REGLAS DE DESTAJO CONFIGURABLES POR CICLO / SEMANAS Y SIMULADOR EN VIVO
 # ============================================================================
@@ -670,6 +774,7 @@ class ReglaDestajoIn(BaseModel):
     domingo_umbral_cajas: float = Field(10.0, ge=0)
     domingo_tarifa_base: float = Field(28.0, gt=0)
     domingo_tarifa_excedente: float = Field(40.0, gt=0)
+    tarifa_cubeta_arandano: float = Field(35.0, ge=0)
     minimo_semanal_garantizado: float = Field(2350.0, ge=0)
     dias_minimos_para_garantia: int = Field(1, ge=1, le=7)
     alerta_merma_pct: float = Field(7.0, ge=0, le=100)
@@ -690,6 +795,7 @@ class SimularDestajoIn(BaseModel):
     domingo_umbral_cajas: float = Field(10.0, ge=0)
     domingo_tarifa_base: float = Field(28.0, gt=0)
     domingo_tarifa_excedente: float = Field(40.0, gt=0)
+    tarifa_cubeta_arandano: float = Field(35.0, ge=0)
     minimo_semanal_garantizado: float = Field(2350.0, ge=0)
     dias_minimos_para_garantia: int = Field(1, ge=1, le=7)
     alerta_merma_pct: float = Field(7.0, ge=0, le=100)
@@ -713,6 +819,7 @@ async def listar_reglas_destajo(
                        tarifa_caja_ls_meta::float, meta_aplica_todo,
                        domingo_umbral_cajas::float, domingo_tarifa_base::float,
                        domingo_tarifa_excedente::float,
+                       COALESCE(tarifa_cubeta_arandano, 35.00)::float AS tarifa_cubeta_arandano,
                        minimo_semanal_garantizado::float, dias_minimos_para_garantia,
                        alerta_merma_pct::float, activa, notas
                 FROM prenomina_reglas_semanales
@@ -748,6 +855,7 @@ async def crear_regla_destajo(
                     vigente_desde, vigente_hasta, semana_inicio, semana_fin,
                     tarifa_caja_ls, meta_cajas_ls, tarifa_caja_ls_meta, meta_aplica_todo,
                     domingo_umbral_cajas, domingo_tarifa_base, domingo_tarifa_excedente,
+                    tarifa_cubeta_arandano,
                     minimo_semanal_garantizado, dias_minimos_para_garantia,
                     alerta_merma_pct, activa, notas
                 ) VALUES (
@@ -755,6 +863,7 @@ async def crear_regla_destajo(
                     :vd, :vh, :si, :sf,
                     :tls, :mls, :tlm, :mat,
                     :du, :dtb, :dte,
+                    :tca,
                     :min_g, :dmg,
                     :amp, :act, :not
                 )
@@ -765,6 +874,7 @@ async def crear_regla_destajo(
                           tarifa_caja_ls_meta::float, meta_aplica_todo,
                           domingo_umbral_cajas::float, domingo_tarifa_base::float,
                           domingo_tarifa_excedente::float,
+                          COALESCE(tarifa_cubeta_arandano, 35.00)::float AS tarifa_cubeta_arandano,
                           minimo_semanal_garantizado::float, dias_minimos_para_garantia,
                           alerta_merma_pct::float, activa, notas
                 """
@@ -784,6 +894,7 @@ async def crear_regla_destajo(
                 "du": data.domingo_umbral_cajas,
                 "dtb": data.domingo_tarifa_base,
                 "dte": data.domingo_tarifa_excedente,
+                "tca": data.tarifa_cubeta_arandano,
                 "min_g": data.minimo_semanal_garantizado,
                 "dmg": data.dias_minimos_para_garantia,
                 "amp": data.alerta_merma_pct,
@@ -832,6 +943,7 @@ async def actualizar_regla_destajo(
                        domingo_umbral_cajas = :du,
                        domingo_tarifa_base = :dtb,
                        domingo_tarifa_excedente = :dte,
+                       tarifa_cubeta_arandano = :tca,
                        minimo_semanal_garantizado = :min_g,
                        dias_minimos_para_garantia = :dmg,
                        alerta_merma_pct = :amp,
@@ -864,6 +976,7 @@ async def actualizar_regla_destajo(
                 "du": data.domingo_umbral_cajas,
                 "dtb": data.domingo_tarifa_base,
                 "dte": data.domingo_tarifa_excedente,
+                "tca": data.tarifa_cubeta_arandano,
                 "min_g": data.minimo_semanal_garantizado,
                 "dmg": data.dias_minimos_para_garantia,
                 "amp": data.alerta_merma_pct,

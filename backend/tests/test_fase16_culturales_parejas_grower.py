@@ -31,6 +31,7 @@ async def test_fase16_culturales_grower_jefatura_parejas_pausas_retrabajo_y_repr
     from sqlalchemy import text
 
     await db_session.execute(text("DELETE FROM cult_capturas_lineas"))
+    await db_session.execute(text("DELETE FROM cult_asignaciones_equipo"))
     await db_session.execute(text("DELETE FROM cult_encargos_grower"))
     await db_session.commit()
     headers = await _login_admin(async_client)

@@ -22,6 +22,8 @@ def calcular_prenomina_trabajador_semanal(
     minimo_semanal_garantizado: Decimal = Decimal("2350.00"),
     dias_minimos_para_garantia: int = 1,
     alerta_merma_pct: Decimal = Decimal("7.00"),
+    cubetas_arandano: Decimal = Decimal("0.00"),
+    tarifa_cubeta_arandano: Decimal = Decimal("0.00"),
 ) -> Dict[str, Decimal | bool]:
     """
     Motor semanal configurable SEAH:
@@ -51,8 +53,9 @@ def calcular_prenomina_trabajador_semanal(
 
     pago_dom_base = _r2(cajas_dom_base * domingo_tarifa_base)
     pago_dom_exc = _r2(cajas_dom_exc * domingo_tarifa_excedente)
+    pago_cubetas = _r2(cubetas_arandano * tarifa_cubeta_arandano)
 
-    subtotal_destajo = _r2(pago_ls + pago_dom_base + pago_dom_exc)
+    subtotal_destajo = _r2(pago_ls + pago_dom_base + pago_dom_exc + pago_cubetas)
 
     if dias_trabajados >= dias_minimos_para_garantia and subtotal_destajo < minimo_semanal_garantizado:
         ajuste_minimo = _r2(minimo_semanal_garantizado - subtotal_destajo)
@@ -71,6 +74,7 @@ def calcular_prenomina_trabajador_semanal(
         "pago_ls": pago_ls,
         "pago_domingo_base": pago_dom_base,
         "pago_domingo_excedente": pago_dom_exc,
+        "pago_cubetas_arandano": pago_cubetas,
         "subtotal_destajo": subtotal_destajo,
         "ajuste_minimo_semanal": ajuste_minimo,
         "total_pagar": total_pagar,

@@ -27,6 +27,7 @@ interface ReglaDestajo {
   domingo_umbral_cajas: number;
   domingo_tarifa_base: number;
   domingo_tarifa_excedente: number;
+  tarifa_cubeta_arandano?: number;
   minimo_semanal_garantizado: number;
   dias_minimos_para_garantia: number;
   alerta_merma_pct: number;
@@ -68,6 +69,7 @@ export function TarifasDestajoPanel({ session }: { session: AuthSession }) {
   const [domUmbral, setDomUmbral] = useState("10");
   const [domBase, setDomBase] = useState("28");
   const [domExtra, setDomExtra] = useState("40");
+  const [tarifaCubeta, setTarifaCubeta] = useState("35");
   const [minSem, setMinSem] = useState("2350");
   const [diasMin, setDiasMin] = useState("5");
   const [mermaPct, setMermaPct] = useState("7");
@@ -118,6 +120,7 @@ export function TarifasDestajoPanel({ session }: { session: AuthSession }) {
     setDomUmbral(String(r.domingo_umbral_cajas));
     setDomBase(String(r.domingo_tarifa_base));
     setDomExtra(String(r.domingo_tarifa_excedente));
+    setTarifaCubeta(String(r.tarifa_cubeta_arandano ?? 35));
     setMinSem(String(r.minimo_semanal_garantizado));
     setDiasMin(String(r.dias_minimos_para_garantia));
     setMermaPct(String(r.alerta_merma_pct));
@@ -168,6 +171,7 @@ export function TarifasDestajoPanel({ session }: { session: AuthSession }) {
       domingo_umbral_cajas: Number(domUmbral) || 10,
       domingo_tarifa_base: Number(domBase) || 28,
       domingo_tarifa_excedente: Number(domExtra) || 40,
+      tarifa_cubeta_arandano: Number(tarifaCubeta) || 0,
       minimo_semanal_garantizado: Number(minSem) || 0,
       dias_minimos_para_garantia: Number(diasMin) || 1,
       alerta_merma_pct: Number(mermaPct) || 7,
@@ -316,6 +320,10 @@ export function TarifasDestajoPanel({ session }: { session: AuthSession }) {
               <label className="space-y-0.5">
                 <span className="text-[10px] font-bold text-amber-800">Dom Extra ($)</span>
                 <input type="number" step="0.5" value={domExtra} onChange={(e) => setDomExtra(e.target.value)} className="w-full rounded-lg border border-amber-400 px-2 py-1.5 bg-white font-mono font-bold" />
+              </label>
+              <label className="space-y-0.5">
+                <span className="text-[10px] font-bold text-indigo-800">Tarifa Cubeta Arándano ($)</span>
+                <input type="number" step="0.5" value={tarifaCubeta} onChange={(e) => setTarifaCubeta(e.target.value)} className="w-full rounded-lg border border-indigo-300 px-2 py-1.5 bg-white font-mono" />
               </label>
               <label className="space-y-0.5">
                 <span className="text-[10px] font-bold text-slate-600">Mínimo Garantizado ($)</span>

@@ -189,6 +189,29 @@ export const OfficePanelView: React.FC<OfficePanelViewProps> = ({ session, catal
     }
   };
 
+  const handleDescargarRecibosPdf = async (numeroEmpleado?: string) => {
+    if (!prenominaResult) return;
+    setPrenominaError(null);
+    try {
+      const qs = numeroEmpleado ? `?numero_empleado=${encodeURIComponent(numeroEmpleado)}` : "";
+      const resp = await fetch(`/api/v1/prenomina/semanal/${prenominaResult.prenomina_id}/recibos.pdf${qs}`, {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      if (!resp.ok) throw new Error("Error generando recibos PDF.");
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = numeroEmpleado
+        ? `Recibo_${numeroEmpleado}_S${semana}_${anio}.pdf`
+        : `Recibos_Prenomina_S${semana}_${anio}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setPrenominaError(err instanceof Error ? err.message : "Error descargando recibo PDF.");
+    }
+  };
+
   const handleTransicionPrenomina = async (nuevoEstatus: "AUTORIZADA" | "PAGABLE") => {
     if (!prenominaResult) return;
     setPrenominaError(null);
@@ -484,6 +507,13 @@ export const OfficePanelView: React.FC<OfficePanelViewProps> = ({ session, catal
                   )}
                   <button
                     type="button"
+                    onClick={() => void handleDescargarRecibosPdf()}
+                    className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                  >
+                    <Download className="w-3 h-3" /> Recibos PDF
+                  </button>
+                  <button
+                    type="button"
                     onClick={() =>
                       exportObjectsToCsv(
                         `prenomina_sem${semana}_${anio}.csv`,
@@ -525,6 +555,7 @@ export const OfficePanelView: React.FC<OfficePanelViewProps> = ({ session, catal
                     <th className="px-3 py-2 text-right">Destajo</th>
                     <th className="px-3 py-2 text-right">Aj. Mín.</th>
                     <th className="px-3 py-2 text-right">Total Pagar</th>
+                    <th className="px-3 py-2 text-center">Recibo</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -568,6 +599,15 @@ export const OfficePanelView: React.FC<OfficePanelViewProps> = ({ session, catal
                             MERMA&gt;7%
                           </span>
                         )}
+                      </td>
+                      <td className="px-3 py-2 text-center">
+                        <button
+                          type="button"
+                          onClick={() => void handleDescargarRecibosPdf(d.numero_empleado)}
+                          className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[10px] font-bold"
+                        >
+                          PDF
+                        </button>
                       </td>
                     </tr>
                   ))}

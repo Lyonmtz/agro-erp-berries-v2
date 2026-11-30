@@ -324,3 +324,12 @@ async def test_fase17_cosecha_3_cultivos_rotacion_arandano_y_pesaje_clams_2140(
     det_w = pre_data["detalles"][0]
     assert det_w["cajas_ls"] >= 15.5
     assert det_w["clams_sueltos"] >= 31  # 7 Frambuesa + 24 Fresa
+
+    # 10) Descargar Recibo Semanal PDF (todos y por trabajador)
+    r_pdf = await client.get(
+        f"/api/v1/prenomina/semanal/{pre_data['prenomina_id']}/recibos.pdf",
+        headers=admin_headers,
+    )
+    assert r_pdf.status_code == 200, r_pdf.text
+    assert r_pdf.headers["content-type"].startswith("application/pdf")
+    assert r_pdf.content.startswith(b"%PDF")
