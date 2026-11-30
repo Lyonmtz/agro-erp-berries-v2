@@ -58,6 +58,39 @@ CATALOG_TABLES = [
         """,
     ),
     ("puestos", "SELECT * FROM puestos ORDER BY id"),
+    (
+        "personas_reales",
+        "SELECT * FROM personas WHERE COALESCE(es_sintetico, FALSE) = FALSE AND activo = TRUE ORDER BY creado_en",
+    ),
+    (
+        "relaciones_laborales_reales",
+        """
+        SELECT rl.*
+        FROM relaciones_laborales rl
+        JOIN personas p ON p.id = rl.persona_id
+        WHERE COALESCE(p.es_sintetico, FALSE) = FALSE
+        ORDER BY rl.creado_en
+        """,
+    ),
+    (
+        "nips_personal_reales",
+        """
+        SELECT np.*
+        FROM nips_personal np
+        JOIN personas p ON p.id = np.persona_id
+        WHERE COALESCE(p.es_sintetico, FALSE) = FALSE
+        """,
+    ),
+    (
+        "expedientes_trabajadores_docs_reales",
+        """
+        SELECT d.*
+        FROM expedientes_trabajadores_docs d
+        JOIN relaciones_laborales rl ON rl.id = d.relacion_laboral_id
+        JOIN personas p ON p.id = rl.persona_id
+        WHERE COALESCE(p.es_sintetico, FALSE) = FALSE
+        """,
+    ),
 ]
 
 

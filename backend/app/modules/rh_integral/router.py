@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import registrar_auditoria
 from app.core.database import get_db
+from app.core.doc_crypto import decrypt_doc_bytes, encrypt_doc_bytes
 from app.core.security import AuthenticatedActor, require_permission
 from app.modules.rh_reclutamiento.doc_engine import build_pdf_bytes
 
@@ -535,7 +536,7 @@ async def subir_documento_expediente_digital(
     dest_dir = UPLOAD_ROOT / rid
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest_file = dest_dir / f"{tdoc}_{uuid.uuid4().hex[:8]}_{safe_name}"
-    dest_file.write_bytes(content)
+    dest_file.write_bytes(encrypt_doc_bytes(content))
 
     row = (
         await db.execute(
@@ -603,7 +604,7 @@ async def descargar_documento_expediente_digital(
     if not p.exists():
         raise HTTPException(status_code=404, detail="Archivo no localizado en almacenamiento.")
     return Response(
-        content=p.read_bytes(),
+        content=decrypt_doc_bytes(p.read_bytes()),
         media_type=row["mime_type"] or "application/octet-stream",
         headers={"Content-Disposition": f'inline; filename="{row["nombre_archivo"] or p.name}"'},
     )

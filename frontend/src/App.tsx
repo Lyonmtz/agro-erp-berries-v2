@@ -20,6 +20,7 @@ import { ExecutiveAlertsBell } from "./components/ExecutiveAlertsBell";
 import { LoginView } from "./components/LoginView";
 import { ProduccionInvernaderosView } from "./components/ProduccionInvernaderosView";
 import { PublicRecruitmentPage } from "./components/PublicRecruitmentPage";
+import { QaLabFloatingDrawer } from "./components/QaLabFloatingDrawer";
 import { RhRecruitmentView } from "./components/RhRecruitmentView";
 import {
   listOutboxCommands,
@@ -556,6 +557,7 @@ function AuthenticatedApp() {
           );
         })}
       </nav>
+      {!isProduction && <QaLabFloatingDrawer session={session} />}
       </div>
     </div>
   );
