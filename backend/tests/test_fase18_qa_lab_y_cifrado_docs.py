@@ -30,12 +30,12 @@ async def test_fase18_qa_lab_porcentajes_clasificacion_real_sintetico_y_cifrado_
     # Retrocompatibilidad con archivos legados sin cifrar
     assert decrypt_doc_bytes(raw_pdf) == raw_pdf
 
-    # 2) Consultar Checklist QA Lab y verificar 7 áreas + porcentajes
+    # 2) Consultar Checklist QA Lab y verificar las 11 áreas completas del ERP + porcentajes
     r_chk = await async_client.get("/api/v1/qa-lab/checklist", headers=headers)
     assert r_chk.status_code == 200, r_chk.text
     chk = r_chk.json()
-    assert chk["total_pasos"] >= 31
-    assert len(chk["areas"]) >= 7
+    assert chk["total_pasos"] >= 45
+    assert len(chk["areas"]) >= 11
 
     # 3) Palomear manualmente un paso con nota y confirmar que sube el % de avance
     r_upd = await async_client.patch(
