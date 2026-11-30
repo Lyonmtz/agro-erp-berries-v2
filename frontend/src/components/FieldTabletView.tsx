@@ -410,7 +410,7 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
       activeCultivoModo === "ARAND"
         ? cubetasCantidad > 0
         : activeCultivoModo === "FRESA"
-        ? clamsSueltos > 0 || cajasNac > 0 || cajasMerma > 0
+        ? cajasExp > 0 || clamsSueltos > 0 || cajasNac > 0 || cajasMerma > 0
         : totalCajas > 0 || clamsSueltos > 0;
 
     if (!tieneVolumen) {
@@ -421,18 +421,19 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
           activeCultivoModo === "ARAND"
             ? "Capture al menos 0.5 cubetas antes de guardar."
             : activeCultivoModo === "FRESA"
-            ? "Capture al menos 1 clam antes de guardar."
+            ? "Capture al menos 1 caja o 1 clam de Fresa antes de guardar."
             : "Capture al menos 1 caja o clam suelto antes de guardar.",
       });
       return;
     }
 
-    const unidadCampo = activeCultivoModo === "ARAND" ? "CUBETA" : activeCultivoModo === "FRESA" ? "CLAM" : "CAJA";
+    const unidadCampo = activeCultivoModo === "ARAND" ? "CUBETA" : activeCultivoModo === "FRESA" ? (cajasExp > 0 ? "CAJA" : "CLAM") : "CAJA";
+    const fresaPresLabel = clamsPorCaja === 4 ? "Caja 2 lb (4×2 lb)" : "Caja 1 lb (8×1 lb)";
     const resumenTexto =
       activeCultivoModo === "ARAND"
         ? `${cubetasCantidad} cubetas · ${activeLote.codigo_lote} (${ladoModulo})`
         : activeCultivoModo === "FRESA"
-        ? `${clamsSueltos} clams (${(clamsSueltos / Math.max(1, clamsPorCaja)).toFixed(2)} cjs eq.) · ${activeLote.codigo_lote}`
+        ? `${fresaPresLabel}: ${cajasExp} cjs Exp + ${clamsSueltos} clams (${(cajasExp + clamsSueltos / Math.max(1, clamsPorCaja)).toFixed(2)} cjs eq.) · ${cajasNac} Nac · ${activeLote.codigo_lote}`
         : `${cajasExp} cjs Exp + ${clamsSueltos} clams sueltos · ${cajasNac} Nac · ${cajasMerma} Merma (${activeLote.codigo_lote})`;
 
     selectWorker(activeWorker);
@@ -453,7 +454,7 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
             modo_captura: "VIVO",
             codigo_trazabilidad_caja: codigoCaja.trim(),
             unidad_campo: unidadCampo,
-            cajas_exportacion: activeCultivoModo === "FRAMB" ? cajasExp : 0,
+            cajas_exportacion: activeCultivoModo === "ARAND" ? 0 : cajasExp,
             cajas_nacional: activeCultivoModo === "ARAND" ? 0 : cajasNac,
             cajas_merma_rezaga: activeCultivoModo === "ARAND" ? 0 : cajasMerma,
             clams_sueltos: activeCultivoModo === "ARAND" ? 0 : clamsSueltos,
@@ -957,38 +958,46 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
             </div>
           )}
 
-          {/* MODO FRESA: Clams por cosechador + Nacional + Merma */}
+          {/* MODO FRESA: Presentación 1 lb (8x1) o 2 lb (4x2), Cajas + Clams sueltos + Nacional + Merma */}
           {activeCultivoModo === "FRESA" && (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2 text-xs text-rose-950">
                 <span className="font-bold">
-                  Fresa en campo se captura por <strong>Clams individuales</strong> por cosechador.
+                  Fresa (Jornal o Destajo) — selecciona presentación de caja:
                 </span>
                 <div className="flex items-center gap-1.5">
-                  <span className="font-bold">Clams/caja:</span>
-                  {[8, 12].map((n) => (
+                  {[
+                    { n: 8, label: "Caja 1 lb (8×1 lb)" },
+                    { n: 4, label: "Caja 2 lb (4×2 lb)" },
+                  ].map((opt) => (
                     <button
-                      key={n}
+                      key={opt.n}
                       type="button"
-                      onClick={() => setClamsPorCaja(n)}
-                      className={`px-2.5 py-1 rounded-lg font-black border ${
-                        clamsPorCaja === n
+                      onClick={() => setClamsPorCaja(opt.n)}
+                      className={`px-3 py-1 rounded-lg font-black border ${
+                        clamsPorCaja === opt.n
                           ? "bg-rose-700 text-white border-rose-900"
                           : "bg-white text-rose-900 border-rose-300"
                       }`}
                     >
-                      {n} clams
+                      {opt.label}
                     </button>
                   ))}
                 </div>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                 <TouchStepper
-                  label="Clams Exportación"
+                  label={clamsPorCaja === 4 ? "Cajas 2 lb (4×2)" : "Cajas 1 lb (8×1)"}
+                  value={cajasExp}
+                  onChange={setCajasExp}
+                  accent="emerald"
+                />
+                <TouchStepper
+                  label={`Clams Sueltos (0–${clamsPorCaja - 1})`}
                   value={clamsSueltos}
                   onChange={setClamsSueltos}
-                  accent="emerald"
-                  increments={[1, 4, 8]}
+                  accent="slate"
+                  increments={clamsPorCaja === 4 ? [1, 2, 4] : [1, 4, 8]}
                 />
                 <TouchStepper label="Cajas Nacional" value={cajasNac} onChange={setCajasNac} accent="blue" increments={[1, 2, 5]} />
                 <TouchStepper label="Merma / Rezaga" value={cajasMerma} onChange={setCajasMerma} accent="rose" increments={[1, 2, 5]} />
