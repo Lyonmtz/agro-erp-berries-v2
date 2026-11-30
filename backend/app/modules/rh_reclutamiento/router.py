@@ -2360,3 +2360,217 @@ async def actualizar_documento_expediente_trabajador(
     )
     await db.commit()
     return updated
+
+
+class CompletarDatosCosechador2026In(BaseModel):
+    telefono: Optional[str] = Field(None, max_length=30)
+    curp: Optional[str] = Field(None, max_length=24)
+    notas_rh: Optional[str] = None
+
+
+@rh_router.get("/ranking-cosechadores-2026")
+async def listar_ranking_cosechadores_2026(
+    filtro: str = Query(
+        "TODOS",
+        pattern="^(TODOS|POR_RECLUTAR|ACTIVOS|CON_ABANDONO|FALTAN_DATOS)$",
+    ),
+    q: Optional[str] = Query(None, max_length=120),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=1)),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT
+                    h.id::text,
+                    h.ciclo,
+                    h.cultivo,
+                    h.etapa,
+                    h.ranking_posicion,
+                    h.merqry_id,
+                    COALESCE(h.curp, s.curp, p.curp) AS curp,
+                    h.curp_observacion,
+                    h.puesto_historico,
+                    h.es_abandono,
+                    h.nombre_completo,
+                    h.cajas_por_semana_json,
+                    h.total_cajas::float AS total_cajas,
+                    h.semanas_activas,
+                    h.promedio_semanal::float AS promedio_semanal,
+                    h.mejor_semana,
+                    h.max_cajas_semana::float AS max_cajas_semana,
+                    h.persona_id::text AS persona_id,
+                    h.solicitud_id::text AS solicitud_id,
+                    s.folio AS solicitud_folio,
+                    s.estado AS solicitud_estado,
+                    COALESCE(s.telefono, '') AS telefono,
+                    h.estatus_cruce,
+                    h.datos_faltantes_json,
+                    h.prioridad_reclutamiento,
+                    h.notas_rh
+                FROM rh_historial_cosechadores_2026 h
+                LEFT JOIN solicitudes_empleo s ON s.id = h.solicitud_id
+                LEFT JOIN personas p ON p.id = h.persona_id
+                ORDER BY h.ranking_posicion ASC, h.total_cajas DESC
+                """
+            )
+        )
+    ]
+
+    historico_semanal = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT
+                    etapa,
+                    semana_iso,
+                    cajas_nacional_6oz::float AS cajas_nacional_6oz,
+                    cajas_exportacion_6oz::float AS cajas_exportacion_6oz,
+                    cajas_exportacion_12oz::float AS cajas_exportacion_12oz,
+                    total_cajas_real::float AS total_cajas_real,
+                    cajas_proyectadas::float AS cajas_proyectadas,
+                    meta_cajas_jornada_8h::float AS meta_cajas_jornada_8h
+                FROM prod_historico_cosecha_semanal_2026
+                ORDER BY etapa ASC, semana_iso ASC
+                """
+            )
+        )
+    ]
+
+    resumen = {
+        "total_cosechadores": len(rows),
+        "activos_en_plantilla": sum(1 for r in rows if r["persona_id"] and not r["es_abandono"]),
+        "por_reclutar_estrellas": sum(
+            1 for r in rows if not r["persona_id"] and not r["es_abandono"] and r["prioridad_reclutamiento"] == "ALTA_ESTRELLA"
+        ),
+        "por_reclutar_total": sum(1 for r in rows if not r["persona_id"] and not r["es_abandono"]),
+        "alertas_abandono": sum(1 for r in rows if r["es_abandono"]),
+        "faltan_datos": sum(1 for r in rows if len(r["datos_faltantes_json"] or []) > 0),
+        "total_cajas_primocana": round(sum(float(r["total_cajas"] or 0) for r in rows), 2),
+        "meta_tabulador_8h_cajas": 14.0,
+    }
+
+    filtered = rows
+    if filtro == "POR_RECLUTAR":
+        filtered = [r for r in filtered if not r["persona_id"] and not r["es_abandono"]]
+    elif filtro == "ACTIVOS":
+        filtered = [r for r in filtered if r["persona_id"]]
+    elif filtro == "CON_ABANDONO":
+        filtered = [r for r in filtered if r["es_abandono"]]
+    elif filtro == "FALTAN_DATOS":
+        filtered = [r for r in filtered if len(r["datos_faltantes_json"] or []) > 0]
+
+    if q and q.strip():
+        needle = q.strip().upper()
+        filtered = [
+            r
+            for r in filtered
+            if needle in (r["nombre_completo"] or "").upper()
+            or needle in (r["curp"] or "").upper()
+            or needle in (r["merqry_id"] or "").upper()
+            or needle in (r["puesto_historico"] or "").upper()
+        ]
+
+    return {
+        "resumen": resumen,
+        "semanas_clave": [f"S{s:02d}" for s in range(22, 38)],
+        "historico_semanal": historico_semanal,
+        "items": filtered,
+    }
+
+
+@rh_router.patch("/ranking-cosechadores-2026/{item_id}/completar-datos")
+async def completar_datos_cosechador_2026(
+    item_id: str,
+    data: CompletarDatosCosechador2026In,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    iid = _uuid(item_id, "item_id")
+    current = (
+        await db.execute(
+            text(
+                """
+                SELECT id::text, curp, curp_observacion, solicitud_id::text AS solicitud_id,
+                       datos_faltantes_json, notas_rh
+                FROM rh_historial_cosechadores_2026
+                WHERE id = CAST(:iid AS UUID)
+                """
+            ),
+            {"iid": iid},
+        )
+    ).mappings().first()
+    if not current:
+        raise HTTPException(status_code=404, detail="Registro de cosechador 2026 no encontrado.")
+
+    curp_clean = data.curp.strip().upper() if data.curp and data.curp.strip() else current["curp"]
+    if curp_clean and not CURP_REGEX.match(curp_clean):
+        raise HTTPException(status_code=422, detail="La CURP debe tener 18 caracteres con formato oficial mexicano.")
+
+    tel_clean = data.telefono.strip() if data.telefono and data.telefono.strip() else None
+    faltantes = list(current["datos_faltantes_json"] or [])
+    if curp_clean and "CURP" in faltantes:
+        faltantes.remove("CURP")
+    if tel_clean and tel_clean.upper() != "PENDIENTE" and "TELEFONO" in faltantes:
+        faltantes.remove("TELEFONO")
+
+    await db.execute(
+        text(
+            """
+            UPDATE rh_historial_cosechadores_2026
+            SET curp = :curp,
+                curp_observacion = :curp_obs,
+                datos_faltantes_json = CAST(:faltantes AS jsonb),
+                notas_rh = COALESCE(:notas, notas_rh),
+                actualizado_en = now()
+            WHERE id = CAST(:iid AS UUID)
+            """
+        ),
+        {
+            "curp": curp_clean,
+            "curp_obs": None if curp_clean else current.get("curp_observacion"),
+            "faltantes": json.dumps(faltantes),
+            "notas": data.notas_rh,
+            "iid": iid,
+        },
+    )
+
+    if current["solicitud_id"]:
+        await db.execute(
+            text(
+                """
+                UPDATE solicitudes_empleo
+                SET telefono = COALESCE(:tel, telefono),
+                    curp = COALESCE(:curp, curp),
+                    observaciones = COALESCE(:notas, observaciones),
+                    actualizado_en = now()
+                WHERE id = CAST(:sid AS UUID)
+                """
+            ),
+            {
+                "tel": tel_clean,
+                "curp": curp_clean,
+                "notas": data.notas_rh,
+                "sid": current["solicitud_id"],
+            },
+        )
+
+    await registrar_auditoria(
+        db,
+        actor,
+        modulo="rh_reclutamiento",
+        accion="COMPLETAR_DATOS_COSECHADOR_2026",
+        tipo_entidad="rh_historial_cosechadores_2026",
+        id_entidad=iid,
+        datos_despues={"curp": curp_clean, "telefono": tel_clean, "datos_faltantes": faltantes},
+    )
+    await db.commit()
+    return {
+        "id": iid,
+        "curp": curp_clean,
+        "telefono": tel_clean,
+        "datos_faltantes_json": faltantes,
+    }

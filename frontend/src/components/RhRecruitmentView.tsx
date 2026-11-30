@@ -28,6 +28,7 @@ import { RhEntrevistasPerfilesPanel } from "./RhEntrevistasPerfilesPanel";
 import { RhImportadoresPanel } from "./RhImportadoresPanel";
 import { RhPerfilesPuestoPanel } from "./RhPerfilesPuestoPanel";
 import { RhPsicometriaPanel } from "./RhPsicometriaPanel";
+import { RhRankingCosechadores2026Panel } from "./RhRankingCosechadores2026Panel";
 
 interface Props {
   session: AuthSession;
@@ -131,7 +132,7 @@ interface PlantillaRh {
   fuente_documento: string | null;
 }
 
-type SubView = "pipeline" | "importar" | "psicometria" | "entrevistas" | "perfiles" | "personal" | "capacitacion" | "presupuestos" | "plantillas";
+type SubView = "pipeline" | "ranking2026" | "importar" | "psicometria" | "entrevistas" | "perfiles" | "personal" | "capacitacion" | "presupuestos" | "plantillas";
 
 const DOC_STATUSES = ["PENDIENTE", "RECIBIDO", "VALIDADO", "NO_APLICA"] as const;
 const ESTADOS = [
@@ -482,6 +483,17 @@ export function RhRecruitmentView({ session }: Props) {
             Reclutamiento &amp; QR
           </button>
           <button
+            onClick={() => setSubView("ranking2026")}
+            className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+              subView === "ranking2026"
+                ? "bg-amber-600 text-white"
+                : "bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100"
+            }`}
+          >
+            <Award className="w-4 h-4" />
+            Ranking Cosechadores 2026
+          </button>
+          <button
             onClick={() => setSubView("importar")}
             className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
               subView === "importar"
@@ -587,6 +599,15 @@ export function RhRecruitmentView({ session }: Props) {
 
       {subView === "personal" ? (
         <PersonalTabuladorPanel session={session} scope="personal_1a1" />
+      ) : subView === "ranking2026" ? (
+        <RhRankingCosechadores2026Panel
+          session={session}
+          onOpenSolicitud={(solId) => {
+            setSelectedId(solId);
+            setSubView("pipeline");
+            void loadPipeline();
+          }}
+        />
       ) : subView === "presupuestos" ? (
         <PersonalTabuladorPanel session={session} scope="presupuestos_empresa" />
       ) : subView === "capacitacion" ? (
