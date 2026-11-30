@@ -240,6 +240,17 @@ function AuthenticatedApp() {
     setSession(null);
   };
 
+  const isProduction = (health?.db_environment ?? "").toUpperCase() === "PRODUCTION";
+  const envLabel = isProduction ? "PRODUCCIÓN" : `LABORATORIO (${health?.db_environment ?? "LAB"})`;
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.title = isProduction
+        ? "AGRO-ERP Berries · PRODUCCIÓN"
+        : "[LABORATORIO] AGRO-ERP Berries · Pruebas";
+    }
+  }, [isProduction]);
+
   if (!session) {
     return (
       <LoginView health={health} online={effectiveOnline} onAuthenticated={handleLogin} />
@@ -258,16 +269,33 @@ function AuthenticatedApp() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 flex">
+    <div className={`min-h-screen flex flex-col ${isProduction ? "bg-slate-100" : "bg-amber-50/40"}`}>
+      {/* Banner permanente de ambiente: imposible confundir LABORATORIO con PRODUCCIÓN */}
+      {!isProduction && (
+        <div className="sticky top-0 z-50 w-full bg-amber-500 text-slate-950 border-b-2 border-amber-700 px-3 py-1.5 text-center text-xs font-black tracking-wide shadow-sm">
+          ⚠ AMBIENTE DE LABORATORIO / PRUEBAS ({envLabel}) — DATOS DE ENSAYO · NO ES PRODUCCIÓN
+        </div>
+      )}
+      <div className="flex flex-1 min-h-0">
       {/* Sidebar Escritorio */}
-      <aside className="hidden lg:flex lg:flex-col w-64 bg-emerald-950 text-white shrink-0 sticky top-0 h-screen">
+      <aside className={`hidden lg:flex lg:flex-col w-64 text-white shrink-0 sticky ${isProduction ? "top-0 h-screen" : "top-8 h-[calc(100vh-2rem)]"} bg-emerald-950`}>
         <div className="p-5 border-b border-emerald-900 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-rose-600 flex items-center justify-center shadow">
-            <Sprout className="w-5 h-5 text-white" />
+          <div className={`w-10 h-10 rounded-xl flex items-center justify-center shadow ${isProduction ? "bg-rose-600" : "bg-amber-500 text-slate-950"}`}>
+            <Sprout className="w-5 h-5" />
           </div>
           <div>
             <div className="font-extrabold text-sm tracking-tight">NFA &amp; BIO Berries</div>
-            <div className="text-[11px] text-emerald-300">Plataforma Operativa</div>
+            <div className="flex items-center gap-1.5 mt-0.5">
+              <span
+                className={`px-1.5 py-0.5 rounded text-[10px] font-black uppercase ${
+                  isProduction
+                    ? "bg-emerald-700 text-emerald-100"
+                    : "bg-amber-400 text-slate-950"
+                }`}
+              >
+                {isProduction ? "PRODUCCIÓN" : "LABORATORIO"}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -528,6 +556,7 @@ function AuthenticatedApp() {
           );
         })}
       </nav>
+      </div>
     </div>
   );
 }

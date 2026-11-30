@@ -39,9 +39,17 @@ export const LoginView: React.FC<LoginViewProps> = ({ health, online, onAuthenti
     }
   };
 
+  const isProduction = (health?.db_environment ?? "").toUpperCase() === "PRODUCTION";
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-emerald-950 via-emerald-900 to-slate-900 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden border border-emerald-800/30">
+    <div className={`min-h-screen flex flex-col ${isProduction ? "bg-gradient-to-br from-emerald-950 via-emerald-900 to-slate-900" : "bg-gradient-to-br from-amber-950 via-slate-900 to-emerald-950"}`}>
+      {!isProduction && (
+        <div className="w-full bg-amber-500 text-slate-950 border-b-2 border-amber-700 px-3 py-2 text-center text-xs font-black tracking-wide shadow">
+          ⚠ AMBIENTE DE LABORATORIO / PRUEBAS ({health?.db_environment ?? "DEVELOPMENT"}) — DATOS DE ENSAYO · NO ES PRODUCCIÓN
+        </div>
+      )}
+      <div className="flex-1 flex items-center justify-center p-4">
+      <div className={`w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden ${isProduction ? "border border-emerald-800/30" : "border-4 border-amber-500"}`}>
         <div className="bg-emerald-900 text-white px-6 py-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
@@ -159,6 +167,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ health, online, onAuthenti
             </div>
           </div>
         </form>
+      </div>
       </div>
     </div>
   );
