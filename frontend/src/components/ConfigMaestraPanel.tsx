@@ -9,6 +9,7 @@ import {
   Save,
   Shield,
   Sliders,
+  Trash2,
   X,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
@@ -205,6 +206,25 @@ export function ConfigMaestraPanel({ session, mode }: Props) {
     }
   };
 
+  const handleEliminarUsuario = async (u: UsuarioRow) => {
+    const ok = window.confirm(
+      `¿Eliminar al usuario "${u.nombre_completo}" (${u.username})?\n\nSi no tiene historial auditado se borrará permanentemente; si tiene historial se revocarán sus roles y quedará desactivado.`
+    );
+    if (!ok) return;
+    setMsg(null);
+    setErr(null);
+    try {
+      const res = await apiRequest<{ mensaje: string }>(`/api/v1/config-maestra/usuarios/${u.id}`, {
+        method: "DELETE",
+        token: session.access_token,
+      });
+      setMsg(res.mensaje || `Usuario ${u.username} eliminado.`);
+      await loadData();
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "Error eliminando usuario.");
+    }
+  };
+
   const handleTogglePermiso = async (rolId: number, permisoId: number, current: boolean) => {
     setMsg(null);
     setErr(null);
@@ -294,14 +314,25 @@ export function ConfigMaestraPanel({ session, mode }: Props) {
                     <code className="text-emerald-800 font-bold">({u.username})</code>
                     <div className="text-[10px] text-slate-500">Roles: {u.roles_asignados}</div>
                   </div>
-                  <button
-                    onClick={() => void handleToggleUsuario(u)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
-                      u.activo ? "bg-emerald-100 text-emerald-900" : "bg-rose-100 text-rose-800"
-                    }`}
-                  >
-                    {u.activo ? "ACTIVO (clic para desactivar)" : "INACTIVO (clic para activar)"}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => void handleToggleUsuario(u)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                        u.activo ? "bg-emerald-100 text-emerald-900" : "bg-rose-100 text-rose-800"
+                      }`}
+                    >
+                      {u.activo ? "ACTIVO (clic para desactivar)" : "INACTIVO (clic para activar)"}
+                    </button>
+                    {u.username !== session.usuario.username && (
+                      <button
+                        onClick={() => void handleEliminarUsuario(u)}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-600 text-white hover:bg-rose-700 inline-flex items-center gap-1"
+                        title="Eliminar usuario"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Eliminar
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>

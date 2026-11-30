@@ -193,6 +193,114 @@ async def toggle_usuario_activo(
     return updated
 
 
+@router.delete("/usuarios/{usuario_id}")
+async def eliminar_usuario(
+    usuario_id: str,
+    actor: AuthenticatedActor = Depends(require_permission("config_operativa.escribir", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        uid = str(uuid.UUID(usuario_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="usuario_id inválido.") from exc
+
+    if uid == actor.usuario_id:
+        raise HTTPException(status_code=422, detail="No puedes eliminar tu propio usuario activo.")
+
+    target = (
+        await db.execute(
+            text("SELECT id::text, username, nombre_completo, activo FROM usuarios WHERE id = CAST(:uid AS UUID)"),
+            {"uid": uid},
+        )
+    ).mappings().first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado.")
+
+    # Proteger que no se elimine el último administrador activo
+    es_admin = (
+        await db.execute(
+            text(
+                """
+                SELECT COUNT(*) FROM usuarios_roles ur
+                JOIN roles r ON r.id = ur.rol_id
+                WHERE ur.usuario_id = CAST(:uid AS UUID)
+                  AND ur.activo = TRUE
+                  AND r.codigo IN ('DIRECCION_GENERAL', 'ADMIN_SISTEMA')
+                """
+            ),
+            {"uid": uid},
+        )
+    ).scalar_one()
+    if es_admin > 0:
+        otros_admins = (
+            await db.execute(
+                text(
+                    """
+                    SELECT COUNT(DISTINCT ur.usuario_id) FROM usuarios_roles ur
+                    JOIN roles r ON r.id = ur.rol_id
+                    JOIN usuarios u ON u.id = ur.usuario_id
+                    WHERE ur.usuario_id != CAST(:uid AS UUID)
+                      AND ur.activo = TRUE AND u.activo = TRUE
+                      AND r.codigo IN ('DIRECCION_GENERAL', 'ADMIN_SISTEMA')
+                    """
+                ),
+                {"uid": uid},
+            )
+        ).scalar_one()
+        if otros_admins == 0:
+            raise HTTPException(
+                status_code=422,
+                detail="No se puede eliminar el último administrador activo del sistema.",
+            )
+
+    from sqlalchemy.exc import IntegrityError
+
+    eliminado_fisicamente = False
+    try:
+        async with db.begin_nested():
+            await db.execute(
+                text("DELETE FROM usuarios_roles WHERE usuario_id = CAST(:uid AS UUID)"),
+                {"uid": uid},
+            )
+            await db.execute(
+                text("DELETE FROM usuarios WHERE id = CAST(:uid AS UUID)"),
+                {"uid": uid},
+            )
+        eliminado_fisicamente = True
+    except IntegrityError:
+        # Tiene historial/auditoría referenciada: revocar roles y desactivar
+        await db.execute(
+            text("DELETE FROM usuarios_roles WHERE usuario_id = CAST(:uid AS UUID)"),
+            {"uid": uid},
+        )
+        await db.execute(
+            text("UPDATE usuarios SET activo = FALSE WHERE id = CAST(:uid AS UUID)"),
+            {"uid": uid},
+        )
+
+    await registrar_auditoria(
+        db,
+        actor,
+        modulo="config_maestra",
+        accion="ELIMINAR_USUARIO_RBAC" if eliminado_fisicamente else "REVOCAR_USUARIO_CON_HISTORIAL",
+        tipo_entidad="usuarios",
+        id_entidad=uid,
+        datos_despues={"username": target["username"], "eliminado_fisicamente": eliminado_fisicamente},
+    )
+    await db.commit()
+    return {
+        "ok": True,
+        "id": uid,
+        "username": target["username"],
+        "eliminado_fisicamente": eliminado_fisicamente,
+        "mensaje": (
+            f"Usuario '{target['username']}' eliminado permanentemente."
+            if eliminado_fisicamente
+            else f"Usuario '{target['username']}' tiene historial auditado: se revocaron sus roles y quedó desactivado."
+        ),
+    }
+
+
 @router.put("/matriz-permisos")
 async def actualizar_matriz_permiso_rol(
     data: TogglePermisoRolIn,

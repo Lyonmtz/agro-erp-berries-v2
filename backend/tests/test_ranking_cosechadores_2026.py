@@ -154,3 +154,26 @@ async def test_vacaciones_saldos_imss_vs_especial(async_client: AsyncClient, db_
             {"sid": sid},
         )
         await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_config_maestra_eliminar_usuario(async_client: AsyncClient):
+    headers = await _login_admin(async_client)
+    uname = f"qa.temp.{uuid4().hex[:6]}"
+    r_new = await async_client.post(
+        "/api/v1/config-maestra/usuarios",
+        json={
+            "username": uname,
+            "nombre_completo": "Usuario Temporal QA",
+            "password": "TempPassword2026!",
+            "rol_codigo": "SUPERVISOR_CAMPO",
+            "empresa_clave": "NFA",
+        },
+        headers=headers,
+    )
+    assert r_new.status_code == 201, r_new.text
+    uid = r_new.json()["id"]
+
+    r_del = await async_client.delete(f"/api/v1/config-maestra/usuarios/{uid}", headers=headers)
+    assert r_del.status_code == 200, r_del.text
+    assert r_del.json()["eliminado_fisicamente"] is True
