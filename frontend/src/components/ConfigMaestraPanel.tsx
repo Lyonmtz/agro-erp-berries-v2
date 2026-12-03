@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
+import { FormField } from "./ui/UxHelpers";
 
 interface UsuarioRow {
   id: string;

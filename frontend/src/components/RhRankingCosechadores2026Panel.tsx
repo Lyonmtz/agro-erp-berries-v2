@@ -18,6 +18,7 @@ import {
 import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
 import { exportObjectsToCsv } from "../utils/exportCsv";
+import { SectionGuide } from "./ui/UxHelpers";
 
 interface Props {
   session: AuthSession;
@@ -197,6 +198,16 @@ export function RhRankingCosechadores2026Panel({ session, onOpenSolicitud }: Pro
 
   return (
     <div className="space-y-4">
+      <SectionGuide
+        title="Inteligencia de Recontratación · Ranking Cosechadores 2026"
+        purpose="Prioriza llamadas a ex-cosechadores de Frambuesa 2026 según Score (0–100), estancia semanal, meta de 14 cajas/día y domingos trabajados."
+        steps={[
+          "Filtra en 'Por Reclutar (Score)' para ver primero a los candidatos LLAMAR YA (TOP) que no están activos.",
+          "Usa 'Completar' para capturar teléfono, CURP o notas de llamada en 1 clic sin salir de la tabla.",
+          "Abre 'Ficha' para subir documentos cifrados o usa 'Exportar Lista Llamadas CSV' para tu equipo de RH.",
+        ]}
+        tip="Los registros con badge rojo ABANDONO tienen Score 0/100 para evitar recontrataciones accidentales sin autorización."
+      />
       {resumen && (
         <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
           <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm">

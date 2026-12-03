@@ -16,6 +16,7 @@ import { CostosCiclo17Panel } from "./CostosCiclo17Panel";
 import { ExecutiveFinanceView } from "./ExecutiveFinanceView";
 import { LiquidacionesPanel } from "./LiquidacionesPanel";
 import { OfficePanelView } from "./OfficePanelView";
+import { SectionGuide } from "./ui/UxHelpers";
 
 interface Props {
   session: AuthSession;
@@ -207,6 +208,16 @@ export function DireccionFinanzasView({
 
       {subTab === "resumen" && (
         <div className="space-y-5">
+          <SectionGuide
+            title="Dirección y Finanzas"
+            purpose="Tablero ejecutivo por empresa (NFA / BIO) con contratos comerciales, adeudos y simulador de liquidación."
+            steps={[
+              "Usa los filtros superiores (Ambas / NFA / BIO y Cultivo) para enfocar una empresa o cultivo.",
+              "Revisa los contratos vigentes, semanas de gracia y retenciones de material consignado.",
+              "Utiliza el Simulador de Liquidación para estimar ingreso neto antes de embarcar o facturar.",
+            ]}
+            tip="La pestaña 'Prenómina y Oficina' concentra el cierre semanal de destajos separado en IMSS vs Especial."
+          />
           {/* KPIs Ejecutivos */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">

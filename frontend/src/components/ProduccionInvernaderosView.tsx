@@ -16,6 +16,7 @@ import type { AuthSession } from "../types";
 import { exportObjectsToCsv } from "../utils/exportCsv";
 import { CulturalesJefaturaPanel } from "./CulturalesJefaturaPanel";
 import { CurvasSimuladorMoPanel } from "./CurvasSimuladorMoPanel";
+import { SectionGuide } from "./ui/UxHelpers";
 
 interface Props {
   session: AuthSession;
@@ -257,6 +258,16 @@ export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilt
 
   return (
     <div className="space-y-5">
+      <SectionGuide
+        title="Producción e Invernaderos"
+        purpose="Control técnico de módulos, curvas de cosecha 2026–2027, labores culturales en parejas, fertirrigación Priva y sanidad PHI."
+        steps={[
+          "Revisa el Mapa de Módulos y sincroniza reales desde Campo/Empaque en 'Curvas y Simulador MO'.",
+          "En 'Labores Culturales', el Grower genera encargos, Jefatura (Ydania) arma parejas y Campo captura avance.",
+          "Registra lecturas Priva (pH/CE) y monitoreo de plagas; si marcas bloqueo PHI se detiene el corte en Tablet.",
+        ]}
+        tip="Rangos de referencia: Frambuesa/Fresa pH 5.6–6.0 · Arándano pH 5.2–5.6."
+      />
       {/* Sub-navegación Producción e Invernaderos */}
       <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-sm">
         <button

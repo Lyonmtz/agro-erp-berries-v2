@@ -11,6 +11,7 @@ import {
 import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
 import { exportObjectsToCsv } from "../utils/exportCsv";
+import { SectionGuide } from "./ui/UxHelpers";
 
 interface Props {
   session: AuthSession;
@@ -150,6 +151,15 @@ export function RhVacacionesSaldosPanel({ session }: Props) {
 
   return (
     <div className="space-y-4">
+      <SectionGuide
+        title="Control de Vacaciones · IMSS vs Especial (Efectivo)"
+        purpose="Lleva los saldos de vacaciones separados por circuito contable, incluyendo personal que transitó de Efectivo a IMSS."
+        steps={[
+          "Filtra por 'Con Saldo Especial', 'Con Saldo IMSS' o 'Proporcional IMSS' según el pago a revisar.",
+          "Haz clic en 'Goce / Ajuste' para descontar días tomados en cada circuito de forma independiente.",
+          "Exporta el CSV para conciliar con Contabilidad antes de emitir finiquitos o pagos de prima.",
+        ]}
+      />
       {resumen && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="bg-white rounded-2xl p-3 border border-slate-200 shadow-sm">

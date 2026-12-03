@@ -3,6 +3,7 @@ import { Award, Calculator, CheckCircle2, Download, Lock, RefreshCw, ShieldAlert
 import { ApiError, apiRequest } from "../api/client";
 import { exportObjectsToCsv } from "../utils/exportCsv";
 import type { AuthSession, CachedCatalogs, MerqryWriterStatus } from "../types";
+import { SectionGuide } from "./ui/UxHelpers";
 
 interface OfficePanelViewProps {
   session: AuthSession;
@@ -240,6 +241,16 @@ export const OfficePanelView: React.FC<OfficePanelViewProps> = ({ session, catal
 
   return (
     <div className="space-y-5">
+      <SectionGuide
+        title="Prenómina Semanal y Control MerQry"
+        purpose="Cálculo semanal inmutable de destajos (Frambuesa, Fresa, Arándano cubetas) y labores culturales, con separación estricta de circuitos."
+        steps={[
+          "Selecciona el rango semanal (Lunes a Domingo) y haz clic en 'Autorizar capturas' para validar campo.",
+          "Genera la prenómina: el sistema separa automáticamente IMSS (MerQry) de Especial (Contabilidad).",
+          "Revisa montos y mínimos garantizados ($2,350), avanza a PAGABLE y descarga Recibos PDF o CSV.",
+        ]}
+        tip="merqry_writer permanece APAGADO (solo lectura) para proteger tu base histórica de MerQry."
+      />
       {/* 1. Panel Seguridad Merqry Read-Only & merqry_writer (Fail-Closed) */}
       <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

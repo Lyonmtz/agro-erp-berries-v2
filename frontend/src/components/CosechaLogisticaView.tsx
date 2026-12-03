@@ -24,6 +24,7 @@ import type {
 import { FieldTabletView } from "./FieldTabletView";
 import { OutboxMonitorView } from "./OutboxMonitorView";
 import { EmpaquePesajeClamsPanel } from "./EmpaquePesajeClamsPanel";
+import { SectionGuide } from "./ui/UxHelpers";
 
 interface Props {
   session: AuthSession;
@@ -421,17 +422,42 @@ export function CosechaLogisticaView({
       </div>
 
       {subTab === "campo" && (
-        <FieldTabletView
-          session={session}
-          snapshot={snapshot}
-          catalogs={catalogs}
-          simulatedOffline={simulatedOffline}
-          onRefreshSnapshot={onRefreshSnapshot}
-          onOutboxUpdated={onOutboxUpdated}
-        />
+        <div className="space-y-4">
+          <SectionGuide
+            title="Operación Campo (Tablet Offline-First)"
+            purpose="Captura rápida de cosecha y labores culturales con firma NIP, incluso sin señal Wi-Fi."
+            steps={[
+              "Elige el cultivo y lote/módulo (el sistema bloquea automáticamente lotes en PHI).",
+              "Selecciona al trabajador elegible y captura cajas, clams sueltos o cubetas de arándano.",
+              "Confirma con firma NIP; si estás sin señal se guarda en cola local y sincroniza sola.",
+            ]}
+            tip="Usa 'Limpiar a 0' para corregir un toque equivocado antes de pedir el NIP al trabajador."
+          />
+          <FieldTabletView
+            session={session}
+            snapshot={snapshot}
+            catalogs={catalogs}
+            simulatedOffline={simulatedOffline}
+            onRefreshSnapshot={onRefreshSnapshot}
+            onOutboxUpdated={onOutboxUpdated}
+          />
+        </div>
       )}
 
-      {subTab === "pesaje_clams" && <EmpaquePesajeClamsPanel session={session} />}
+      {subTab === "pesaje_clams" && (
+        <div className="space-y-4">
+          <SectionGuide
+            title="Pesaje de Empaque y Clams (2.140 kg sin tara)"
+            purpose="Registra el peso real en empaque por caja o clam para conciliar campo vs empaque y alimentar las curvas reales."
+            steps={[
+              "Selecciona el cultivo y presentación (el estándar de Frambuesa 6oz es 2.140 kg netos sin tara).",
+              "Captura peso bruto o neto de cajas/clams y detecta desviaciones de peso en tiempo real.",
+              "Sincroniza los reales hacia Agronomía → Curvas para comparar Proyectado vs Real.",
+            ]}
+          />
+          <EmpaquePesajeClamsPanel session={session} />
+        </div>
+      )}
 
       {subTab === "embarques" && (
         <div className="space-y-5">

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ShieldCheck, Lock, Sprout, Wifi, WifiOff } from "lucide-react";
+import { Eye, EyeOff, ShieldCheck, Lock, Sprout, Wifi, WifiOff } from "lucide-react";
 import { ApiError, apiRequest } from "../api/client";
 import type { AuthSession, HealthStatus } from "../types";
 
@@ -19,6 +19,7 @@ const DEV_PROFILES = [
 export const LoginView: React.FC<LoginViewProps> = ({ health, online, onAuthenticated }) => {
   const [username, setUsername] = useState("sup.framb");
   const [password, setPassword] = useState("SupFramb2026!");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -114,14 +115,26 @@ export const LoginView: React.FC<LoginViewProps> = ({ health, online, onAuthenti
             <label className="block text-xs font-semibold text-slate-600 uppercase mb-1">
               Contraseña
             </label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              autoComplete="current-password"
-              className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm focus:border-emerald-600 focus:ring-2 focus:ring-emerald-200 outline-none"
-            />
+            <div className="relative">
+              <input
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                autoComplete="current-password"
+                className="w-full rounded-lg border border-slate-300 pl-3.5 pr-10 py-2.5 text-sm focus:border-emerald-600 focus:ring-2 focus:ring-emerald-200 outline-none"
+                placeholder="Ingresa tu contraseña"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-2.5 top-2.5 p-1 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-100"
+                title={showPassword ? "Ocultar contraseña" : "Ver contraseña"}
+                aria-label={showPassword ? "Ocultar contraseña" : "Ver contraseña"}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
 
           {error && (
@@ -146,25 +159,29 @@ export const LoginView: React.FC<LoginViewProps> = ({ health, online, onAuthenti
             >
               ¿Buscas empleo? Ver Sitio Institucional y Trabaja con Nosotros →
             </a>
-            <p className="text-[11px] font-semibold text-slate-500 uppercase mb-2">
-              Perfiles rápidos de desarrollo (RBAC)
-            </p>
-            <div className="grid grid-cols-2 gap-1.5">
-              {DEV_PROFILES.map((prof) => (
-                <button
-                  key={prof.u}
-                  type="button"
-                  onClick={() => {
-                    setUsername(prof.u);
-                    setPassword(prof.p);
-                  }}
-                  className="text-left px-2.5 py-1.5 rounded-lg border border-slate-200 hover:border-emerald-500 hover:bg-emerald-50 transition text-[11px]"
-                >
-                  <div className="font-bold text-slate-800">{prof.u}</div>
-                  <div className="text-slate-500 truncate">{prof.label}</div>
-                </button>
-              ))}
-            </div>
+            {!isProduction && (
+              <>
+                <p className="text-[11px] font-semibold text-slate-500 uppercase mb-2">
+                  Acceso rápido de Laboratorio (1 clic)
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {DEV_PROFILES.map((prof) => (
+                    <button
+                      key={prof.u}
+                      type="button"
+                      onClick={() => {
+                        setUsername(prof.u);
+                        setPassword(prof.p);
+                      }}
+                      className="text-left px-2.5 py-1.5 rounded-lg border border-slate-200 hover:border-emerald-500 hover:bg-emerald-50 transition text-[11px]"
+                    >
+                      <div className="font-bold text-slate-800">{prof.u}</div>
+                      <div className="text-slate-500 truncate">{prof.label}</div>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </form>
       </div>

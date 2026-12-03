@@ -445,6 +445,7 @@ function AuthenticatedApp() {
               <select
                 value={cultivoFilter}
                 onChange={(e) => setCultivoFilter(e.target.value)}
+                aria-label="Filtrar por cultivo"
                 className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700"
               >
                 <option value="">Todos los cultivos</option>
@@ -452,6 +453,21 @@ function AuthenticatedApp() {
                 <option value="ARAND">Arándano</option>
                 <option value="FRESA">Fresa</option>
               </select>
+
+              {(empresaFilter !== "AMBAS" || cultivoFilter !== "") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmpresaFilter("AMBAS");
+                    setCultivoFilter("");
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-[11px] font-extrabold transition"
+                  title="Hay filtros globales activos; clic para ver todo"
+                >
+                  <X className="w-3 h-3" />
+                  Limpiar filtros
+                </button>
+              )}
 
               {/* Campana de Alertas Críticas y Reporte Diario PDF / WhatsApp */}
               <ExecutiveAlertsBell

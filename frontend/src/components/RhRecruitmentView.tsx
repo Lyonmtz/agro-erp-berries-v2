@@ -30,6 +30,7 @@ import { RhPerfilesPuestoPanel } from "./RhPerfilesPuestoPanel";
 import { RhPsicometriaPanel } from "./RhPsicometriaPanel";
 import { RhRankingCosechadores2026Panel } from "./RhRankingCosechadores2026Panel";
 import { RhVacacionesSaldosPanel } from "./RhVacacionesSaldosPanel";
+import { SectionGuide } from "./ui/UxHelpers";
 
 interface Props {
   session: AuthSession;
@@ -607,6 +608,19 @@ export function RhRecruitmentView({ session }: Props) {
           <AlertTriangle className="w-4 h-4 shrink-0" />
           {err}
         </div>
+      )}
+
+      {subView === "pipeline" && (
+        <SectionGuide
+          title="Reclutamiento QR, Expedientes y Contratación"
+          purpose="Administra solicitudes desde la landing pública QR, aplica baterías P1–A3, cifra documentos y contrata sin duplicar CURPs."
+          steps={[
+            "Comparte el enlace /reclutamiento?origen=... por WhatsApp o QR para captar candidatos.",
+            "Haz clic en un candidato para evaluar pruebas P1–A3 y validar sus documentos (cifrados AES/Fernet).",
+            "Emite el paquete documental (DOCX/PDF) y promueve a CONTRATADO con su empresa y esquema.",
+          ]}
+          tip="Usa 'Ranking Cosechadores 2026' para priorizar llamadas a los ex-cosechadores con mejor Score y domingos trabajados."
+        />
       )}
 
       {subView === "personal" ? (

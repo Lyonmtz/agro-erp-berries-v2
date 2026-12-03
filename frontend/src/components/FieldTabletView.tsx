@@ -913,6 +913,50 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
       {/* SUB-TAB COSECHA */}
       {subTab === "cosecha" && (
         <form onSubmit={handleCaptureCosecha} className={`rounded-2xl p-4 sm:p-5 space-y-4 ${cardSurface}`}>
+          {/* Barra visual de pasos 1 -> 2 -> 3 para captura táctil sin errores */}
+          <div className="grid grid-cols-3 gap-2 text-[11px]">
+            <div
+              className={`rounded-xl px-3 py-2 border font-bold flex items-center gap-2 ${
+                activeLote && !loteBloqueadoPhi
+                  ? "bg-emerald-50 border-emerald-300 text-emerald-950"
+                  : "bg-amber-50 border-amber-300 text-amber-950"
+              }`}
+            >
+              <span className="w-5 h-5 rounded-full bg-emerald-800 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                1
+              </span>
+              <span className="truncate">
+                Lote: <strong>{activeLote?.codigo_lote ?? "Elegir"}</strong>
+              </span>
+            </div>
+            <div
+              className={`rounded-xl px-3 py-2 border font-bold flex items-center gap-2 ${
+                activeWorker
+                  ? "bg-emerald-50 border-emerald-300 text-emerald-950"
+                  : "bg-amber-50 border-amber-300 text-amber-950"
+              }`}
+            >
+              <span className="w-5 h-5 rounded-full bg-emerald-800 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                2
+              </span>
+              <span className="truncate">
+                Persona: <strong>{activeWorker ? activeWorker.numero_empleado : "Elegir"}</strong>
+              </span>
+            </div>
+            <div
+              className={`rounded-xl px-3 py-2 border font-bold flex items-center gap-2 ${
+                (activeCultivoModo === "ARAND" ? cubetasCantidad > 0 : cajasExp + clamsSueltos + cajasNac + cajasMerma > 0)
+                  ? "bg-emerald-50 border-emerald-300 text-emerald-950"
+                  : "bg-slate-50 border-slate-200 text-slate-600"
+              }`}
+            >
+              <span className="w-5 h-5 rounded-full bg-emerald-800 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                3
+              </span>
+              <span className="truncate">Volumen y Firma NIP</span>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-black text-base text-slate-950">
@@ -921,7 +965,7 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
                   {activeCultivoModo === "FRAMB"
                     ? "FRAMBUESA (Cajas + Clams sueltos)"
                     : activeCultivoModo === "FRESA"
-                    ? "FRESA (Clams por cosechador)"
+                    ? "FRESA (Caja 1 lb / 2 lb + Clams)"
                     : "ARÁNDANO (Cubetas por persona / medio módulo)"}
                 </span>
               </h2>
@@ -929,17 +973,33 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
                 Fecha: {todayIso} · Lote activo: <strong>{activeLote?.codigo_lote ?? "—"}</strong>
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleCierreTecnicoUnidad}
-              className={`min-h-[42px] text-xs px-3.5 rounded-xl border-2 font-extrabold touch-manipulation ${
-                confirmCierre
-                  ? "bg-rose-700 text-white border-rose-900 animate-pulse"
-                  : "border-amber-500 bg-amber-50 hover:bg-amber-100 text-amber-950"
-              }`}
-            >
-              {confirmCierre ? "¿Confirmar Cierre Técnico? Toca otra vez" : "Ejecutar Cierre Técnico Unidad"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setCajasExp(0);
+                  setClamsSueltos(0);
+                  setCajasNac(0);
+                  setCajasMerma(0);
+                  setCubetasCantidad(0);
+                }}
+                className="min-h-[42px] text-xs px-3 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold touch-manipulation"
+                title="Poner todos los contadores en cero"
+              >
+                Limpiar a 0
+              </button>
+              <button
+                type="button"
+                onClick={handleCierreTecnicoUnidad}
+                className={`min-h-[42px] text-xs px-3.5 rounded-xl border-2 font-extrabold touch-manipulation ${
+                  confirmCierre
+                    ? "bg-rose-700 text-white border-rose-900 animate-pulse"
+                    : "border-amber-500 bg-amber-50 hover:bg-amber-100 text-amber-950"
+                }`}
+              >
+                {confirmCierre ? "¿Confirmar Cierre Técnico? Toca otra vez" : "Ejecutar Cierre Técnico Unidad"}
+              </button>
+            </div>
           </div>
 
           {/* MODO FRAMBUESA: Cajas completas + Clams sueltos + Nacional + Merma */}

@@ -23,6 +23,7 @@ import {
   type ContenedorItem,
   type SustratoItem,
 } from "./ContenedoresSustratosPanel";
+import { SectionGuide } from "./ui/UxHelpers";
 
 interface Props {
   session: AuthSession;
@@ -326,6 +327,16 @@ export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter
 
   return (
     <div className="space-y-5">
+      <SectionGuide
+        title="Configuración Maestra y Calidad PrimusGFS"
+        purpose="Administra usuarios/permisos RBAC, parámetros de nómina, módulos, contratos comerciales, almacén y checklist de inocuidad."
+        steps={[
+          "Empieza en 'Usuarios y Matriz RBAC' para crear o eliminar cuentas con su empresa y rol.",
+          "Valida 'Módulos y Cultivos', 'Contratos Comerciales' y 'Presentaciones, Costos y Merqry'.",
+          "Revisa el checklist PrimusGFS y la bitácora de auditoría antes de pasar a Producción.",
+        ]}
+        tip="Todo cambio en parámetros, contratos o usuarios queda registrado automáticamente en la bitácora de auditoría."
+      />
       <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-sm">
         <button
           onClick={() => setSubTab("seguridad")}
