@@ -1,4 +1,4 @@
-const CACHE_NAME = "agro-berries-pwa-v2-shell-1";
+const CACHE_NAME = "agro-berries-pwa-v2-shell-3";
 const APP_SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
