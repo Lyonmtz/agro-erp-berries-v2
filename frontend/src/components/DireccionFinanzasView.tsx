@@ -23,6 +23,9 @@ interface Props {
   catalogs: CachedCatalogs | null;
   empresaFilter: "AMBAS" | "NFA" | "BIO";
   cultivoFilter: string;
+  requestedSubTab?: string;
+  navNonce?: number;
+  onQuickJump?: (dept: "direccion" | "produccion" | "cosecha" | "rh" | "config", subTab?: string) => void;
 }
 
 interface ContratoComercial {
@@ -74,8 +77,22 @@ export function DireccionFinanzasView({
   catalogs,
   empresaFilter,
   cultivoFilter,
+  requestedSubTab,
+  navNonce,
+  onQuickJump,
 }: Props) {
   const [subTab, setSubTab] = useState<SubTab>("resumen");
+
+  useEffect(() => {
+    if (
+      requestedSubTab &&
+      (["resumen", "costos_17", "liquidaciones", "presupuesto", "oficina"] as const).includes(
+        requestedSubTab as SubTab
+      )
+    ) {
+      setSubTab(requestedSubTab as SubTab);
+    }
+  }, [requestedSubTab, navNonce]);
   const [contratos, setContratos] = useState<ContratoComercial[]>([]);
   const [adeudos, setAdeudos] = useState<AdeudoDiferido[]>([]);
   const [totalPlantas, setTotalPlantas] = useState(0);
@@ -218,6 +235,52 @@ export function DireccionFinanzasView({
             ]}
             tip="La pestaña 'Prenómina y Oficina' concentra el cierre semanal de destajos separado en IMSS vs Especial."
           />
+
+          {/* Accesos Rápidos Operativos */}
+          {onQuickJump && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {[
+                {
+                  title: "Capturar Cosecha en Tablet",
+                  sub: "Frambuesa, Fresa 1lb/2lb y Arándano",
+                  dept: "cosecha" as const,
+                  tab: "campo",
+                  accent: "from-emerald-700 to-emerald-600",
+                },
+                {
+                  title: "Ranking Cosechadores 2026",
+                  sub: "Score 0–100, domingos y llamadas RH",
+                  dept: "rh" as const,
+                  tab: "ranking2026",
+                  accent: "from-amber-600 to-orange-500",
+                },
+                {
+                  title: "Prenómina Semanal y PDF",
+                  sub: "IMSS vs Especial y Recibos PDF",
+                  dept: "direccion" as const,
+                  tab: "oficina",
+                  accent: "from-sky-700 to-indigo-600",
+                },
+                {
+                  title: "Usuarios, Tarifas y Calidad",
+                  sub: "Accesos RBAC, destajos y PrimusGFS",
+                  dept: "config" as const,
+                  tab: "seguridad",
+                  accent: "from-slate-800 to-slate-700",
+                },
+              ].map((card) => (
+                <button
+                  key={card.title}
+                  type="button"
+                  onClick={() => onQuickJump(card.dept, card.tab)}
+                  className={`text-left rounded-2xl p-3.5 text-white bg-gradient-to-br ${card.accent} shadow-sm hover:shadow-md active:scale-[0.98] transition`}
+                >
+                  <div className="text-xs font-extrabold leading-tight">{card.title}</div>
+                  <div className="text-[11px] text-white/80 mt-1">{card.sub}</div>
+                </button>
+              ))}
+            </div>
+          )}
           {/* KPIs Ejecutivos */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">

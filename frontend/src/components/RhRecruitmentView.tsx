@@ -34,6 +34,8 @@ import { SectionGuide } from "./ui/UxHelpers";
 
 interface Props {
   session: AuthSession;
+  requestedSubTab?: string;
+  navNonce?: number;
 }
 
 interface CanalMetrica {
@@ -146,8 +148,29 @@ const ESTADOS = [
   "DESCARTADO",
 ] as const;
 
-export function RhRecruitmentView({ session }: Props) {
+export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props) {
   const [subView, setSubView] = useState<SubView>("pipeline");
+
+  useEffect(() => {
+    if (
+      requestedSubTab &&
+      ([
+        "pipeline",
+        "ranking2026",
+        "vacaciones",
+        "importar",
+        "psicometria",
+        "entrevistas",
+        "perfiles",
+        "personal",
+        "capacitacion",
+        "presupuestos",
+        "plantillas",
+      ] as const).includes(requestedSubTab as SubView)
+    ) {
+      setSubView(requestedSubTab as SubView);
+    }
+  }, [requestedSubTab, navNonce]);
   const [canales, setCanales] = useState<CanalMetrica[]>([]);
   const [solicitudes, setSolicitudes] = useState<SolicitudItem[]>([]);
   const [filterArea, setFilterArea] = useState("");

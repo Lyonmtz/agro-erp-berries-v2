@@ -13,6 +13,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
+import { BrandMark } from "./ui/BrandMark";
 
 interface PublicVacante {
   id: number;
@@ -242,16 +243,14 @@ export function PublicRecruitmentPage() {
       {/* Barra superior institucional */}
       <nav className="bg-emerald-950 text-white sticky top-0 z-30 shadow">
         <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-rose-600 flex items-center justify-center shadow">
-              <Sprout className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <div className="font-extrabold text-sm sm:text-base leading-tight">
-                NFA &amp; BIO Berries
+          <div className="flex items-center gap-3">
+            <BrandMark variant="landing" />
+            <div className="hidden md:block">
+              <div className="font-extrabold text-sm leading-tight">
+                Natural Fruits &amp; Bio-Orgánicos
               </div>
               <div className="text-[10px] text-emerald-200">
-                Natural Fruits of America · Bio Orgánicos · Actopan, Hidalgo
+                Actopan, Hidalgo · Bolsa de Trabajo Oficial
               </div>
             </div>
           </div>

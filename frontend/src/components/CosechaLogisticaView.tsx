@@ -36,6 +36,8 @@ interface Props {
   onOutboxUpdated: () => Promise<void>;
   empresaFilter: "AMBAS" | "NFA" | "BIO";
   cultivoFilter: string;
+  requestedSubTab?: string;
+  navNonce?: number;
 }
 
 interface ContratoLite {
@@ -122,8 +124,21 @@ export function CosechaLogisticaView({
   onOutboxUpdated,
   empresaFilter,
   cultivoFilter,
+  requestedSubTab,
+  navNonce,
 }: Props) {
   const [subTab, setSubTab] = useState<SubTab>("campo");
+
+  useEffect(() => {
+    if (
+      requestedSubTab &&
+      (["campo", "pesaje_clams", "embarques", "etiqueta", "tarimas", "pendientes"] as const).includes(
+        requestedSubTab as SubTab
+      )
+    ) {
+      setSubTab(requestedSubTab as SubTab);
+    }
+  }, [requestedSubTab, navNonce]);
   const [contratos, setContratos] = useState<ContratoLite[]>([]);
   const [presentaciones, setPresentaciones] = useState<PresentacionItem[]>([]);
   const [tarimas, setTarimas] = useState<TarimaRow[]>([]);

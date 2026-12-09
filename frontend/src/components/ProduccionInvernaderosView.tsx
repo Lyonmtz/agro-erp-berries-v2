@@ -22,6 +22,8 @@ interface Props {
   session: AuthSession;
   empresaFilter: "AMBAS" | "NFA" | "BIO";
   cultivoFilter: string;
+  requestedSubTab?: string;
+  navNonce?: number;
 }
 
 interface ModuloConfig {
@@ -121,8 +123,19 @@ const AGRONOMIC_GUIDES = [
 
 type SubTab = "modulos" | "curvas_mo" | "culturales_pro" | "fertirrigacion" | "sanidad";
 
-export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilter }: Props) {
+export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilter, requestedSubTab, navNonce }: Props) {
   const [subTab, setSubTab] = useState<SubTab>("modulos");
+
+  useEffect(() => {
+    if (
+      requestedSubTab &&
+      (["modulos", "curvas_mo", "culturales_pro", "fertirrigacion", "sanidad"] as const).includes(
+        requestedSubTab as SubTab
+      )
+    ) {
+      setSubTab(requestedSubTab as SubTab);
+    }
+  }, [requestedSubTab, navNonce]);
   const [modulos, setModulos] = useState<ModuloConfig[]>([]);
   const [ferti, setFerti] = useState<FertiItem[]>([]);
   const [plagas, setPlagas] = useState<PlagaItem[]>([]);

@@ -29,6 +29,8 @@ interface Props {
   session: AuthSession;
   empresaFilter: "AMBAS" | "NFA" | "BIO";
   cultivoFilter: string;
+  requestedSubTab?: string;
+  navNonce?: number;
 }
 
 interface ModuloRow {
@@ -100,8 +102,19 @@ const PRIMUS_CHECKLIST = [
   "Registro de limpieza de unidades de transporte (3.5 ton) y cadena de frío",
 ];
 
-export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter }: Props) {
+export function ConfiguracionCalidadView({ session, empresaFilter, cultivoFilter, requestedSubTab, navNonce }: Props) {
   const [subTab, setSubTab] = useState<SubTab>("modulos");
+
+  useEffect(() => {
+    if (
+      requestedSubTab &&
+      (["seguridad", "rh_config", "modulos", "contratos", "costos_merqry", "soporte", "calidad"] as const).includes(
+        requestedSubTab as SubTab
+      )
+    ) {
+      setSubTab(requestedSubTab as SubTab);
+    }
+  }, [requestedSubTab, navNonce]);
   const [modulos, setModulos] = useState<ModuloRow[]>([]);
   const [contenedores, setContenedores] = useState<ContenedorItem[]>([]);
   const [sustratos, setSustratos] = useState<SustratoItem[]>([]);

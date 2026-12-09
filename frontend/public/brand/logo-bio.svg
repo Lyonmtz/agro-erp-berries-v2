@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 72" fill="none">
+  <rect width="220" height="72" rx="12" fill="#FFFFFF"/>
+  <!-- Emblema hoja + arandano -->
+  <g transform="translate(12, 10)">
+    <circle cx="24" cy="28" r="21" fill="#ECFDF5" stroke="#059669" stroke-width="2.5"/>
+    <path d="M15 36C15 22 25 14 37 14C37 26 29 36 15 36Z" fill="#10B981"/>
+    <path d="M15 36C21 30 28 24 35 16" stroke="#065F46" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="32" cy="36" r="7" fill="#3730A3"/>
+    <circle cx="30" cy="34" r="2" fill="#818CF8"/>
+  </g>
+  <!-- Tipografia BIO-ORGANICOS -->
+  <text x="66" y="34" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="22" font-weight="900" fill="#064E3B" letter-spacing="-0.5">BIO</text>
+  <text x="108" y="34" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="800" fill="#059669">ORGÁNICOS</text>
+  <text x="66" y="51" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#475569" letter-spacing="1.2">SALUDABLES · BERRIES</text>
+</svg>

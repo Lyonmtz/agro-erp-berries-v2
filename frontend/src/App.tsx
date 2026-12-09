@@ -4,6 +4,7 @@ import {
   CloudOff,
   LogOut,
   Menu,
+  Search,
   Settings,
   Sprout,
   Truck,
@@ -22,6 +23,8 @@ import { ProduccionInvernaderosView } from "./components/ProduccionInvernaderosV
 import { PublicRecruitmentPage } from "./components/PublicRecruitmentPage";
 import { QaLabFloatingDrawer } from "./components/QaLabFloatingDrawer";
 import { RhRecruitmentView } from "./components/RhRecruitmentView";
+import { BrandMark } from "./components/ui/BrandMark";
+import { QuickNavModal, type QuickNavTarget } from "./components/ui/QuickNavModal";
 import {
   listOutboxCommands,
   loadCachedCatalogs,
@@ -120,6 +123,9 @@ function AuthenticatedApp() {
   );
   const [simulatedOffline, setSimulatedOffline] = useState<boolean>(false);
   const [activeDept, setActiveDept] = useState<DepartmentId>("direccion");
+  const [requestedSubTab, setRequestedSubTab] = useState<string | undefined>(undefined);
+  const [navNonce, setNavNonce] = useState<number>(0);
+  const [quickNavOpen, setQuickNavOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   // Filtros globales rápidos por Empresa y Cultivo
@@ -252,6 +258,17 @@ function AuthenticatedApp() {
     }
   }, [isProduction]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setQuickNavOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   if (!session) {
     return (
       <LoginView health={health} online={effectiveOnline} onAuthenticated={handleLogin} />
@@ -269,34 +286,41 @@ function AuthenticatedApp() {
     setDrawerOpen(false);
   };
 
+  const handleQuickJump = (dept: DepartmentId, subTab?: string) => {
+    setActiveDept(dept);
+    setRequestedSubTab(subTab);
+    setNavNonce((n) => n + 1);
+    setDrawerOpen(false);
+  };
+
+  const handleQuickNavSelect = (item: QuickNavTarget) => {
+    handleQuickJump(item.dept, item.subTab);
+  };
+
   return (
-    <div className={`min-h-screen flex flex-col ${isProduction ? "bg-slate-100" : "bg-amber-50/40"}`}>
+    <div className={`min-h-screen flex flex-col bg-agro-canvas ${isProduction ? "bg-slate-50" : "bg-amber-50/30"}`}>
       {/* Banner permanente de ambiente: imposible confundir LABORATORIO con PRODUCCIÓN */}
       {!isProduction && (
-        <div className="sticky top-0 z-50 w-full bg-amber-500 text-slate-950 border-b-2 border-amber-700 px-3 py-1.5 text-center text-xs font-black tracking-wide shadow-sm">
+        <div className="sticky top-0 z-50 w-full bg-amber-400 text-slate-950 border-b-2 border-amber-600 px-3 py-1.5 text-center text-xs font-black tracking-wide shadow-sm">
           ⚠ AMBIENTE DE LABORATORIO / PRUEBAS ({envLabel}) — DATOS DE ENSAYO · NO ES PRODUCCIÓN
         </div>
       )}
       <div className="flex flex-1 min-h-0">
       {/* Sidebar Escritorio */}
-      <aside className={`hidden lg:flex lg:flex-col w-64 text-white shrink-0 sticky ${isProduction ? "top-0 h-screen" : "top-8 h-[calc(100vh-2rem)]"} bg-emerald-950`}>
-        <div className="p-5 border-b border-emerald-900 flex items-center gap-3">
-          <div className={`w-10 h-10 rounded-xl flex items-center justify-center shadow ${isProduction ? "bg-rose-600" : "bg-amber-500 text-slate-950"}`}>
-            <Sprout className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="font-extrabold text-sm tracking-tight">NFA &amp; BIO Berries</div>
-            <div className="flex items-center gap-1.5 mt-0.5">
-              <span
-                className={`px-1.5 py-0.5 rounded text-[10px] font-black uppercase ${
-                  isProduction
-                    ? "bg-emerald-700 text-emerald-100"
-                    : "bg-amber-400 text-slate-950"
-                }`}
-              >
-                {isProduction ? "PRODUCCIÓN" : "LABORATORIO"}
-              </span>
-            </div>
+      <aside className={`hidden lg:flex lg:flex-col w-64 text-white shrink-0 sticky ${isProduction ? "top-0 h-screen" : "top-8 h-[calc(100vh-2rem)]"} bg-gradient-to-b from-emerald-950 via-emerald-950 to-slate-950 shadow-xl`}>
+        <div className="p-4 border-b border-emerald-900/80 space-y-2.5">
+          <BrandMark empresa={empresaFilter} variant="sidebar" />
+          <div className="flex items-center justify-between px-1">
+            <span className="text-[11px] font-bold text-emerald-200 tracking-tight">AGRO-ERP Berries v2</span>
+            <span
+              className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                isProduction
+                  ? "bg-emerald-700 text-emerald-100"
+                  : "bg-amber-400 text-slate-950"
+              }`}
+            >
+              {isProduction ? "PRODUCCIÓN" : "LAB"}
+            </span>
           </div>
         </div>
 
@@ -424,6 +448,20 @@ function AuthenticatedApp() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {/* Buscador Rápido Universal Ctrl+K */}
+              <button
+                type="button"
+                onClick={() => setQuickNavOpen(true)}
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-[11px] font-bold text-slate-600 hover:text-emerald-900 transition"
+                title="Buscar cualquier pantalla o módulo (Ctrl + K)"
+              >
+                <Search className="w-3.5 h-3.5 text-emerald-700" />
+                <span className="hidden md:inline">Buscar módulo…</span>
+                <kbd className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[9px] font-mono text-slate-500">
+                  Ctrl K
+                </kbd>
+              </button>
+
               {/* Filtro rápido Empresa */}
               <div className="inline-flex rounded-xl bg-slate-100 p-0.5 border border-slate-200 text-[11px] font-bold">
                 {(["AMBAS", "NFA", "BIO"] as const).map((emp) => (
@@ -516,6 +554,9 @@ function AuthenticatedApp() {
               catalogs={catalogs}
               empresaFilter={empresaFilter}
               cultivoFilter={cultivoFilter}
+              requestedSubTab={requestedSubTab}
+              navNonce={navNonce}
+              onQuickJump={handleQuickJump}
             />
           )}
           {activeDept === "produccion" && (
@@ -523,6 +564,8 @@ function AuthenticatedApp() {
               session={session}
               empresaFilter={empresaFilter}
               cultivoFilter={cultivoFilter}
+              requestedSubTab={requestedSubTab}
+              navNonce={navNonce}
             />
           )}
           {activeDept === "cosecha" && (
@@ -536,17 +579,32 @@ function AuthenticatedApp() {
               onOutboxUpdated={reloadLocalState}
               empresaFilter={empresaFilter}
               cultivoFilter={cultivoFilter}
+              requestedSubTab={requestedSubTab}
+              navNonce={navNonce}
             />
           )}
-          {activeDept === "rh" && <RhRecruitmentView session={session} />}
+          {activeDept === "rh" && (
+            <RhRecruitmentView
+              session={session}
+              requestedSubTab={requestedSubTab}
+              navNonce={navNonce}
+            />
+          )}
           {activeDept === "config" && (
             <ConfiguracionCalidadView
               session={session}
               empresaFilter={empresaFilter}
               cultivoFilter={cultivoFilter}
+              requestedSubTab={requestedSubTab}
+              navNonce={navNonce}
             />
           )}
         </main>
+        <QuickNavModal
+          open={quickNavOpen}
+          onClose={() => setQuickNavOpen(false)}
+          onSelect={handleQuickNavSelect}
+        />
       </div>
 
       {/* Navegación Inferior Móvil / Tablet */}
