@@ -176,6 +176,27 @@
     .wa-float:hover { background: #1ebe5d; transform: translateY(-2px); }
     .wa-icon { width: 20px; height: 20px; flex-shrink: 0; fill: currentColor; }
 
+    .faq-list { max-width: 820px; margin: 0 auto; display: grid; gap: 12px; }
+    .faq-item {
+      background: var(--white); border: 1px solid var(--border);
+      border-radius: 16px; padding: 16px 20px;
+    }
+    .faq-item summary {
+      font-weight: 800; font-size: 15px; color: var(--ink);
+      cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    .faq-item summary::-webkit-details-marker { display: none; }
+    .faq-item summary::after { content: "+"; font-size: 20px; color: var(--primary); font-weight: 900; }
+    .faq-item[open] summary::after { content: "−"; }
+    .faq-item p { margin-top: 10px; font-size: 14px; color: var(--muted); }
+
+    dialog.privacy-modal {
+      margin: auto; max-width: 640px; width: calc(100% - 32px);
+      border: 1px solid var(--border); border-radius: 20px; padding: 26px;
+      box-shadow: 0 24px 60px -12px rgba(15,23,42,.4);
+    }
+    dialog.privacy-modal::backdrop { background: rgba(15,23,42,.55); backdrop-filter: blur(3px); }
+
     @media (max-width: 900px) {
       .hero-grid, .grid-3, .grid-2, .recruit-box { grid-template-columns: 1fr; }
       .nav-links { display: none; }
@@ -212,8 +233,10 @@
       <nav class="nav-links">
         <a href="#nosotros">Nosotros</a>
         <a href="#cultivos">Cultivos</a>
+        <a href="#sustentabilidad">Sustentabilidad</a>
         <a href="#calidad">Calidad</a>
         <a href="#empleo">Trabaja con Nosotros</a>
+        <a href="#faq">Preguntas</a>
         <a href="#contacto">Contacto</a>
       </nav>
       <a id="cta-header" href="/reclutamiento?origen=WEB_BIO&empresa=BIO" class="btn btn-primary">
@@ -323,7 +346,34 @@
     </div>
   </section>
 
-  <section id="calidad">
+  <section id="sustentabilidad">
+    <div class="container">
+      <div class="section-title">
+        <span class="eyebrow">Sustentabilidad y Comunidad</span>
+        <h2>Cuidamos el Agua, el Entorno y a Nuestra Gente</h2>
+        <p>Nuestra agricultura protegida combina eficiencia hídrica, respeto ambiental y generación de empleo formal en el Valle del Mezquital.</p>
+      </div>
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-icon">💧</div>
+          <h3>Uso Eficiente del Agua</h3>
+          <p>Riego tecnificado en sustrato con monitoreo diario de conductividad y pH para optimizar cada gota de agua tratada.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">🐝</div>
+          <h3>Polinización y Manejo Responsable</h3>
+          <p>Prácticas agrícolas alineadas a SENASICA y PrimusGFS, respetando intervalos de seguridad y biodiversidad del cultivo.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">🏘️</div>
+          <h3>Impacto en Hidalgo</h3>
+          <p>Capacitación continua, seguridad e higiene en invernadero y oportunidades de crecimiento para familias locales y foráneas.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="calidad" class="section-alt">
     <div class="container">
       <div class="section-title">
         <span class="eyebrow">Certificaciones y Buenas Prácticas</span>
@@ -383,7 +433,35 @@
     </div>
   </section>
 
-  <section id="contacto">
+  <section id="faq">
+    <div class="container">
+      <div class="section-title">
+        <span class="eyebrow">Preguntas Frecuentes · Recursos Humanos</span>
+        <h2>Resuelve tus Dudas Antes de Postularte</h2>
+        <p>Todo lo que necesitas saber para iniciar tu proceso de ingreso de forma rápida y sin intermediarios.</p>
+      </div>
+      <div class="faq-list">
+        <details class="faq-item" open>
+          <summary>¿Qué documentos necesito para mi contratación?</summary>
+          <p>Identificación oficial vigente (INE), CURP actualizada, Número de Seguridad Social (NSS), comprobante de domicilio reciente y acta de nacimiento. Puedes iniciar tu registro en línea solo con tu CURP y teléfono.</p>
+        </details>
+        <details class="faq-item">
+          <summary>¿Qué día se paga y cómo se registra mi cosecha?</summary>
+          <p>El pago es semanal y puntual cada lunes. En campo validas tu cosecha directamente con tu firma personal (NIP de 4 dígitos) para total transparencia en tus entregas.</p>
+        </details>
+        <details class="faq-item">
+          <summary>¿Cuentan con transporte o alojamiento (villas) para foráneos?</summary>
+          <p>Sí, contamos con rutas de transporte y villas con servicio de comedor para personal foráneo (sujeto a disponibilidad de temporada y vacante). Indícalo en tu solicitud en línea.</p>
+        </details>
+        <details class="faq-item">
+          <summary>¿Cómo sé si mi solicitud llegó a Recursos Humanos?</summary>
+          <p>Al terminar el formulario en línea recibirás tu folio de confirmación en pantalla. Nuestro equipo de RH se pondrá en contacto contigo vía WhatsApp o llamada desde el 772 128 7242.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section id="contacto" class="section-alt">
     <div class="container">
       <div class="section-title">
         <span class="eyebrow">Contacto Oficial</span>
@@ -460,10 +538,26 @@
         <img src="/brand/logo-bio.png" alt="BIOrgánicos Saludables" />
       </div>
       <div>
-        <strong>Bio-Orgánicos Saludables, S.A. de C.V.</strong> · Actopan, Hidalgo · © 2026–2027 Todos los derechos reservados.
+        <strong>Bio-Orgánicos Saludables, S.A. de C.V.</strong> · Actopan, Hidalgo · © 2026–2027 Todos los derechos reservados ·
+        <button type="button" onclick="document.getElementById('modal-privacidad').showModal()" style="background:none;border:none;color:#86efac;font-weight:700;cursor:pointer;text-decoration:underline;">
+          Aviso de Privacidad
+        </button>
       </div>
     </div>
   </footer>
+
+  <dialog id="modal-privacidad" class="privacy-modal">
+    <h3 style="color:var(--primary);margin-bottom:10px;">Aviso de Privacidad Integral</h3>
+    <p style="font-size:13px;color:var(--muted);margin-bottom:10px;">
+      <strong>Bio-Orgánicos Saludables, S.A. de C.V.</strong>, con domicilio en Rancho El Tablón Km. 3.5, Camino Boxaxni y Camino Caxuxi, Col. Cañada Chica, C.P. 42500, Actopan, Hidalgo, es responsable del tratamiento de los datos personales que nos proporcione (nombre, CURP, teléfono, domicilio y documentación laboral) conforme a la Ley Federal de Protección de Datos Personales en Posesión de los Particulares (LFPDPPP).
+    </p>
+    <p style="font-size:13px;color:var(--muted);margin-bottom:14px;">
+      Sus datos serán utilizados exclusivamente para procesos de reclutamiento, selección, contratación, integración de expediente laboral y cumplimiento de obligaciones ante IMSS y autoridades aplicables. Para ejercer sus derechos ARCO escriba a <strong>rh@bosmexico.com</strong>.
+    </p>
+    <button type="button" onclick="document.getElementById('modal-privacidad').close()" class="btn btn-primary" style="padding:9px 18px;font-size:13px;">
+      Entendido
+    </button>
+  </dialog>
 
   <a
     href="https://wa.me/527721287242?text=Hola%20RH%20de%20BIOrg%C3%A1nicos%20Saludables%2C%20me%20interesa%20postularme."
