@@ -476,6 +476,37 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
     }
   };
 
+  const [syncingBuzon, setSyncingBuzon] = useState(false);
+
+  const handleSyncBuzonWeb = async () => {
+    setSyncingBuzon(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      const res = await apiRequest<{
+        descargadas: number;
+        pendientes_restantes: number;
+        mensaje: string;
+        errores?: string[];
+      }>("/api/v1/rh/buzon/sincronizar", {
+        method: "POST",
+        token: session.access_token,
+      });
+      if (res.errores && res.errores.length > 0 && res.descargadas === 0) {
+        setErr(res.mensaje);
+      } else {
+        setMsg(res.mensaje);
+      }
+      if (res.descargadas > 0) {
+        await loadPipeline();
+      }
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Error sincronizando Buzón Web 24/7.");
+    } finally {
+      setSyncingBuzon(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
@@ -484,16 +515,27 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
             <Users className="w-5 h-5 text-emerald-700" />
             RH, Reclutamiento QR y Plantillas Documentales
           </h2>
-          <p className="text-xs text-slate-500">
-            Landing pública:{" "}
-            <a
-              href="/reclutamiento?origen=QR_OFICINA"
-              target="_blank"
-              rel="noreferrer"
-              className="text-emerald-700 font-bold underline"
+          <p className="text-xs text-slate-500 flex flex-wrap items-center gap-2 mt-0.5">
+            <span>
+              Portal 24/7:{" "}
+              <a
+                href="https://nfamexico.com/reclutamiento/"
+                target="_blank"
+                rel="noreferrer"
+                className="text-emerald-700 font-bold underline"
+              >
+                nfamexico.com/reclutamiento
+              </a>
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleSyncBuzonWeb()}
+              disabled={syncingBuzon}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100 font-bold text-[11px] disabled:opacity-60"
             >
-              /reclutamiento?origen=QR_OFICINA
-            </a>
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingBuzon ? "animate-spin" : ""}`} />
+              {syncingBuzon ? "Sincronizando..." : "Sincronizar Buzón 24/7"}
+            </button>
           </p>
         </div>
 

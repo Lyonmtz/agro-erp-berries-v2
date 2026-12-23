@@ -1,3 +1,5 @@
+import asyncio
+from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal
 import json
@@ -45,7 +47,25 @@ from app.modules.trasplante_recepcion.router import router as trasplante_router
 from app.services.pagos_service import MotorPagosCampo
 from app.services.psicometria_service import MotorPsicometrico
 
-app = FastAPI(title=settings.app_name, version=settings.app_version)
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    from app.modules.rh_reclutamiento.buzon_sync import buzon_background_loop
+
+    task = None
+    if settings.rh_buzon_url and settings.rh_buzon_secret:
+        task = asyncio.create_task(buzon_background_loop())
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+
+app = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=_lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,

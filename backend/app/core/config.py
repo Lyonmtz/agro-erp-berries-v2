@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     secret_key: str = "DevSecretKey_Berries_2026"
     cors_origins: str = "*"
 
+    # Buzon Web 24/7 de Reclutamiento (cPanel store-and-forward)
+    rh_buzon_url: Optional[str] = None
+    rh_buzon_secret: Optional[str] = None
+    rh_buzon_sync_interval_seconds: int = 120
+
     # Integracion Merqry (ERP central externo: estrictamente SOLO LECTURA por defecto)
     merqry_readonly_mode: bool = True
     merqry_mysql_host: Optional[str] = None

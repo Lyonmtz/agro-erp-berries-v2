@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Solicitud de Empleo | Natural Fruits of America &amp; Bio-Orgánicos Saludables</title>
+  <meta name="description" content="Postúlate en línea para formar parte de Natural Fruits of America y Bio-Orgánicos Saludables en Actopan, Hidalgo." />
+  <style>
+    :root {
+      --bg: #f6f8f7;
+      --card: #ffffff;
+      --ink: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --primary: #14532d;
+      --primary-hover: #166534;
+      --accent: #be123c;
+      --ok: #15803d;
+      --err: #b91c1c;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: linear-gradient(180deg, #eef4f0 0%, var(--bg) 280px);
+      color: var(--ink);
+      line-height: 1.5;
+      padding-bottom: 48px;
+    }
+    .topbar {
+      background: #ffffff;
+      border-bottom: 1px solid var(--border);
+      padding: 14px 20px;
+      position: sticky; top: 0; z-index: 20;
+    }
+    .topbar-inner {
+      max-width: 920px; margin: 0 auto;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    }
+    .brands { display: flex; align-items: center; gap: 14px; }
+    .brands img { height: 34px; width: auto; object-fit: contain; }
+    .brands .sep { width: 1px; height: 26px; background: var(--border); }
+    .wa-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: #25D366; color: #fff; text-decoration: none;
+      font-weight: 700; font-size: 13px; padding: 8px 14px; border-radius: 999px;
+    }
+    .wrap { max-width: 920px; margin: 24px auto 0; padding: 0 16px; }
+    .hero {
+      background: linear-gradient(125deg, #052e16 0%, #14532d 55%, #881337 100%);
+      color: #fff; border-radius: 22px; padding: 28px 26px; margin-bottom: 20px;
+      box-shadow: 0 20px 40px -24px rgba(15,23,42,.45);
+    }
+    .hero .tag {
+      display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .08em;
+      text-transform: uppercase; background: rgba(255,255,255,.15);
+      padding: 5px 12px; border-radius: 999px; margin-bottom: 10px;
+    }
+    .hero h1 { font-size: clamp(22px, 3.6vw, 30px); line-height: 1.15; margin-bottom: 8px; }
+    .hero p { font-size: 14px; color: #e2f5e9; max-width: 680px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 20px;
+      padding: 24px; margin-bottom: 18px;
+      box-shadow: 0 10px 26px -18px rgba(15,23,42,.18);
+    }
+    .card h2 { font-size: 17px; margin-bottom: 14px; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+    .step-badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 24px; height: 24px; border-radius: 999px; background: var(--primary); color: #fff;
+      font-size: 12px; font-weight: 800;
+    }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .full { grid-column: 1 / -1; }
+    label { display: block; font-size: 13px; font-weight: 700; color: #334155; margin-bottom: 5px; }
+    label span.req { color: var(--accent); }
+    input[type="text"], input[type="tel"], input[type="email"], input[type="number"], select, textarea {
+      width: 100%; padding: 11px 13px; border: 1.5px solid #cbd5e1; border-radius: 12px;
+      font-size: 14px; color: var(--ink); background: #fff; transition: border-color .15s;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); }
+    .upper { text-transform: uppercase; }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .puesto-box {
+      background: #f8fafc; border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px; margin-top: 12px; font-size: 13px; color: #334155;
+    }
+    .puesto-box strong { color: var(--ink); }
+    .checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 6px; }
+    .check-card {
+      display: flex; align-items: flex-start; gap: 10px; padding: 12px;
+      border: 1.5px solid var(--border); border-radius: 12px; cursor: pointer; background: #fff;
+    }
+    .check-card input { margin-top: 3px; width: 17px; height: 17px; accent-color: var(--primary); }
+    .check-card span { font-size: 13px; color: var(--ink); font-weight: 600; }
+    .check-card small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+    .alert {
+      padding: 13px 16px; border-radius: 12px; font-size: 14px; font-weight: 600;
+      margin-bottom: 14px; display: none;
+    }
+    .alert.err { background: #fef2f2; color: var(--err); border: 1px solid #fecaca; display: block; }
+    .alert.ok { background: #f0fdf4; color: var(--ok); border: 1px solid #bbf7d0; display: block; }
+    .btn-submit {
+      width: 100%; padding: 15px 22px; border: none; border-radius: 14px;
+      background: var(--primary); color: #fff; font-size: 16px; font-weight: 800;
+      cursor: pointer; transition: background .2s;
+    }
+    .btn-submit:hover { background: var(--primary-hover); }
+    .btn-submit:disabled { opacity: .6; cursor: not-allowed; }
+    .success-box {
+      display: none; text-align: center; padding: 28px 20px;
+      background: #f0fdf4; border: 2px solid #86efac; border-radius: 20px;
+    }
+    .folio-pill {
+      display: inline-block; font-size: 24px; font-weight: 900; letter-spacing: .04em;
+      background: #fff; color: var(--primary); border: 2px dashed var(--primary);
+      padding: 10px 22px; border-radius: 14px; margin: 14px 0;
+    }
+    .lookup-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .lookup-row input { flex: 1; min-width: 200px; }
+    .btn-sec {
+      padding: 11px 18px; border-radius: 12px; border: 1.5px solid var(--primary);
+      background: #fff; color: var(--primary); font-weight: 700; cursor: pointer;
+    }
+    .footer { text-align: center; font-size: 12px; color: var(--muted); margin-top: 22px; }
+    @media (max-width: 680px) {
+      .grid, .grid-3, .checks { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brands">
+        <img src="/brand/logo-nfa.png" alt="Natural Fruits of America" onerror="this.style.display='none'" />
+        <div class="sep"></div>
+        <img src="https://bosmexico.com/brand/logo-bio.png" alt="Bio-Orgánicos Saludables" onerror="this.style.display='none'" />
+      </div>
+      <a class="wa-chip" href="https://wa.me/527721287242?text=Hola%20RH%2C%20quiero%20informaci%C3%B3n%20sobre%20vacantes" target="_blank" rel="noopener">
+        WhatsApp RH: 772 128 7242
+      </a>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div class="tag">Actopan, Hidalgo · Registro en línea 24/7</div>
+      <h1>Solicitud de Empleo</h1>
+      <p>
+        Completa tus datos para integrarte a nuestros equipos de <strong>Natural Fruits of America</strong>
+        y <strong>Bio-Orgánicos Saludables</strong>. Recibimos talento local y familias de todo México.
+      </p>
+    </section>
+
+    <div id="successBox" class="success-box">
+      <h2 style="justify-content:center; color:#15803d; font-size:22px;">¡Solicitud recibida con éxito!</h2>
+      <p style="color:#166534; margin-top:6px;">Guarda tu folio de seguimiento:</p>
+      <div id="folioOut" class="folio-pill">SOL-2026-0000</div>
+      <p id="successMsg" style="color:#334155; max-width:520px; margin:0 auto 18px; font-size:14px;"></p>
+      <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+        <a id="waConfirm" class="wa-chip" href="#" target="_blank" rel="noopener">Enviar mi folio por WhatsApp a RH</a>
+        <button type="button" class="btn-sec" onclick="window.location.reload()">Registrar otra solicitud</button>
+      </div>
+    </div>
+
+    <form id="solicitudForm">
+      <div id="formAlert" class="alert"></div>
+
+      <!-- Paso 1: Vacante -->
+      <section class="card">
+        <h2><span class="step-badge">1</span> Empresa y puesto de interés</h2>
+        <div class="grid">
+          <div>
+            <label for="empresa_preferida">Empresa de preferencia <span class="req">*</span></label>
+            <select id="empresa_preferida" name="empresa_preferida" required>
+              <option value="AMBAS">Ambas empresas (NFA y Bio-Orgánicos)</option>
+              <option value="NFA">Natural Fruits of America (Frambuesa / Fresa)</option>
+              <option value="BIO">Bio-Orgánicos Saludables (Arándano)</option>
+            </select>
+          </div>
+          <div>
+            <label for="area_interes">Área de interés <span class="req">*</span></label>
+            <select id="area_interes" name="area_interes" required>
+              <option value="COSECHA">Cosecha y Empaque</option>
+              <option value="PRODUCCION">Producción e Invernaderos</option>
+              <option value="MANTENIMIENTO">Mantenimiento y Transporte</option>
+              <option value="ADMINISTRATIVO">Administrativo, Inocuidad y Almacén</option>
+            </select>
+          </div>
+          <div class="full">
+            <label for="puesto_id">Puesto vacante <span class="req">*</span></label>
+            <select id="puesto_id" name="puesto_id" required>
+              <option value="">Cargando vacantes disponibles...</option>
+            </select>
+            <div id="puestoDetalle" class="puesto-box" style="display:none;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Paso 2: Datos personales -->
+      <section class="card">
+        <h2><span class="step-badge">2</span> Datos personales</h2>
+        <div class="grid-3">
+          <div>
+            <label for="nombre">Nombre(s) <span class="req">*</span></label>
+            <input id="nombre" class="upper" type="text" required minlength="2" maxlength="80" placeholder="Ej. JUAN CARLOS" />
+          </div>
+          <div>
+            <label for="apellido_paterno">Apellido paterno <span class="req">*</span></label>
+            <input id="apellido_paterno" class="upper" type="text" required minlength="2" maxlength="60" placeholder="Ej. PÉREZ" />
+          </div>
+          <div>
+            <label for="apellido_materno">Apellido materno</label>
+            <input id="apellido_materno" class="upper" type="text" maxlength="60" placeholder="Ej. LÓPEZ" />
+          </div>
+        </div>
+        <div class="grid" style="margin-top:14px;">
+          <div>
+            <label for="curp">CURP (18 caracteres) <span class="req">*</span></label>
+            <input id="curp" class="upper" type="text" required minlength="18" maxlength="18" placeholder="Ej. PELJ950510HHGRZN01" />
+            <div class="hint">Nos permite identificar tu registro y evitar duplicados.</div>
+          </div>
+          <div>
+            <label for="telefono">WhatsApp / Teléfono (10 dígitos) <span class="req">*</span></label>
+            <input id="telefono" type="tel" required minlength="7" maxlength="20" placeholder="Ej. 7721234567" />
+          </div>
+          <div>
+            <label for="municipio">Municipio / Ciudad de origen <span class="req">*</span></label>
+            <input id="municipio" type="text" required value="Actopan" maxlength="100" placeholder="Ej. Actopan, Hidalgo" />
+          </div>
+          <div>
+            <label for="edad">Edad (años)</label>
+            <input id="edad" type="number" min="18" max="75" placeholder="Ej. 28" />
+          </div>
+          <div>
+            <label for="escolaridad">Escolaridad</label>
+            <select id="escolaridad">
+              <option value="PRIMARIA">Primaria</option>
+              <option value="SECUNDARIA" selected>Secundaria</option>
+              <option value="PREPARATORIA">Preparatoria / Bachillerato</option>
+              <option value="TECNICO">Carrera técnica</option>
+              <option value="LICENCIATURA">Licenciatura / Ingeniería</option>
+            </select>
+          </div>
+          <div>
+            <label for="email">Correo electrónico (opcional)</label>
+            <input id="email" type="email" maxlength="120" placeholder="correo@ejemplo.com" />
+          </div>
+        </div>
+      </section>
+
+      <!-- Paso 3: Experiencia y apoyo -->
+      <section class="card">
+        <h2><span class="step-badge">3</span> Experiencia y logística</h2>
+        <div class="grid">
+          <div>
+            <label for="disponibilidad">Disponibilidad para iniciar</label>
+            <select id="disponibilidad">
+              <option value="INMEDIATA">Inmediata</option>
+              <option value="EN_1_SEMANA">En 1 semana</option>
+              <option value="EN_15_DIAS">En 15 días</option>
+              <option value="PROXIMA_TEMPORADA">Próxima temporada</option>
+            </select>
+          </div>
+          <div>
+            <label for="experiencia_berries">Experiencia previa en campo / berries</label>
+            <input id="experiencia_berries" type="text" maxlength="200" placeholder="Ej. 2 años en corte de frambuesa o sin experiencia" />
+          </div>
+          <div class="full">
+            <div class="checks">
+              <label class="check-card">
+                <input id="requiere_villas" type="checkbox" />
+                <div>
+                  <span>Requiero alojamiento (foráneo)</span>
+                  <small>Vengo de otro estado o municipio lejano.</small>
+                </div>
+              </label>
+              <label class="check-card">
+                <input id="requiere_transporte" type="checkbox" />
+                <div>
+                  <span>Requiero apoyo de transporte</span>
+                  <small>Traslado desde comunidades cercanas a Actopan.</small>
+                </div>
+              </label>
+            </div>
+          </div>
+          <div class="full">
+            <label for="observaciones">Comentarios adicionales (opcional)</label>
+            <textarea id="observaciones" rows="2" placeholder="Ej. Disponibilidad de horario, experiencia con equipo o grupo familiar..."></textarea>
+          </div>
+        </div>
+
+        <label class="check-card" style="margin-top:14px; background:#f8fafc;">
+          <input id="acepta_privacidad" type="checkbox" checked required />
+          <div>
+            <span>Acepto el Aviso de Privacidad (LFPDPPP) <span class="req">*</span></span>
+            <small>Autorizo el uso de mis datos personales únicamente para fines de reclutamiento y selección en Natural Fruits of America y Bio-Orgánicos Saludables.</small>
+          </div>
+        </label>
+
+        <div style="margin-top:18px;">
+          <button id="btnSubmit" type="submit" class="btn-submit">Enviar solicitud de empleo</button>
+        </div>
+      </section>
+    </form>
+
+    <!-- Consulta de folio -->
+    <section class="card">
+      <h2>¿Ya enviaste tu solicitud? Consulta tu folio</h2>
+      <div class="lookup-row">
+        <input id="lookupFolio" class="upper" type="text" placeholder="Ej. SOL-2026-1002 o WEB-2026-..." />
+        <button id="btnLookup" type="button" class="btn-sec">Consultar estatus</button>
+      </div>
+      <div id="lookupOut" class="hint" style="margin-top:10px; font-size:13px;"></div>
+    </section>
+
+    <div class="footer">
+      Rancho El Tablón Km. 3.5, Camino Boxaxni y Camino Caxuxi, Actopan, Hidalgo · Atención RH: 772 128 7242 · rh@nfamexico.com / rh@bosmexico.com
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const qs = new URLSearchParams(window.location.search);
+      const origenParam = (qs.get("origen") || "WEB_NFA").toUpperCase();
+      const empParam = (qs.get("empresa") || "").toUpperCase();
+      const areaParam = (qs.get("area") || "").toUpperCase();
+
+      const empEl = document.getElementById("empresa_preferida");
+      const areaEl = document.getElementById("area_interes");
+      const puestoEl = document.getElementById("puesto_id");
+      const detalleEl = document.getElementById("puestoDetalle");
+      const alertEl = document.getElementById("formAlert");
+      const btnSubmit = document.getElementById("btnSubmit");
+      const formEl = document.getElementById("solicitudForm");
+      const successBox = document.getElementById("successBox");
+
+      if (["NFA", "BIO", "AMBAS"].includes(empParam)) empEl.value = empParam;
+      if (["COSECHA", "PRODUCCION", "MANTENIMIENTO", "ADMINISTRATIVO"].includes(areaParam)) areaEl.value = areaParam;
+
+      let vacantes = [];
+
+      function showError(msg) {
+        alertEl.className = "alert err";
+        alertEl.textContent = msg;
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      function clearAlert() {
+        alertEl.className = "alert";
+        alertEl.textContent = "";
+      }
+
+      function renderPuestos() {
+        const area = areaEl.value;
+        const filtradas = vacantes.filter(v => v.area_funcional === area);
+        puestoEl.innerHTML = "";
+        if (!filtradas.length) {
+          puestoEl.innerHTML = '<option value="">Sin vacantes en esta área</option>';
+          detalleEl.style.display = "none";
+          return;
+        }
+        filtradas.forEach(v => {
+          const opt = document.createElement("option");
+          opt.value = String(v.id);
+          opt.textContent = v.nombre;
+          puestoEl.appendChild(opt);
+        });
+        renderDetalle();
+      }
+
+      function renderDetalle() {
+        const id = Number(puestoEl.value);
+        const v = vacantes.find(x => Number(x.id) === id);
+        if (!v) {
+          detalleEl.style.display = "none";
+          return;
+        }
+        detalleEl.style.display = "block";
+        detalleEl.innerHTML =
+          "<strong>Actividades principales:</strong> " + (v.responsabilidades || "") +
+          "<br/><strong>Requisitos:</strong> " + (v.requisitos || "");
+      }
+
+      areaEl.addEventListener("change", renderPuestos);
+      puestoEl.addEventListener("change", renderDetalle);
+
+      fetch("./api.php?action=vacantes")
+        .then(r => r.json())
+        .then(data => {
+          vacantes = Array.isArray(data.vacantes) ? data.vacantes : [];
+          renderPuestos();
+        })
+        .catch(() => {
+          puestoEl.innerHTML = '<option value="">No se pudieron cargar las vacantes</option>';
+        });
+
+      formEl.addEventListener("submit", async function (e) {
+        e.preventDefault();
+        clearAlert();
+
+        const norm = s => (s || "").trim().replace(/\s+/g, " ").toUpperCase();
+        const nombre = norm(document.getElementById("nombre").value);
+        const apPat = norm(document.getElementById("apellido_paterno").value);
+        const apMat = norm(document.getElementById("apellido_materno").value);
+        const curp = (document.getElementById("curp").value || "").replace(/\s+/g, "").toUpperCase();
+        const tel = (document.getElementById("telefono").value || "").trim();
+
+        if (nombre.length < 2 || apPat.length < 2) {
+          return showError("Captura tu Nombre(s) y Apellido paterno por separado.");
+        }
+        if (!/^[A-Z]{4}\d{6}[HM][A-Z]{5}[0-9A-Z]\d$/.test(curp)) {
+          return showError("CURP inválida. Verifica que tenga exactamente 18 caracteres (ej. PELJ950510HHGRZN01).");
+        }
+        if (!puestoEl.value) {
+          return showError("Selecciona un puesto vacante.");
+        }
+
+        const selPuesto = vacantes.find(v => Number(v.id) === Number(puestoEl.value));
+        const edadVal = document.getElementById("edad").value;
+
+        const payload = {
+          nombre: nombre,
+          apellido_paterno: apPat,
+          apellido_materno: apMat || undefined,
+          nombre_completo: [nombre, apPat, apMat].filter(Boolean).join(" "),
+          curp: curp,
+          telefono: tel,
+          telefono_whatsapp: tel,
+          municipio: document.getElementById("municipio").value.trim() || "Actopan",
+          localidad: document.getElementById("municipio").value.trim() || "Actopan",
+          edad: edadVal ? Number(edadVal) : undefined,
+          escolaridad: document.getElementById("escolaridad").value,
+          email: document.getElementById("email").value.trim() || undefined,
+          empresa_preferida: empEl.value,
+          area_interes: areaEl.value,
+          puesto_id: Number(puestoEl.value),
+          _puesto_nombre: selPuesto ? selPuesto.nombre : "Vacante seleccionada",
+          canal_origen: origenParam,
+          disponibilidad: document.getElementById("disponibilidad").value,
+          experiencia_berries: document.getElementById("experiencia_berries").value.trim() || undefined,
+          requiere_villas: document.getElementById("requiere_villas").checked,
+          requiere_transporte: document.getElementById("requiere_transporte").checked,
+          observaciones: document.getElementById("observaciones").value.trim() || undefined,
+          perfil_evaluacion_json: {
+            nombre: nombre,
+            apellido_paterno: apPat,
+            apellido_materno: apMat || null,
+            acepta_aviso_privacidad: document.getElementById("acepta_privacidad").checked,
+          },
+        };
+
+        btnSubmit.disabled = true;
+        btnSubmit.textContent = "Enviando solicitud...";
+
+        try {
+          const resp = await fetch("./api.php?action=submit&origen=" + encodeURIComponent(origenParam), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const data = await resp.json();
+          if (!resp.ok) {
+            throw new Error(data.detail || "No se pudo registrar la solicitud.");
+          }
+          formEl.style.display = "none";
+          successBox.style.display = "block";
+          document.getElementById("folioOut").textContent = data.folio || "RECIBIDA";
+          document.getElementById("successMsg").textContent =
+            data.mensaje || "Tu solicitud fue registrada correctamente. RH se pondrá en contacto contigo por WhatsApp.";
+          const waText = encodeURIComponent(
+            "Hola RH, acabo de enviar mi solicitud en línea. Mi folio es " + (data.folio || "") + " (" + payload.nombre_completo + ")."
+          );
+          document.getElementById("waConfirm").href = "https://wa.me/527721287242?text=" + waText;
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        } catch (err) {
+          showError(err.message || "Error de conexión. Intenta nuevamente.");
+        } finally {
+          btnSubmit.disabled = false;
+          btnSubmit.textContent = "Enviar solicitud de empleo";
+        }
+      });
+
+      document.getElementById("btnLookup").addEventListener("click", async function () {
+        const folio = (document.getElementById("lookupFolio").value || "").trim().toUpperCase();
+        const out = document.getElementById("lookupOut");
+        if (!folio) return;
+        out.textContent = "Consultando...";
+        try {
+          const r = await fetch("./api.php?action=status&folio=" + encodeURIComponent(folio));
+          const d = await r.json();
+          if (!r.ok) {
+            out.style.color = "#b91c1c";
+            out.textContent = d.detail || "Folio no encontrado.";
+            return;
+          }
+          out.style.color = "#15803d";
+          out.textContent = "Folio " + d.folio + " · Estatus: " + d.estado + (d.puesto_nombre ? " · Puesto: " + d.puesto_nombre : "");
+        } catch {
+          out.style.color = "#b91c1c";
+          out.textContent = "No se pudo consultar en este momento.";
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

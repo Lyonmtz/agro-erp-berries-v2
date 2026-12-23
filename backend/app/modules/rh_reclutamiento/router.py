@@ -2756,3 +2756,33 @@ async def registrar_goce_vacaciones(
     )
     await db.commit()
     return updated
+
+
+@rh_router.get("/buzon/estado")
+async def obtener_estado_buzon_web(
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.ver", min_level=1)),
+):
+    from app.modules.rh_reclutamiento.buzon_sync import get_buzon_sync_status
+
+    return get_buzon_sync_status()
+
+
+@rh_router.post("/buzon/sincronizar")
+async def sincronizar_buzon_web_manual(
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.modules.rh_reclutamiento.buzon_sync import sincronizar_buzon_web
+
+    res = await sincronizar_buzon_web(db)
+    await registrar_auditoria(
+        db,
+        actor,
+        modulo="rh_reclutamiento",
+        accion="SINCRONIZAR_BUZON_WEB_24_7",
+        tipo_entidad="buzon_web_reclutamiento",
+        id_entidad="cpanel",
+        datos_despues=res,
+    )
+    await db.commit()
+    return res

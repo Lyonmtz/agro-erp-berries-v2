@@ -83,6 +83,9 @@ services:
       MERQRY_READONLY_MODE: "true"
       MERQRY_WRITE_ENABLED: "false"
       MERQRY_WRITE_MODE: "DISABLED"
+      RH_BUZON_URL: ${RH_BUZON_URL:-}
+      RH_BUZON_SECRET: ${RH_BUZON_SECRET:-}
+      RH_BUZON_SYNC_INTERVAL_SECONDS: ${RH_BUZON_SYNC_INTERVAL_SECONDS:-120}
       TZ: ${TZ:-America/Mexico_City}
     volumes:
       - ./backend:/app
