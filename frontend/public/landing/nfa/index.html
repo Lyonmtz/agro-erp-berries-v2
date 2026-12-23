@@ -58,9 +58,11 @@
     .btn-whatsapp:hover { background: #15803d; }
 
     .hero {
-      background: radial-gradient(circle at 82% 22%, #881337 0%, #064e3b 52%, #022c22 100%);
+      background:
+        linear-gradient(105deg, rgba(2,44,34,0.88) 0%, rgba(6,78,59,0.72) 52%, rgba(136,19,55,0.62) 100%),
+        url('/landing/invernaderos-rancho.jpg') center/cover no-repeat;
       color: var(--white);
-      padding: 76px 0 84px;
+      padding: 82px 0 88px;
     }
     .hero-grid {
       display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 40px; align-items: center;
@@ -253,6 +255,9 @@
         <span class="eyebrow">Quiénes Somos</span>
         <h2>Agroindustria Moderna, Transparente y Enfocada en Calidad</h2>
         <p>Operamos módulos de invernadero en Actopan, Hidalgo con sistemas de fertirrigación automatizada, trazabilidad por caja y desarrollo continuo de nuestro equipo humano.</p>
+      </div>
+      <div style="margin-bottom:32px;border-radius:22px;overflow:hidden;border:1px solid var(--border);box-shadow:0 16px 36px -14px rgba(15,23,42,.22);">
+        <img src="/landing/invernaderos-rancho.jpg" alt="Vista aérea de invernaderos en Rancho El Tablón, Actopan, Hidalgo" style="width:100%;max-height:380px;object-fit:cover;display:block;" />
       </div>
       <div class="grid-3">
         <div class="card">
