@@ -534,6 +534,46 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
     setCodigoCamion(`CAM-${todayIso.replace(/-/g, "")}-${Math.floor(10 + Math.random() * 89)}`);
   };
 
+  const handleRegistrarSobranteModulo = async () => {
+    if (cajasExp <= 0) {
+      setFeedback({
+        kind: "err",
+        text: "Captura al menos 1 caja en 'Cajas Exportación' para registrarla en la cuenta SOBRANTE_MODULO.",
+      });
+      return;
+    }
+    try {
+      setSubmitting(true);
+      setFeedback(null);
+      const res = await apiRequest<{ codigo_trazabilidad: string; modulo: string; cajas_exportacion: number }>(
+        "/api/v1/cosecha-2027/sobrante-modulo",
+        {
+          method: "POST",
+          token: session.access_token,
+          body: {
+            lote_id: loteId,
+            fecha: todayIso,
+            cajas_exportacion: cajasExp,
+            cajas_nacional: cajasNac,
+            cajas_merma_rezaga: cajasMerma,
+          },
+        }
+      );
+      setFeedback({
+        kind: "ok",
+        text: `SOBRANTE_MODULO registrado (${res.cajas_exportacion} cajas en ${res.modulo} · folio ${res.codigo_trazabilidad}). Nunca acreditado a un cosechador.`,
+      });
+      setCajasExp(0);
+      setClamsSueltos(0);
+      setCajasNac(0);
+      setCajasMerma(0);
+    } catch (e: any) {
+      setFeedback({ kind: "err", text: e?.message || "No se pudo registrar SOBRANTE_MODULO." });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleCierreTecnicoUnidad = async () => {
     if (!activeWorker) {
       setFeedback({ kind: "err", text: "Selecciona el Supervisor o responsable que firma el Cierre con su NIP." });
@@ -987,6 +1027,15 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
                 title="Poner todos los contadores en cero"
               >
                 Limpiar a 0
+              </button>
+              <button
+                type="button"
+                onClick={handleRegistrarSobranteModulo}
+                disabled={submitting}
+                className="min-h-[42px] text-xs px-3 rounded-xl border-2 border-indigo-400 bg-indigo-50 hover:bg-indigo-100 text-indigo-950 font-extrabold touch-manipulation"
+                title="Registrar cajas armadas con clams sueltos/sobrantes de línea en la cuenta del sistema SOBRANTE_MODULO"
+              >
+                + SOBRANTE_MODULO
               </button>
               <button
                 type="button"

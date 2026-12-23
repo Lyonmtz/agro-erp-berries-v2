@@ -1,0 +1,116 @@
+{
+  "meta": {
+    "proyecto": "agro-erp-berries",
+    "temporada": "2026-2027",
+    "fecha_generacion": "2026-12-23",
+    "moneda_base": "MXN",
+    "tipo_cambio_referencia_usd_mxn": 20.0
+  },
+  "marco_legal_mexico_2027": {
+    "fuente": "CONASAMI / DOF 21 dic 2026 (vigente 1 ene 2027)",
+    "salario_minimo_general_dia": 348.12,
+    "salario_minimo_profesional_jornalero_dia": 393.56,
+    "piso_semanal_jornalero_7_dias": 2754.92,
+    "salario_minimo_zlfn_dia": 462.91,
+    "carga_social_estimada_pct": 38.47,
+    "desglose_carga_social_pct": {
+      "aguinaldo_15d": 4.11,
+      "vacaciones_12d_finiquito": 3.29,
+      "prima_vacacional_25pct": 0.82,
+      "imss_patronal_estimado_agricola": 22.0,
+      "infonavit_sobre_sbc": 5.25,
+      "isn_hidalgo": 3.0
+    },
+    "nota_contable": "Confirmar prima exacta de Riesgo de Trabajo ante IMSS con contabilidad antes de pasar a produccion."
+  },
+  "esquema_compensacion_recomendado": {
+    "frambuesa": {
+      "modalidad": "RETROACTIVO_CON_PISO_LEGAL",
+      "tarifa_base_mxn_caja": 28.0,
+      "umbral_cajas_semanales_bono": 120,
+      "tarifa_retroactiva_mxn_caja": 30.0,
+      "piso_semanal_garantizado_mxn": 2754.92,
+      "cajas_punto_equilibrio_piso_a_28": 98.4,
+      "meta_diaria_6_dias_cajas": 16.4,
+      "periodo_prueba_dias": 12,
+      "meta_minima_prueba_diaria_cajas": 14.0,
+      "bono_permanencia_sugerido_mxn": [
+        2000,
+        3000
+      ],
+      "semanas_condicion_permanencia": [
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+      ],
+      "prohibir_enganche_adelantado": true,
+      "dia_corte_semana": "DOMINGO",
+      "dia_pago_nomina": "LUNES"
+    },
+    "arandano": {
+      "unidad_captura_campo": "KG",
+      "factor_conversion_kg_por_caja": 2.16,
+      "tope_operativo_diario_estimado_cajas": 40
+    },
+    "apoyo_y_supervision_referencia": {
+      "pesador_auxiliar_semanal_nominal_mxn": 2975.0,
+      "supervisora_encargada_semanal_nominal_mxn": 3500.0,
+      "ratio_objetivo_cosechadores_por_pesador": 6.5,
+      "ratio_objetivo_cosechadores_por_supervisora": 20.0,
+      "bono_jefe_modulo": "Vinculado a cajas embarcadas netas y tasa de rechazo menor a 3%"
+    }
+  },
+  "villas_y_comedor": {
+    "capacidad_maxima_camas": 160,
+    "colchones_actuales_inventario": 76,
+    "colchones_faltantes_estimados": 84,
+    "costos_fijos_mensuales_cuantificados_mxn": {
+      "renta_villas": 10000.0,
+      "vigilancia_2_turnos": 20000.0,
+      "gas_mensualizado_400_cada_3_sem": 579.76,
+      "total_cuantificado_mes": 30579.76,
+      "total_cuantificado_semana": 7056.87
+    },
+    "rubros_pendientes_cotizar": [
+      "agua",
+      "luz",
+      "papel_higienico",
+      "cafe_insumos",
+      "internet_camaras",
+      "colchones_tipo_hospital",
+      "transporte_4_vueltas_dia",
+      "botiquin_enfermeria_picaduras"
+    ],
+    "comida_semanal_por_foraneo_mxn": 600.0,
+    "comida_referencia_unitaria_mxn": 55.0,
+    "punto_equilibrio_ocupacion_vs_cuartos_1500_mes": 21,
+    "punto_equilibrio_ocupacion_vs_cuartos_1000_mes": 31,
+    "rendimiento_minimo_diario_para_conservar_villa_cajas": 15.0
+  },
+  "precios_venta_y_unitarios_referencia": {
+    "frambuesa_precio_bruto_usd": 19.0,
+    "frambuesa_precio_bruto_mxn": 380.0,
+    "comision_comercializadora_estimada_pct": 30.0,
+    "frambuesa_ingreso_neto_mxn": 266.0,
+    "arandano_precio_bruto_usd_caja": 24.0,
+    "arandano_precio_bruto_mxn_caja": 480.0,
+    "costo_unitario_cuantificado_frambuesa_con_carga_mxn": 63.23,
+    "costo_unitario_cuantificado_frambuesa_sin_carga_mxn": 47.21
+  },
+  "reglas_antifraude_y_alertas": {
+    "nip_obligatorio_en_pesaje": true,
+    "bloquear_asignacion_sobrantes_a_cosechador": true,
+    "cuenta_obligatoria_sobrante_modulo": "SOBRANTE_MODULO",
+    "alerta_cajas_diarias_amarilla": 40,
+    "alerta_cajas_diarias_roja": 45,
+    "alerta_correlacion_espejo_r_umbral": 0.95,
+    "alerta_dias_consecutivos_sin_descanso_max": 6,
+    "multiplicador_reclutamiento_historico_2025_2026": 1.45,
+    "meta_unicos_reclutar_frambuesa_2027": 301
+  }
+}

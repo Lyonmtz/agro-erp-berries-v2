@@ -28,6 +28,7 @@ import { RhEntrevistasPerfilesPanel } from "./RhEntrevistasPerfilesPanel";
 import { RhImportadoresPanel } from "./RhImportadoresPanel";
 import { RhPerfilesPuestoPanel } from "./RhPerfilesPuestoPanel";
 import { RhPsicometriaPanel } from "./RhPsicometriaPanel";
+import { RhBancoVipVillas2027Panel } from "./RhBancoVipVillas2027Panel";
 import { RhRankingCosechadores2026Panel } from "./RhRankingCosechadores2026Panel";
 import { RhVacacionesSaldosPanel } from "./RhVacacionesSaldosPanel";
 import { SectionGuide } from "./ui/UxHelpers";
@@ -136,7 +137,7 @@ interface PlantillaRh {
   fuente_documento: string | null;
 }
 
-type SubView = "pipeline" | "ranking2026" | "vacaciones" | "importar" | "psicometria" | "entrevistas" | "perfiles" | "personal" | "capacitacion" | "presupuestos" | "plantillas";
+type SubView = "pipeline" | "vip2027" | "ranking2026" | "vacaciones" | "importar" | "psicometria" | "entrevistas" | "perfiles" | "personal" | "capacitacion" | "presupuestos" | "plantillas";
 
 const DOC_STATUSES = ["PENDIENTE", "RECIBIDO", "VALIDADO", "NO_APLICA"] as const;
 const ESTADOS = [
@@ -156,6 +157,7 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
       requestedSubTab &&
       ([
         "pipeline",
+        "vip2027",
         "ranking2026",
         "vacaciones",
         "importar",
@@ -508,6 +510,17 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
             Reclutamiento &amp; QR
           </button>
           <button
+            onClick={() => setSubView("vip2027")}
+            className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+              subView === "vip2027"
+                ? "bg-emerald-900 text-white"
+                : "bg-emerald-50 text-emerald-900 border border-emerald-300 hover:bg-emerald-100"
+            }`}
+          >
+            <Award className="w-4 h-4" />
+            Banco VIP 2027 &amp; Villas (160)
+          </button>
+          <button
             onClick={() => setSubView("ranking2026")}
             className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
               subView === "ranking2026"
@@ -648,6 +661,8 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
 
       {subView === "personal" ? (
         <PersonalTabuladorPanel session={session} scope="personal_1a1" />
+      ) : subView === "vip2027" ? (
+        <RhBancoVipVillas2027Panel session={session} />
       ) : subView === "ranking2026" ? (
         <RhRankingCosechadores2026Panel
           session={session}

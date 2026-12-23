@@ -30,3 +30,8 @@ frontend/dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Seed CSVs con nombres de personas reales (no subir a GitHub)
+docs/contexto_cosecha_2027/datos_seed/catalogo_cosechadores_2025_2026.csv
+docs/contexto_cosecha_2027/datos_seed/registro_semanal_2025_2026.csv
+docs/contexto_cosecha_2027/datos_seed/registro_diario_2025_2026.csv
