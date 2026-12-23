@@ -119,6 +119,19 @@
     .card p { font-size: 14px; color: var(--muted); }
 
     /* Certs */
+    .cert-logos {
+      display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 24px; margin-bottom: 24px;
+    }
+    .cert-logo-card {
+      background: var(--white); border: 1px solid var(--border); border-radius: 18px;
+      padding: 18px 28px; display: flex; flex-direction: column; align-items: center; gap: 8px;
+      box-shadow: 0 8px 22px -10px rgba(15,23,42,.12); min-width: 210px;
+    }
+    .cert-logo-card img { height: 64px; width: auto; max-width: 190px; object-fit: contain; }
+    .cert-logo-card span { font-size: 12px; font-weight: 700; color: var(--muted); text-align: center; }
+    .crop-photo {
+      width: 100%; height: 185px; object-fit: cover; border-radius: 14px; margin-bottom: 14px; display: block;
+    }
     .cert-strip {
       display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 24px;
     }
@@ -328,12 +341,12 @@
       </div>
       <div class="grid-3">
         <div class="card">
-          <div class="card-icon" style="background:#dbeafe;color:#1e3a8a;">🫐</div>
+          <img src="/landing/cultivo-arandano.jpg" alt="Arándano protegido en invernadero BIOrgánicos Saludables" class="crop-photo" loading="lazy" />
           <h3>Arándano Protegido (8.1 ha)</h3>
           <p>Cultivo especializado en maceta con fertirrigación de precisión, floración programada y cosecha escalonada semana a semana.</p>
         </div>
         <div class="card">
-          <div class="card-icon">📦</div>
+          <img src="/landing/invernaderos-rancho.jpg" alt="Invernaderos Rancho El Tablón Actopan Hidalgo" class="crop-photo" loading="lazy" />
           <h3>Selección y Cadena Fría</h3>
           <p>Cosecha cuidadosa por peso en campo, preenfrío inmediato y empaque certificado para preservar bloom, firmeza y vida de anaquel.</p>
         </div>
@@ -379,6 +392,16 @@
         <span class="eyebrow">Certificaciones y Buenas Prácticas</span>
         <h2>Estándares Internacionales de Inocuidad y Responsabilidad Social</h2>
         <p>Nuestra operación está alineada a los requisitos de comercializadores globales y auditorías de inocuidad alimentaria.</p>
+      </div>
+      <div class="cert-logos">
+        <div class="cert-logo-card">
+          <img src="/landing/cert-primusgfs.jpg" alt="Certificación PrimusGFS" loading="lazy" />
+          <span>Inocuidad Alimentaria · Invernadero, Cosecha y Empaque</span>
+        </div>
+        <div class="cert-logo-card">
+          <img src="/landing/cert-senasica.png" alt="SENASICA Buenas Prácticas Agrícolas y de Manufactura" loading="lazy" />
+          <span>Buenas Prácticas Agrícolas (BPA) y Post-Cosecha (BPM)</span>
+        </div>
       </div>
       <div class="cert-strip">
         <span class="cert-pill">✓ PrimusGFS</span>

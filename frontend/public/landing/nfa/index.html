@@ -115,6 +115,19 @@
     .card h3 { font-size: 18px; font-weight: 800; margin-bottom: 8px; }
     .card p { font-size: 14px; color: var(--muted); }
 
+    .cert-logos {
+      display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 24px; margin-bottom: 24px;
+    }
+    .cert-logo-card {
+      background: var(--white); border: 1px solid var(--border); border-radius: 18px;
+      padding: 18px 28px; display: flex; flex-direction: column; align-items: center; gap: 8px;
+      box-shadow: 0 8px 22px -10px rgba(15,23,42,.12); min-width: 210px;
+    }
+    .cert-logo-card img { height: 64px; width: auto; max-width: 190px; object-fit: contain; }
+    .cert-logo-card span { font-size: 12px; font-weight: 700; color: var(--muted); text-align: center; }
+    .crop-photo {
+      width: 100%; height: 185px; object-fit: cover; border-radius: 14px; margin-bottom: 14px; display: block;
+    }
     .cert-strip {
       display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 24px;
     }
@@ -322,17 +335,17 @@
       </div>
       <div class="grid-3">
         <div class="card">
-          <div class="card-icon">🫐</div>
+          <img src="/landing/cultivo-frambuesa.jpg" alt="Frambuesa de exportación Natural Fruits of America" class="crop-photo" loading="lazy" />
           <h3>Frambuesa (10.0 ha)</h3>
           <p>Caña Larga y Primocaña en módulos de alta densidad, cosechada a mano con estándares estrictos de color, firmeza y peso.</p>
         </div>
         <div class="card">
-          <div class="card-icon">🍓</div>
+          <img src="/landing/cultivo-fresa.jpg" alt="Fresa de invernadero Natural Fruits of America" class="crop-photo" loading="lazy" />
           <h3>Fresa de Invernadero (2.6 ha)</h3>
           <p>Empacada en presentaciones de 1 lb y 2 lb bajo estrictas normas de higiene, frescura y trazabilidad por lote.</p>
         </div>
         <div class="card">
-          <div class="card-icon" style="background:#dcfce7;color:#14532d;">🌿</div>
+          <img src="/landing/invernaderos-rancho.jpg" alt="Invernaderos en Rancho El Tablón Actopan Hidalgo" class="crop-photo" loading="lazy" />
           <h3>Operación Sustentable</h3>
           <p>Uso eficiente de agua tratada, monitoreo diario de solución nutritiva y respeto a intervalos de seguridad fitosanitaria.</p>
         </div>
@@ -373,6 +386,16 @@
         <span class="eyebrow">Inocuidad y Cumplimiento</span>
         <h2>Calidad Certificada del Invernadero al Consumidor</h2>
         <p>Cumplimos con los protocolos internacionales de inocuidad alimentaria, auditoría social y bienestar laboral.</p>
+      </div>
+      <div class="cert-logos">
+        <div class="cert-logo-card">
+          <img src="/landing/cert-primusgfs.jpg" alt="Certificación PrimusGFS" loading="lazy" />
+          <span>Inocuidad Alimentaria · Invernadero, Cosecha y Empaque</span>
+        </div>
+        <div class="cert-logo-card">
+          <img src="/landing/cert-senasica.png" alt="SENASICA Buenas Prácticas Agrícolas y de Manufactura" loading="lazy" />
+          <span>Buenas Prácticas Agrícolas (BPA) y Post-Cosecha (BPM)</span>
+        </div>
       </div>
       <div class="cert-strip">
         <span class="cert-pill">✓ PrimusGFS</span>
