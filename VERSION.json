@@ -1,8 +1,14 @@
 {
-  "erp_version": "2.1.0",
-  "web_version": "v2.1",
+  "erp_version": "2.1.1",
+  "web_version": "v2.1.1",
   "release_date": "2026-12-23",
   "changelog": [
+    {
+      "version": "2.1.1",
+      "web_version": "v2.1.1",
+      "date": "2026-12-23",
+      "summary": "Fix permisos Unix 0644 en archivos generados dentro de los ZIPs de cPanel (evita 403 en LiteSpeed/Apache)."
+    },
     {
       "version": "2.1.0",
       "web_version": "v2.1",

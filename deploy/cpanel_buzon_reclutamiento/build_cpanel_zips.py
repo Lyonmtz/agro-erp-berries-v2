@@ -60,11 +60,28 @@ def main() -> None:
     buzon_src = root / "deploy" / "cpanel_buzon_reclutamiento"
     pub = root / "frontend" / "public"
 
-    # Eliminar ZIPs viejos sin version para evitar confusiones en Descargas
-    for legacy in ["nfamexico_com_cpanel.zip", "bosmexico_com_cpanel.zip"]:
+    # Eliminar ZIPs viejos sin version o v2.1 con permisos 0600 para evitar confusiones
+    for legacy in [
+        "nfamexico_com_cpanel.zip",
+        "bosmexico_com_cpanel.zip",
+        "nfamexico_com_cpanel_v2.1_20261223.zip",
+        "bosmexico_com_cpanel_v2.1_20261223.zip",
+    ]:
         p = dl / legacy
         if p.exists():
             p.unlink()
+
+    def write_text_644(zf: zipfile.ZipFile, arcname: str, content: str) -> None:
+        zi = zipfile.ZipInfo(arcname)
+        zi.compress_type = zipfile.ZIP_DEFLATED
+        zi.external_attr = 0o100644 << 16  # rw-r--r-- para LiteSpeed / Apache en cPanel
+        zf.writestr(zi, content.encode("utf-8"))
+
+    def write_file_644(zf: zipfile.ZipFile, src: pathlib.Path, arcname: str) -> None:
+        zi = zipfile.ZipInfo(arcname)
+        zi.compress_type = zipfile.ZIP_DEFLATED
+        zi.external_attr = 0o100644 << 16
+        zf.writestr(zi, src.read_bytes())
 
     def prep_html(src_html: str) -> str:
         return (
@@ -75,12 +92,13 @@ def main() -> None:
     # 1. NFA ZIP versionado (landing + /reclutamiento/ buzon 24/7)
     nfa_zip = dl / f"nfamexico_com_cpanel_{suffix}.zip"
     with zipfile.ZipFile(nfa_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("VERSION.txt", version_txt)
-        zf.writestr(
+        write_text_644(zf, "VERSION.txt", version_txt)
+        write_text_644(
+            zf,
             "index.html",
             prep_html((pub / "landing" / "nfa" / "index.html").read_text(encoding="utf-8")),
         )
-        zf.write(pub / "brand" / "logo-nfa.png", "brand/logo-nfa.png")
+        write_file_644(zf, pub / "brand" / "logo-nfa.png", "brand/logo-nfa.png")
         for img in [
             "invernaderos-rancho.jpg",
             "cultivo-frambuesa.jpg",
@@ -88,29 +106,30 @@ def main() -> None:
             "cert-primusgfs.jpg",
             "cert-senasica.png",
         ]:
-            zf.write(pub / "landing" / img, f"landing/{img}")
-        zf.write(buzon_src / "index.html", "reclutamiento/index.html")
-        zf.write(buzon_src / "api.php", "reclutamiento/api.php")
-        zf.write(buzon_src / "vacantes_default.json", "reclutamiento/vacantes_default.json")
-        zf.write(buzon_src / "storage" / ".htaccess", "reclutamiento/storage/.htaccess")
-        zf.writestr("reclutamiento/config.php", config_php)
+            write_file_644(zf, pub / "landing" / img, f"landing/{img}")
+        write_file_644(zf, buzon_src / "index.html", "reclutamiento/index.html")
+        write_file_644(zf, buzon_src / "api.php", "reclutamiento/api.php")
+        write_file_644(zf, buzon_src / "vacantes_default.json", "reclutamiento/vacantes_default.json")
+        write_file_644(zf, buzon_src / "storage" / ".htaccess", "reclutamiento/storage/.htaccess")
+        write_text_644(zf, "reclutamiento/config.php", config_php)
 
     # 2. BIO ZIP versionado (landing apuntando al portal 24/7)
     bio_zip = dl / f"bosmexico_com_cpanel_{suffix}.zip"
     with zipfile.ZipFile(bio_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("VERSION.txt", version_txt)
-        zf.writestr(
+        write_text_644(zf, "VERSION.txt", version_txt)
+        write_text_644(
+            zf,
             "index.html",
             prep_html((pub / "landing" / "bio" / "index.html").read_text(encoding="utf-8")),
         )
-        zf.write(pub / "brand" / "logo-bio.png", "brand/logo-bio.png")
+        write_file_644(zf, pub / "brand" / "logo-bio.png", "brand/logo-bio.png")
         for img in [
             "invernaderos-rancho.jpg",
             "cultivo-arandano.jpg",
             "cert-primusgfs.jpg",
             "cert-senasica.png",
         ]:
-            zf.write(pub / "landing" / img, f"landing/{img}")
+            write_file_644(zf, pub / "landing" / img, f"landing/{img}")
 
     print(f"VERSIONED_ZIPS_OK {nfa_zip.name} ({nfa_zip.stat().st_size} B) | {bio_zip.name} ({bio_zip.stat().st_size} B)")
 
