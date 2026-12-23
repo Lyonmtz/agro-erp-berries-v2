@@ -334,7 +334,7 @@ async def crear_solicitud_empleo_publica(
             "apellido_materno": ap_mat_s or None,
         }
     elif data.nombre_completo:
-        nombre_final = _norm_txt(data.nombre_completo)
+        nombre_final = " ".join(data.nombre_completo.strip().split())
     else:
         raise HTTPException(
             status_code=422,
