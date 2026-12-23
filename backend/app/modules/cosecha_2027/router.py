@@ -239,11 +239,11 @@ async def update_parametros_temporada(
     despues = dict(res.mappings().first())
     await registrar_auditoria(
         db=db,
-        usuario_id=actor.usuario_id,
+        actor=actor,
         modulo="cosecha_2027_parametros",
         accion="ACTUALIZAR_PARAMETROS_TEMPORADA",
-        entidad_tipo="parametros_temporada",
-        entidad_id=str(antes["id"]),
+        tipo_entidad="parametros_temporada",
+        id_entidad=str(antes["id"]),
         datos_antes={"esquema_frambuesa": antes["esquema_frambuesa"], "tarifa_frambuesa_base": float(antes["tarifa_frambuesa_base"])},
         datos_despues=payload.model_dump(),
     )
@@ -368,11 +368,11 @@ async def actualizar_confirmacion_vip(
         raise HTTPException(status_code=404, detail="Cosechador histórico no encontrado.")
     await registrar_auditoria(
         db=db,
-        usuario_id=actor.usuario_id,
+        actor=actor,
         modulo="cosecha_2027_vip",
         accion="ACTUALIZAR_CONFIRMACION_VIP",
-        entidad_tipo="hist_cosechadores_25_26",
-        entidad_id=id_cosechador_hist,
+        tipo_entidad="hist_cosechadores_25_26",
+        id_entidad=id_cosechador_hist,
         datos_despues=dict(row),
     )
     await db.commit()
@@ -814,11 +814,11 @@ async def resolver_ajuste_cosecha(
         )
     await registrar_auditoria(
         db=db,
-        usuario_id=actor.usuario_id,
+        actor=actor,
         modulo="cosecha_2027_ajustes",
         accion=f"AJUSTE_{nuevo_estatus}",
-        entidad_tipo="campo_ajustes_cosecha",
-        entidad_id=ajuste_id,
+        tipo_entidad="campo_ajustes_cosecha",
+        id_entidad=ajuste_id,
         datos_antes={"cajas_anterior": float(aj["cajas_anterior"])},
         datos_despues={"cajas_nueva": float(aj["cajas_nueva"]), "estatus": nuevo_estatus},
     )
