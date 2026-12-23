@@ -1,4 +1,4 @@
-const CACHE_NAME = "agro-berries-pwa-v2-shell-20";
+const CACHE_NAME = "agro-berries-pwa-v2-shell-21";
 const APP_SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -20,8 +20,8 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Nunca interceptar mutaciones ni endpoints /api/ (gestionados por IndexedDB Outbox)
-  if (request.method !== "GET" || url.pathname.startsWith("/api/")) {
+  // Nunca interceptar mutaciones, endpoints /api/ ni vistas previas /landing/
+  if (request.method !== "GET" || url.pathname.startsWith("/api/") || url.pathname.startsWith("/landing/")) {
     return;
   }
 
