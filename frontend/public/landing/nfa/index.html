@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Natural Fruits of America | Frambuesa y Fresa de Exportación</title>
+  <meta name="description" content="Natural Fruits of America — Producción de frambuesa y fresa de exportación en invernaderos de alta tecnología en Actopan, Hidalgo. Postúlate en línea." />
+  <style>
+    :root {
+      --primary: #064e3b;
+      --primary-dark: #022c22;
+      --berry: #9f1239;
+      --berry-soft: #ffe4e6;
+      --leaf: #65a30d;
+      --ink: #0f172a;
+      --muted: #475569;
+      --surface: #f8fafc;
+      --white: #ffffff;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      color: var(--ink);
+      background: var(--white);
+      line-height: 1.6;
+    }
+    a { text-decoration: none; color: inherit; }
+    .container { max-width: 1140px; margin: 0 auto; padding: 0 20px; }
+
+    header {
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(255,255,255,0.95);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex; align-items: center; justify-content: space-between;
+      min-height: 76px; gap: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand img { height: 48px; width: auto; object-fit: contain; }
+    .nav-links { display: flex; align-items: center; gap: 22px; font-size: 14px; font-weight: 600; color: var(--muted); }
+    .nav-links a:hover { color: var(--berry); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 12px 22px; border-radius: 12px; font-weight: 700; font-size: 14px;
+      transition: all .2s ease; cursor: pointer; border: 2px solid transparent;
+    }
+    .btn-primary { background: var(--berry); color: var(--white); box-shadow: 0 8px 20px -6px rgba(159,18,57,.45); }
+    .btn-primary:hover { background: #881337; transform: translateY(-1px); }
+    .btn-green { background: var(--primary); color: var(--white); }
+    .btn-green:hover { background: var(--primary-dark); }
+    .btn-outline { background: transparent; color: var(--white); border-color: rgba(255,255,255,.55); }
+    .btn-outline:hover { background: rgba(255,255,255,.12); }
+    .btn-whatsapp { background: #16a34a; color: var(--white); }
+    .btn-whatsapp:hover { background: #15803d; }
+
+    .hero {
+      background: radial-gradient(circle at 82% 22%, #881337 0%, #064e3b 52%, #022c22 100%);
+      color: var(--white);
+      padding: 76px 0 84px;
+    }
+    .hero-grid {
+      display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 40px; align-items: center;
+    }
+    .badge {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.22);
+      padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      letter-spacing: .04em; text-transform: uppercase; margin-bottom: 18px;
+    }
+    .hero h1 { font-size: clamp(32px, 4.5vw, 50px); line-height: 1.12; font-weight: 900; margin-bottom: 18px; }
+    .hero p { font-size: 17px; color: #f1f5f9; max-width: 580px; margin-bottom: 28px; }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+    .hero-card {
+      background: rgba(255,255,255,.97); color: var(--ink);
+      border-radius: 22px; padding: 26px; box-shadow: 0 24px 48px -12px rgba(0,0,0,.35);
+    }
+    .hero-card h3 { font-size: 18px; font-weight: 800; color: var(--primary); margin-bottom: 8px; }
+    .hero-card p { font-size: 14px; color: var(--muted); margin-bottom: 16px; }
+    .mini-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 18px; }
+    .mini-stat {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 12px;
+    }
+    .mini-stat strong { display: block; font-size: 20px; color: var(--berry); }
+    .mini-stat span { font-size: 12px; color: var(--muted); font-weight: 600; }
+
+    section { padding: 72px 0; }
+    .section-alt { background: var(--surface); }
+    .section-title { text-align: center; max-width: 680px; margin: 0 auto 44px; }
+    .section-title .eyebrow {
+      font-size: 12px; font-weight: 800; text-transform: uppercase;
+      letter-spacing: .08em; color: var(--berry); margin-bottom: 8px; display: block;
+    }
+    .section-title h2 { font-size: clamp(26px, 3vw, 36px); font-weight: 900; color: var(--ink); margin-bottom: 10px; }
+    .section-title p { font-size: 15px; color: var(--muted); }
+
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; }
+    .card {
+      background: var(--white); border: 1px solid var(--border);
+      border-radius: 20px; padding: 26px; box-shadow: 0 6px 18px -8px rgba(15,23,42,.08);
+    }
+    .card-icon {
+      width: 46px; height: 46px; border-radius: 14px;
+      background: var(--berry-soft); color: var(--berry);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 22px; margin-bottom: 14px;
+    }
+    .card h3 { font-size: 18px; font-weight: 800; margin-bottom: 8px; }
+    .card p { font-size: 14px; color: var(--muted); }
+
+    .cert-strip {
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 24px;
+    }
+    .cert-pill {
+      background: var(--white); border: 1px solid var(--border);
+      padding: 10px 18px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--primary);
+    }
+
+    .recruit-box {
+      background: linear-gradient(135deg, #022c22 0%, #064e3b 55%, #881337 100%);
+      color: var(--white); border-radius: 26px; padding: 44px;
+      display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 32px; align-items: center;
+    }
+    .benefit-list { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 20px 0 26px; }
+    .benefit-list li {
+      background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.16);
+      padding: 10px 14px; border-radius: 12px; font-size: 13px; font-weight: 600;
+    }
+    .recruit-panel {
+      background: var(--white); color: var(--ink); border-radius: 20px; padding: 24px;
+    }
+    .recruit-panel h4 { font-size: 17px; font-weight: 800; color: var(--berry); margin-bottom: 8px; }
+    .recruit-panel p { font-size: 13px; color: var(--muted); margin-bottom: 16px; }
+
+    .contact-item {
+      display: flex; gap: 12px; align-items: flex-start; padding: 14px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .contact-item:last-child { border-bottom: none; }
+    .contact-item strong { display: block; font-size: 13px; color: var(--primary); text-transform: uppercase; letter-spacing: .04em; }
+    .contact-item span { font-size: 15px; color: var(--ink); font-weight: 600; }
+
+    .placeholder-tag {
+      display: inline-block; background: #fef3c7; color: #92400e;
+      border: 1px dashed #d97706; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 700;
+    }
+
+    footer {
+      background: #0f172a; color: #cbd5e1; padding: 36px 0; font-size: 13px;
+    }
+    .footer-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; }
+    .footer-brand { background: var(--white); padding: 8px 14px; border-radius: 10px; display: inline-flex; }
+    .footer-brand img { height: 36px; }
+
+    @media (max-width: 900px) {
+      .hero-grid, .grid-3, .grid-2, .recruit-box { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+      .benefit-list { grid-template-columns: 1fr; }
+      .recruit-box { padding: 28px 22px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ======================================================================
+       CONFIGURACIÓN RÁPIDA DE CONTACTO (actualizar cuando RH confirme datos)
+       ====================================================================== -->
+  <script>
+    window.SITE_CONFIG = {
+      empresa: "NFA",
+      razonSocial: "Natural Fruits of America, S.P.R. de R.L. de C.V.",
+      dominio: "nfamexico.com",
+      urlSolicitudEmpleo: "/reclutamiento?origen=WEB_NFA&empresa=NFA",
+      telefonoRH: "PENDIENTE_TELEFONO_RH",
+      whatsappRH: "527720000000",
+      correoRH: "reclutamiento@nfamexico.com",
+      horarioRH: "Lunes a Sábado · 8:00 a 16:00 hrs",
+      direccion: "Actopan, Hidalgo, México"
+    };
+  </script>
+
+  <header>
+    <div class="container nav">
+      <a href="#inicio" class="brand">
+        <img src="/brand/logo-nfa.png" alt="Natural Fruits of America" />
+      </a>
+      <nav class="nav-links">
+        <a href="#nosotros">Nosotros</a>
+        <a href="#cultivos">Cultivos</a>
+        <a href="#calidad">Calidad</a>
+        <a href="#empleo">Trabaja con Nosotros</a>
+        <a href="#contacto">Contacto</a>
+      </nav>
+      <a href="/reclutamiento?origen=WEB_NFA&empresa=NFA" class="btn btn-primary">
+        Postúlate Aquí
+      </a>
+    </div>
+  </header>
+
+  <section id="inicio" class="hero">
+    <div class="container hero-grid">
+      <div>
+        <span class="badge">Invernaderos de Alta Tecnología · Hidalgo, México</span>
+        <h1>Frambuesa y Fresa de Exportación Cultivadas con Excelencia</h1>
+        <p>
+          En <strong>Natural Fruits of America</strong> combinamos agricultura protegida, control climático de precisión e inocuidad internacional para entregar berries frescas a los mercados más exigentes.
+        </p>
+        <div class="hero-actions">
+          <a href="/reclutamiento?origen=WEB_NFA&empresa=NFA" class="btn btn-primary">
+            Llenar Solicitud de Empleo →
+          </a>
+          <a href="#nosotros" class="btn btn-outline">Conocer la Empresa</a>
+        </div>
+      </div>
+
+      <div class="hero-card">
+        <h3>Reclutamiento Temporada 2026–2027</h3>
+        <p>Contratación abierta para cosecha de Frambuesa y Fresa, pesaje, empaque, labores culturales y áreas técnicas.</p>
+        <div class="mini-stats">
+          <div class="mini-stat">
+            <strong>$28–$30</strong>
+            <span>Destajo + piso legal</span>
+          </div>
+          <div class="mini-stat">
+            <strong>Lunes</strong>
+            <span>Pago semanal puntual</span>
+          </div>
+          <div class="mini-stat">
+            <strong>Villas</strong>
+            <span>Alojamiento y comedor*</span>
+          </div>
+          <div class="mini-stat">
+            <strong>NIP</strong>
+            <span>Cosecha 100% transparente</span>
+          </div>
+        </div>
+        <a href="/reclutamiento?origen=WEB_NFA&empresa=NFA" class="btn btn-primary" style="width:100%;">
+          Postularme Ahora
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section id="nosotros">
+    <div class="container">
+      <div class="section-title">
+        <span class="eyebrow">Quiénes Somos</span>
+        <h2>Agroindustria Moderna, Transparente y Enfocada en Calidad</h2>
+        <p>Operamos módulos de invernadero en Actopan, Hidalgo con sistemas de fertirrigación automatizada, trazabilidad por caja y desarrollo continuo de nuestro equipo humano.</p>
+      </div>
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-icon">🏡</div>
+          <h3>Agricultura Protegida</h3>
+          <p>Invernaderos con control de sustrato en maceta y boli, manejo integrado de plagas y cosecha programada por curvas semanales.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">❄️</div>
+          <h3>Empaque y Preenfrío</h3>
+          <p>Control de peso neto, selección de exportación y cadena fría inmediata para asegurar máxima frescura en destino.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">📲</div>
+          <h3>Transparencia Digital</h3>
+          <p>Cada trabajador valida sus cajas cosechadas en campo con firma personal NIP, garantizando cuentas claras cada semana.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="cultivos" class="section-alt">
+    <div class="container">
+      <div class="section-title">
+        <span class="eyebrow">Nuestros Cultivos</span>
+        <h2>Berries de Alto Estándar Internacional</h2>
+        <p>Producción especializada bajo contrato de exportación y distribución nacional.</p>
+      </div>
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-icon">🫐</div>
+          <h3>Frambuesa (Caña Larga y Primocaña)</h3>
+          <p>Nuestro cultivo principal en módulos de alta densidad, cosechada a mano con estándares estrictos de color, firmeza y peso.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">🍓</div>
+          <h3>Fresa de Invernadero</h3>
+          <p>Empacada en presentaciones de 1 lb y 2 lb bajo estrictas normas de higiene, frescura y trazabilidad por lote.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon" style="background:#dcfce7;color:#14532d;">🌿</div>
+          <h3>Operación Sustentable</h3>
+          <p>Uso eficiente de agua tratada, monitoreo diario de solución nutritiva y respeto a intervalos de seguridad fitosanitaria.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="calidad">
+    <div class="container">
+      <div class="section-title">
+        <span class="eyebrow">Inocuidad y Cumplimiento</span>
+        <h2>Calidad Certificada del Invernadero al Consumidor</h2>
+        <p>Cumplimos con los protocolos internacionales de inocuidad alimentaria, auditoría social y bienestar laboral.</p>
+      </div>
+      <div class="cert-strip">
+        <span class="cert-pill">✓ PrimusGFS</span>
+        <span class="cert-pill">✓ SEDEX SMETA</span>
+        <span class="cert-pill">✓ Buenas Prácticas Agrícolas (BPA)</span>
+        <span class="cert-pill">✓ Cadena Fría y Trazabilidad</span>
+        <span class="cert-pill">✓ Cumplimiento Laboral IMSS / LFT</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="empleo" class="section-alt">
+    <div class="container">
+      <div class="recruit-box">
+        <div>
+          <span class="badge">Bolsa de Trabajo · Natural Fruits of America</span>
+          <h2 style="font-size:clamp(26px,3.2vw,38px);font-weight:900;line-height:1.15;margin-bottom:12px;">
+            Forma Parte de la Cosecha 2026–2027
+          </h2>
+          <p style="color:#f1f5f9;font-size:15px;">
+            Buscamos talento local y foráneo para Cosecha, Pesaje, Supervisión, Empaque, Labores Culturales y Mantenimiento.
+          </p>
+          <ul class="benefit-list">
+            <li>✓ Pago semanal puntual los lunes</li>
+            <li>✓ Destajo con bono por productividad</li>
+            <li>✓ Garantía de piso legal salarial</li>
+            <li>✓ Villas y comedor para foráneos*</li>
+            <li>✓ Rutas de transporte*</li>
+            <li>✓ Descanso semanal garantizado</li>
+          </ul>
+        </div>
+        <div class="recruit-panel">
+          <h4>Solicitud de Empleo en Línea</h4>
+          <p>Registra tus datos con tu CURP en menos de 3 minutos. Tu solicitud ingresa directo al equipo de Recursos Humanos.</p>
+          <a href="/reclutamiento?origen=WEB_NFA&empresa=NFA" class="btn btn-primary" style="width:100%;margin-bottom:10px;">
+            Ir a la Solicitud de Empleo →
+          </a>
+          <a href="#contacto" class="btn btn-whatsapp" style="width:100%;">
+            Contactar a RH por WhatsApp
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="contacto">
+    <div class="container">
+      <div class="section-title">
+        <span class="eyebrow">Contacto Oficial</span>
+        <h2>Oficinas y Operación en Actopan, Hidalgo</h2>
+        <p>Escríbenos o acude a nuestras oficinas de Recursos Humanos.</p>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="contact-item">
+            <div>
+              <strong>Teléfono / WhatsApp RH</strong>
+              <span><span class="placeholder-tag">Pendiente confirmar con RH</span></span>
+            </div>
+          </div>
+          <div class="contact-item">
+            <div>
+              <strong>Correo Recursos Humanos</strong>
+              <span><span class="placeholder-tag">Pendiente confirmar con RH</span></span>
+            </div>
+          </div>
+          <div class="contact-item">
+            <div>
+              <strong>Horario de Atención</strong>
+              <span>Lunes a Sábado · 8:00 a 16:00 hrs</span>
+            </div>
+          </div>
+          <div class="contact-item">
+            <div>
+              <strong>Ubicación</strong>
+              <span>Actopan, Hidalgo, México</span>
+            </div>
+          </div>
+        </div>
+        <div class="card" style="display:flex;flex-direction:column;justify-content:center;gap:14px;background:var(--surface);">
+          <h3>¿Ya cosechaste con nosotros antes?</h3>
+          <p>Nuestro Banco VIP prioriza a ex-cosechadores con buen historial. Captura tu CURP y teléfono en la solicitud para confirmar tu lugar.</p>
+          <a href="/reclutamiento?origen=WEB_NFA&empresa=NFA" class="btn btn-green" style="align-self:flex-start;">
+            Confirmar Reingreso o Postularme
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="container footer-row">
+      <div class="footer-brand">
+        <img src="/brand/logo-nfa.png" alt="Natural Fruits of America" />
+      </div>
+      <div>
+        <strong>Natural Fruits of America, S.P.R. de R.L. de C.V.</strong> · Actopan, Hidalgo · © 2026–2027 Todos los derechos reservados.
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

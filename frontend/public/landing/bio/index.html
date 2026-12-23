@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BIOrgánicos Saludables | Agricultura Protegida y Berries de Exportación</title>
+  <meta name="description" content="BIOrgánicos Saludables — Producción sustentable de berries de exportación en Actopan, Hidalgo. Conoce nuestra operación y postúlate en línea." />
+  <style>
+    :root {
+      --primary: #14532d;
+      --primary-dark: #052e16;
+      --accent: #4d7c0f;
+      --accent-soft: #ecfccb;
+      --berry: #1e3a8a;
+      --ink: #0f172a;
+      --muted: #475569;
+      --surface: #f8fafc;
+      --white: #ffffff;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      color: var(--ink);
+      background: var(--white);
+      line-height: 1.6;
+    }
+    a { text-decoration: none; color: inherit; }
+    .container { max-width: 1140px; margin: 0 auto; padding: 0 20px; }
+
+    /* Navbar */
+    header {
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(255,255,255,0.95);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex; align-items: center; justify-content: space-between;
+      min-height: 74px; gap: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand img { height: 42px; width: auto; object-fit: contain; }
+    .nav-links { display: flex; align-items: center; gap: 22px; font-size: 14px; font-weight: 600; color: var(--muted); }
+    .nav-links a:hover { color: var(--primary); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 12px 22px; border-radius: 12px; font-weight: 700; font-size: 14px;
+      transition: all .2s ease; cursor: pointer; border: 2px solid transparent;
+    }
+    .btn-primary { background: var(--primary); color: var(--white); box-shadow: 0 8px 20px -6px rgba(20,83,45,.45); }
+    .btn-primary:hover { background: var(--primary-dark); transform: translateY(-1px); }
+    .btn-outline { background: transparent; color: var(--white); border-color: rgba(255,255,255,.55); }
+    .btn-outline:hover { background: rgba(255,255,255,.12); }
+    .btn-whatsapp { background: #16a34a; color: var(--white); }
+    .btn-whatsapp:hover { background: #15803d; }
+
+    /* Hero */
+    .hero {
+      background: radial-gradient(circle at 80% 20%, #166534 0%, #14532d 48%, #052e16 100%);
+      color: var(--white);
+      padding: 76px 0 84px;
+      position: relative;
+      overflow: hidden;
+    }
+    .hero-grid {
+      display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 40px; align-items: center;
+    }
+    .badge {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.22);
+      padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      letter-spacing: .04em; text-transform: uppercase; margin-bottom: 18px;
+    }
+    .hero h1 { font-size: clamp(32px, 4.5vw, 50px); line-height: 1.12; font-weight: 900; margin-bottom: 18px; }
+    .hero p { font-size: 17px; color: #dcfce7; max-width: 580px; margin-bottom: 28px; }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+    .hero-card {
+      background: rgba(255,255,255,.97); color: var(--ink);
+      border-radius: 22px; padding: 26px; box-shadow: 0 24px 48px -12px rgba(0,0,0,.35);
+    }
+    .hero-card h3 { font-size: 18px; font-weight: 800; color: var(--primary); margin-bottom: 8px; }
+    .hero-card p { font-size: 14px; color: var(--muted); margin-bottom: 16px; }
+    .mini-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 18px; }
+    .mini-stat {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 12px;
+    }
+    .mini-stat strong { display: block; font-size: 20px; color: var(--primary); }
+    .mini-stat span { font-size: 12px; color: var(--muted); font-weight: 600; }
+
+    /* Sections */
+    section { padding: 72px 0; }
+    .section-alt { background: var(--surface); }
+    .section-title { text-align: center; max-width: 680px; margin: 0 auto 44px; }
+    .section-title .eyebrow {
+      font-size: 12px; font-weight: 800; text-transform: uppercase;
+      letter-spacing: .08em; color: var(--accent); margin-bottom: 8px; display: block;
+    }
+    .section-title h2 { font-size: clamp(26px, 3vw, 36px); font-weight: 900; color: var(--ink); margin-bottom: 10px; }
+    .section-title p { font-size: 15px; color: var(--muted); }
+
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; }
+    .card {
+      background: var(--white); border: 1px solid var(--border);
+      border-radius: 20px; padding: 26px; box-shadow: 0 6px 18px -8px rgba(15,23,42,.08);
+    }
+    .card-icon {
+      width: 46px; height: 46px; border-radius: 14px;
+      background: var(--accent-soft); color: var(--primary);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 22px; margin-bottom: 14px;
+    }
+    .card h3 { font-size: 18px; font-weight: 800; margin-bottom: 8px; }
+    .card p { font-size: 14px; color: var(--muted); }
+
+    /* Certs */
+    .cert-strip {
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 24px;
+    }
+    .cert-pill {
+      background: var(--white); border: 1px solid var(--border);
+      padding: 10px 18px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--primary);
+    }
+
+    /* Recruitment Highlight */
+    .recruit-box {
+      background: linear-gradient(135deg, #052e16 0%, #14532d 60%, #1e3a8a 100%);
+      color: var(--white); border-radius: 26px; padding: 44px;
+      display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 32px; align-items: center;
+    }
+    .benefit-list { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 20px 0 26px; }
+    .benefit-list li {
+      background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.16);
+      padding: 10px 14px; border-radius: 12px; font-size: 13px; font-weight: 600;
+    }
+    .recruit-panel {
+      background: var(--white); color: var(--ink); border-radius: 20px; padding: 24px;
+    }
+    .recruit-panel h4 { font-size: 17px; font-weight: 800; color: var(--primary); margin-bottom: 8px; }
+    .recruit-panel p { font-size: 13px; color: var(--muted); margin-bottom: 16px; }
+
+    /* Contact */
+    .contact-item {
+      display: flex; gap: 12px; align-items: flex-start; padding: 14px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .contact-item:last-child { border-bottom: none; }
+    .contact-item strong { display: block; font-size: 13px; color: var(--primary); text-transform: uppercase; letter-spacing: .04em; }
+    .contact-item span { font-size: 15px; color: var(--ink); font-weight: 600; }
+
+    .placeholder-tag {
+      display: inline-block; background: #fef3c7; color: #92400e;
+      border: 1px dashed #d97706; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 700;
+    }
+
+    footer {
+      background: #0f172a; color: #cbd5e1; padding: 36px 0; font-size: 13px;
+    }
+    .footer-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; }
+    .footer-brand { background: var(--white); padding: 8px 14px; border-radius: 10px; display: inline-flex; }
+    .footer-brand img { height: 30px; }
+
+    @media (max-width: 900px) {
+      .hero-grid, .grid-3, .grid-2, .recruit-box { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+      .benefit-list { grid-template-columns: 1fr; }
+      .recruit-box { padding: 28px 22px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ======================================================================
+       CONFIGURACIÓN RÁPIDA DE CONTACTO (actualizar cuando RH confirme datos)
+       ====================================================================== -->
+  <script>
+    window.SITE_CONFIG = {
+      empresa: "BIO",
+      razonSocial: "Bio-Orgánicos Saludables, S.A. de C.V.",
+      dominio: "bosmexico.com",
+      urlSolicitudEmpleo: "/reclutamiento?origen=WEB_BIO&empresa=BIO",
+      telefonoRH: "PENDIENTE_TELEFONO_RH",
+      whatsappRH: "527720000000",
+      correoRH: "reclutamiento@bosmexico.com",
+      horarioRH: "Lunes a Sábado · 8:00 a 16:00 hrs",
+      direccion: "Actopan, Hidalgo, México"
+    };
+  </script>
+
+  <header>
+    <div class="container nav">
+      <a href="#inicio" class="brand">
+        <img src="/brand/logo-bio.png" alt="BIOrgánicos Saludables" />
+      </a>
+      <nav class="nav-links">
+        <a href="#nosotros">Nosotros</a>
+        <a href="#cultivos">Cultivos</a>
+        <a href="#calidad">Calidad</a>
+        <a href="#empleo">Trabaja con Nosotros</a>
+        <a href="#contacto">Contacto</a>
+      </nav>
+      <a id="cta-header" href="/reclutamiento?origen=WEB_BIO&empresa=BIO" class="btn btn-primary">
+        Postúlate Aquí
+      </a>
+    </div>
+  </header>
+
+  <section id="inicio" class="hero">
+    <div class="container hero-grid">
+      <div>
+        <span class="badge">Agricultura Protegida · Actopan, Hidalgo</span>
+        <h1>Produciendo Berries de Exportación con Calidad y Sustentabilidad</h1>
+        <p>
+          En <strong>BIOrgánicos Saludables</strong> cultivamos arándano y berries bajo invernadero con tecnología de precisión, inocuidad certificada y empleo formal para las familias de Hidalgo.
+        </p>
+        <div class="hero-actions">
+          <a href="/reclutamiento?origen=WEB_BIO&empresa=BIO" class="btn btn-primary" style="background:#84cc16;color:#052e16;">
+            Llenar Solicitud de Empleo →
+          </a>
+          <a href="#nosotros" class="btn btn-outline">Conocer la Empresa</a>
+        </div>
+      </div>
+
+      <div class="hero-card">
+        <h3>Temporada 2026–2027 Abierta</h3>
+        <p>Buscamos cosechadores, pesadores, empaque, labores culturales y personal técnico. Registro en línea en menos de 3 minutos.</p>
+        <div class="mini-stats">
+          <div class="mini-stat">
+            <strong>Lunes</strong>
+            <span>Pago semanal puntual</span>
+          </div>
+          <div class="mini-stat">
+            <strong>IMSS</strong>
+            <span>Prestaciones de ley</span>
+          </div>
+          <div class="mini-stat">
+            <strong>Villas</strong>
+            <span>Alojamiento y comedor*</span>
+          </div>
+          <div class="mini-stat">
+            <strong>100%</strong>
+            <span>Registro digital seguro</span>
+          </div>
+        </div>
+        <a href="/reclutamiento?origen=WEB_BIO&empresa=BIO" class="btn btn-primary" style="width:100%;">
+          Postularme Ahora
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section id="nosotros">
+    <div class="container">
+      <div class="section-title">
+        <span class="eyebrow">Quiénes Somos</span>
+        <h2>Compromiso con el Campo, la Calidad y Nuestra Gente</h2>
+        <p>Desde 2015 impulsamos la agroindustria protegida en Hidalgo, evolucionando hacia cultivos de alto valor como arándano y berries con trazabilidad digital de extremo a extremo.</p>
+      </div>
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-icon">🌱</div>
+          <h3>Invernaderos de Precisión</h3>
+          <p>Manejo tecnificado de sustrato, fertirrigación automatizada y control climático para fruta consistente todo el ciclo.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">🛡️</div>
+          <h3>Inocuidad y Trazabilidad</h3>
+          <p>Cada caja empacada cumple estrictos controles de peso, frescura, cadena fría y trazabilidad por lote hasta destino.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">🤝</div>
+          <h3>Empleo Formal y Seguro</h3>
+          <p>Condiciones claras, registro transparente de cosecha con firma digital y respeto estricto a descansos y derechos laborales.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="cultivos" class="section-alt">
+    <div class="container">
+      <div class="section-title">
+        <span class="eyebrow">Nuestra Operación</span>
+        <h2>Berries de Calidad de Exportación</h2>
+        <p>Operamos en sinergia agrícola en el Valle del Mezquital atendiendo mercados internacionales exigentes y mercado nacional.</p>
+      </div>
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-icon" style="background:#dbeafe;color:#1e3a8a;">🫐</div>
+          <h3>Arándano de Exportación</h3>
+          <p>Cultivo estrella de BIOrgánicos Saludables con floración y cosecha programada semanalmente, selección fina y empaque en frío.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon" style="background:#ffe4e6;color:#9f1239;">🍓</div>
+          <h3>Sinergia en Frambuesa y Fresa</h3>
+          <p>Colaboración operativa en la región con infraestructura compartida de empaque, cadena fría y desarrollo de talento agrícola.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">📦</div>
+          <h3>Empaque y Cadena Fría</h3>
+          <p>Control de peso neto, preenfrío inmediato y logística refrigerada para preservar firmeza, sabor y vida de anaquel.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="calidad">
+    <div class="container">
+      <div class="section-title">
+        <span class="eyebrow">Certificaciones y Buenas Prácticas</span>
+        <h2>Estándares Internacionales de Inocuidad y Responsabilidad Social</h2>
+        <p>Nuestra operación está alineada a los requisitos de comercializadores globales y auditorías de inocuidad alimentaria.</p>
+      </div>
+      <div class="cert-strip">
+        <span class="cert-pill">✓ PrimusGFS</span>
+        <span class="cert-pill">✓ SEDEX SMETA</span>
+        <span class="cert-pill">✓ Buenas Prácticas Agrícolas (BPA)</span>
+        <span class="cert-pill">✓ Buenas Prácticas de Manufactura (BPM)</span>
+        <span class="cert-pill">✓ Trazabilidad Digital por Caja</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="empleo" class="section-alt">
+    <div class="container">
+      <div class="recruit-box">
+        <div>
+          <span class="badge">Bolsa de Trabajo · BIOrgánicos Saludables</span>
+          <h2 style="font-size:clamp(26px,3.2vw,38px);font-weight:900;line-height:1.15;margin-bottom:12px;">
+            Únete a Nuestro Equipo en Temporada 2026–2027
+          </h2>
+          <p style="color:#dcfce7;font-size:15px;">
+            Contamos con vacantes en Cosecha, Pesaje, Empaque, Labores Culturales, Supervisión, Mantenimiento y Administración.
+          </p>
+          <ul class="benefit-list">
+            <li>✓ Pago semanal puntual (lunes)</li>
+            <li>✓ Destajo competitivo + piso legal</li>
+            <li>✓ Alta IMSS y prestaciones de ley</li>
+            <li>✓ Villas y comedor para foráneos*</li>
+            <li>✓ Transporte de personal*</li>
+            <li>✓ Registro claro con firma NIP</li>
+          </ul>
+        </div>
+        <div class="recruit-panel">
+          <h4>Solicitud de Empleo en Línea</h4>
+          <p>Solo necesitas tu CURP, número de celular y 3 minutos. Tu solicitud llega directamente al área de Recursos Humanos sin intermediarios.</p>
+          <a href="/reclutamiento?origen=WEB_BIO&empresa=BIO" class="btn btn-primary" style="width:100%;margin-bottom:10px;">
+            Ir a la Solicitud de Empleo →
+          </a>
+          <a id="btn-wa" href="#contacto" class="btn btn-whatsapp" style="width:100%;">
+            Contactar a RH por WhatsApp
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="contacto">
+    <div class="container">
+      <div class="section-title">
+        <span class="eyebrow">Contacto Oficial</span>
+        <h2>Estamos en Actopan, Hidalgo</h2>
+        <p>Comunícate con nuestro equipo de Recursos Humanos o Atención Comercial.</p>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="contact-item">
+            <div>
+              <strong>Teléfono / WhatsApp RH</strong>
+              <span id="txt-tel-rh"><span class="placeholder-tag">Pendiente confirmar con RH</span></span>
+            </div>
+          </div>
+          <div class="contact-item">
+            <div>
+              <strong>Correo Recursos Humanos</strong>
+              <span id="txt-mail-rh"><span class="placeholder-tag">Pendiente confirmar con RH</span></span>
+            </div>
+          </div>
+          <div class="contact-item">
+            <div>
+              <strong>Horario de Atención</strong>
+              <span>Lunes a Sábado · 8:00 a 16:00 hrs</span>
+            </div>
+          </div>
+          <div class="contact-item">
+            <div>
+              <strong>Ubicación</strong>
+              <span>Actopan, Hidalgo, México</span>
+            </div>
+          </div>
+        </div>
+        <div class="card" style="display:flex;flex-direction:column;justify-content:center;gap:14px;background:var(--surface);">
+          <h3>¿Eres ex-cosechador o buscas reingreso?</h3>
+          <p>Si ya trabajaste con nosotros en temporadas anteriores, registra tu CURP en la solicitud en línea para priorizar tu reingreso y asignación de lugar.</p>
+          <a href="/reclutamiento?origen=WEB_BIO&empresa=BIO" class="btn btn-primary" style="align-self:flex-start;">
+            Registrar Reingreso o Nueva Solicitud
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="container footer-row">
+      <div class="footer-brand">
+        <img src="/brand/logo-bio.png" alt="BIOrgánicos Saludables" />
+      </div>
+      <div>
+        <strong>Bio-Orgánicos Saludables, S.A. de C.V.</strong> · Actopan, Hidalgo · © 2026–2027 Todos los derechos reservados.
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

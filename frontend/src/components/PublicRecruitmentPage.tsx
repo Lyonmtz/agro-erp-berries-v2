@@ -62,7 +62,11 @@ export function PublicRecruitmentPage() {
 
   const [area, setArea] = useState<string>("COSECHA");
   const [puestoId, setPuestoId] = useState<number | "">("");
-  const [empresaPreferida, setEmpresaPreferida] = useState<"NFA" | "BIO" | "AMBAS">("AMBAS");
+  const [empresaPreferida, setEmpresaPreferida] = useState<"NFA" | "BIO" | "AMBAS">(() => {
+    const p = new URLSearchParams(window.location.search).get("empresa")?.toUpperCase();
+    if (p === "NFA" || p === "BIO" || p === "AMBAS") return p;
+    return "AMBAS";
+  });
   const [nombre, setNombre] = useState("");
   const [apellidoPaterno, setApellidoPaterno] = useState("");
   const [apellidoMaterno, setApellidoMaterno] = useState("");
