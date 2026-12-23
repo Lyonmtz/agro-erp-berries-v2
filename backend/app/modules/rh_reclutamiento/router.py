@@ -65,7 +65,10 @@ DEFAULT_CHECKLIST_DOCS = [
 
 
 class PublicSolicitudIn(BaseModel):
-    nombre_completo: str = Field(..., min_length=3, max_length=180)
+    nombre: Optional[str] = Field(None, min_length=2, max_length=80)
+    apellido_paterno: Optional[str] = Field(None, min_length=2, max_length=60)
+    apellido_materno: Optional[str] = Field(None, max_length=60)
+    nombre_completo: Optional[str] = Field(None, min_length=3, max_length=180)
     telefono: Optional[str] = Field(None, min_length=7, max_length=30)
     telefono_whatsapp: Optional[str] = Field(None, min_length=7, max_length=30)
     email: Optional[str] = Field(None, max_length=120)
@@ -314,6 +317,30 @@ async def crear_solicitud_empleo_publica(
         )
 
     canal = sanitize_canal_origen(data.canal_origen or origen)
+
+    # Normalizar nombre y apellidos separados (evita apellidos invertidos o incompletos)
+    def _norm_txt(val: Optional[str]) -> str:
+        return " ".join((val or "").strip().split()).upper()
+
+    if data.nombre and data.apellido_paterno:
+        nom_s = _norm_txt(data.nombre)
+        ap_pat_s = _norm_txt(data.apellido_paterno)
+        ap_mat_s = _norm_txt(data.apellido_materno)
+        nombre_final = " ".join(p for p in [nom_s, ap_pat_s, ap_mat_s] if p)
+        data.perfil_evaluacion_json = {
+            **(data.perfil_evaluacion_json or {}),
+            "nombre": nom_s,
+            "apellido_paterno": ap_pat_s,
+            "apellido_materno": ap_mat_s or None,
+        }
+    elif data.nombre_completo:
+        nombre_final = _norm_txt(data.nombre_completo)
+    else:
+        raise HTTPException(
+            status_code=422,
+            detail="Debes proporcionar Nombre(s) y Apellido paterno (o nombre_completo).",
+        )
+    data.nombre_completo = nombre_final
 
     # 1) Si ya tiene una solicitud ABIERTA en el periodo actual -> actualizar datos sin duplicar
     activa = (
@@ -1639,11 +1666,18 @@ async def contratar_candidato_a_empleado_activo(
         await db.execute(text("SELECT id FROM puestos ORDER BY id LIMIT 1"))
     ).scalar()
 
-    # Separar nombre completo en nombre + apellido paterno
-    parts = sol["nombre_completo"].strip().split()
-    nombre_p = parts[0]
-    ap_pat = parts[1] if len(parts) > 1 else "SIN_APELLIDO"
-    ap_mat = " ".join(parts[2:]) if len(parts) > 2 else None
+    # Usar nombre y apellidos separados si existen en perfil_evaluacion_json (sin adivinar con split)
+    perfil_raw = sol.get("perfil_evaluacion_json")
+    perfil_dict = json.loads(perfil_raw) if isinstance(perfil_raw, str) else (perfil_raw or {})
+    if perfil_dict.get("nombre") and perfil_dict.get("apellido_paterno"):
+        nombre_p = str(perfil_dict["nombre"]).strip().upper()
+        ap_pat = str(perfil_dict["apellido_paterno"]).strip().upper()
+        ap_mat = str(perfil_dict.get("apellido_materno") or "").strip().upper() or None
+    else:
+        parts = sol["nombre_completo"].strip().split()
+        nombre_p = parts[0]
+        ap_pat = parts[1] if len(parts) > 1 else "SIN_APELLIDO"
+        ap_mat = " ".join(parts[2:]) if len(parts) > 2 else None
     curp_final = (data.curp or sol["curp"] or f"F5{uuid.uuid4().hex[:16].upper()}").strip().upper()[:18]
     qr_clave = f"QR-{data.numero_empleado.strip().upper()}"
 

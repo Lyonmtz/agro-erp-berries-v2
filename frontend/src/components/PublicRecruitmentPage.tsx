@@ -63,7 +63,9 @@ export function PublicRecruitmentPage() {
   const [area, setArea] = useState<string>("COSECHA");
   const [puestoId, setPuestoId] = useState<number | "">("");
   const [empresaPreferida, setEmpresaPreferida] = useState<"NFA" | "BIO" | "AMBAS">("AMBAS");
-  const [nombreCompleto, setNombreCompleto] = useState("");
+  const [nombre, setNombre] = useState("");
+  const [apellidoPaterno, setApellidoPaterno] = useState("");
+  const [apellidoMaterno, setApellidoMaterno] = useState("");
   const [telefono, setTelefono] = useState("");
   const [municipio, setMunicipio] = useState("Actopan");
   const [domicilio, setDomicilio] = useState("");
@@ -158,6 +160,16 @@ export function PublicRecruitmentPage() {
       setError("Debes aceptar el Aviso de Privacidad Integral para enviar tu solicitud.");
       return;
     }
+    const normPart = (v: string) => v.trim().replace(/\s+/g, " ").toUpperCase();
+    const nomClean = normPart(nombre);
+    const apPatClean = normPart(apellidoPaterno);
+    const apMatClean = normPart(apellidoMaterno);
+    if (nomClean.length < 2 || apPatClean.length < 2) {
+      setError("Captura tu Nombre(s) y Apellido paterno por separado (mínimo 2 letras cada uno).");
+      return;
+    }
+    const nombreCompuesto = [nomClean, apPatClean, apMatClean].filter(Boolean).join(" ");
+
     setSubmitting(true);
     setError(null);
     try {
@@ -165,7 +177,10 @@ export function PublicRecruitmentPage() {
       const res = await apiRequest<SolicitudCreated>(`/api/v1/public/rh/solicitud-empleo${qs}`, {
         method: "POST",
         body: {
-          nombre_completo: nombreCompleto.trim(),
+          nombre: nomClean,
+          apellido_paterno: apPatClean,
+          apellido_materno: apMatClean || undefined,
+          nombre_completo: nombreCompuesto,
           telefono: telefono.trim(),
           telefono_whatsapp: telefono.trim(),
           domicilio: domicilio.trim() || undefined,
@@ -392,7 +407,9 @@ export function PublicRecruitmentPage() {
                 type="button"
                 onClick={() => {
                   setCreated(null);
-                  setNombreCompleto("");
+                  setNombre("");
+                  setApellidoPaterno("");
+                  setApellidoMaterno("");
                   setTelefono("");
                   setCurp("");
                   setEmail("");
@@ -473,19 +490,47 @@ export function PublicRecruitmentPage() {
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Nombre completo *
-                </label>
-                <input
-                  type="text"
-                  required
-                  minLength={3}
-                  value={nombreCompleto}
-                  onChange={(e) => setNombreCompleto(e.target.value)}
-                  placeholder="Ej. María Guadalupe Hernández Cruz"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
-                />
+              <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Nombre(s) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    value={nombre}
+                    onChange={(e) => setNombre(e.target.value)}
+                    placeholder="Ej. María Guadalupe"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Apellido paterno *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    value={apellidoPaterno}
+                    onChange={(e) => setApellidoPaterno(e.target.value)}
+                    placeholder="Ej. Hernández"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Apellido materno
+                  </label>
+                  <input
+                    type="text"
+                    value={apellidoMaterno}
+                    onChange={(e) => setApellidoMaterno(e.target.value)}
+                    placeholder="Ej. Cruz (si aplica)"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm uppercase"
+                  />
+                </div>
               </div>
 
               <div>
