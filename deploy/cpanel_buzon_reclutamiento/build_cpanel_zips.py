@@ -1,7 +1,8 @@
-"""Genera los paquetes ZIP de cPanel para nfamexico.com (con Buzon 24/7) y bosmexico.com."""
+"""Genera paquetes ZIP versionados de cPanel para nfamexico.com (con Buzon 24/7) y bosmexico.com."""
 
 from __future__ import annotations
 
+import json
 import pathlib
 import secrets
 import zipfile
@@ -9,6 +10,12 @@ import zipfile
 
 def main() -> None:
     root = pathlib.Path(__file__).resolve().parents[2]
+    ver_meta = json.loads((root / "VERSION.json").read_text(encoding="utf-8"))
+    web_ver = ver_meta["web_version"]  # ej. v2.1
+    erp_ver = ver_meta["erp_version"]  # ej. 2.1.0
+    date_tag = ver_meta["release_date"].replace("-", "")  # ej. 20261223
+    suffix = f"{web_ver}_{date_tag}"
+
     env_path = root / ".env"
     env_text = env_path.read_text(encoding="utf-8") if env_path.exists() else ""
     lines = [line for line in env_text.splitlines() if line.strip()]
@@ -33,6 +40,7 @@ def main() -> None:
 
     config_php = (
         "<?php\n"
+        f"// Generado automaticamente para version {web_ver} (ERP {erp_ver})\n"
         "return [\n"
         "    'erp_public_base' => 'https://empleos.nfamexico.com',\n"
         f"    'buzon_secret' => '{secret}',\n"
@@ -41,9 +49,22 @@ def main() -> None:
         "];\n"
     )
 
+    version_txt = (
+        f"AGRO-ERP Berries Web Package\n"
+        f"web_version: {web_ver}\n"
+        f"erp_version: {erp_ver}\n"
+        f"release_date: {ver_meta['release_date']}\n"
+    )
+
     dl = pathlib.Path.home() / "Downloads"
     buzon_src = root / "deploy" / "cpanel_buzon_reclutamiento"
     pub = root / "frontend" / "public"
+
+    # Eliminar ZIPs viejos sin version para evitar confusiones en Descargas
+    for legacy in ["nfamexico_com_cpanel.zip", "bosmexico_com_cpanel.zip"]:
+        p = dl / legacy
+        if p.exists():
+            p.unlink()
 
     def prep_html(src_html: str) -> str:
         return (
@@ -51,9 +72,10 @@ def main() -> None:
             .replace('"/reclutamiento"', '"https://nfamexico.com/reclutamiento/"')
         )
 
-    # 1. NFA ZIP (landing + /reclutamiento/ buzon 24/7)
-    nfa_zip = dl / "nfamexico_com_cpanel.zip"
+    # 1. NFA ZIP versionado (landing + /reclutamiento/ buzon 24/7)
+    nfa_zip = dl / f"nfamexico_com_cpanel_{suffix}.zip"
     with zipfile.ZipFile(nfa_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("VERSION.txt", version_txt)
         zf.writestr(
             "index.html",
             prep_html((pub / "landing" / "nfa" / "index.html").read_text(encoding="utf-8")),
@@ -73,9 +95,10 @@ def main() -> None:
         zf.write(buzon_src / "storage" / ".htaccess", "reclutamiento/storage/.htaccess")
         zf.writestr("reclutamiento/config.php", config_php)
 
-    # 2. BIO ZIP (landing apuntando al portal 24/7 de nfamexico.com/reclutamiento/)
-    bio_zip = dl / "bosmexico_com_cpanel.zip"
+    # 2. BIO ZIP versionado (landing apuntando al portal 24/7)
+    bio_zip = dl / f"bosmexico_com_cpanel_{suffix}.zip"
     with zipfile.ZipFile(bio_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("VERSION.txt", version_txt)
         zf.writestr(
             "index.html",
             prep_html((pub / "landing" / "bio" / "index.html").read_text(encoding="utf-8")),
@@ -89,7 +112,7 @@ def main() -> None:
         ]:
             zf.write(pub / "landing" / img, f"landing/{img}")
 
-    print(f"ZIPS_OK nfa={nfa_zip.stat().st_size} bio={bio_zip.stat().st_size}")
+    print(f"VERSIONED_ZIPS_OK {nfa_zip.name} ({nfa_zip.stat().st_size} B) | {bio_zip.name} ({bio_zip.stat().st_size} B)")
 
 
 if __name__ == "__main__":

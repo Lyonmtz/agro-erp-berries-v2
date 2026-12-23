@@ -1,0 +1,19 @@
+{
+  "erp_version": "2.1.0",
+  "web_version": "v2.1",
+  "release_date": "2026-12-23",
+  "changelog": [
+    {
+      "version": "2.1.0",
+      "web_version": "v2.1",
+      "date": "2026-12-23",
+      "summary": "Portal de reclutamiento 24/7 con Buzon PHP en cPanel + sincronizacion automatica al ERP + bloqueo Nginx publico vs VPN."
+    },
+    {
+      "version": "2.0.0",
+      "web_version": "v2.0",
+      "date": "2026-12-23",
+      "summary": "Integracion Cosecha 2027 (Banco VIP 146, Villas 160, Antifraude, Reglas configurables) + landings corporativas NFA y BIO."
+    }
+  ]
+}

@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "AGRO-ERP Berries"
-    app_version: str = "2.0.0"
+    app_version: str = "2.1.0"
     environment: str = "DEVELOPMENT"
     tz: str = "America/Mexico_City"
 
