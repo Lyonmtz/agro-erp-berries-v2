@@ -6,8 +6,10 @@ import {
   CheckCircle2,
   Download,
   RefreshCw,
+  Save,
   Search,
   ShieldAlert,
+  SlidersHorizontal,
   UserPlus,
   Users,
 } from "lucide-react";
@@ -90,10 +92,32 @@ const SEGMENTO_BADGE: Record<string, string> = {
 };
 
 export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
-  const [innerTab, setInnerTab] = useState<"vip" | "villas" | "antifraude">("vip");
+  const [innerTab, setInnerTab] = useState<"vip" | "villas" | "antifraude" | "reglas">("vip");
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+
+  // Parámetros configurables de temporada (cero hardcoding)
+  const [reglas, setReglas] = useState({
+    salario_minimo_jornalero_dia: 393.56,
+    piso_semanal_7_dias: 2754.92,
+    carga_social_pct: 38.47,
+    esquema_frambuesa: "RETROACTIVO" as "RETROACTIVO" | "ESCALONADO" | "PLANO",
+    tarifa_frambuesa_base: 28.0,
+    umbral_cajas_bono: 120,
+    tarifa_frambuesa_bono: 30.0,
+    factor_kg_caja_arandano: 2.16,
+    capacidad_camas_villas: 160,
+    costo_fijo_villas_mensual: 30579.76,
+    costo_comida_semanal: 600.0,
+    umbral_merma_candado_pct: 3.0,
+    alerta_cajas_dia_amarilla: 40,
+    alerta_cajas_dia_roja: 45,
+    precio_venta_bruto_frambuesa_mxn: 380.0,
+    comision_comercializadora_pct: 30.0,
+    punto_equilibrio_villas: 21,
+    rendimiento_minimo_villa_dia: 15.0,
+  });
 
   // Banco VIP 146
   const [vipKpis, setVipKpis] = useState<Record<string, number>>({});
@@ -183,11 +207,72 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
     }
   }, [session.access_token, fuenteAud]);
 
+  const loadParametros = useCallback(async () => {
+    try {
+      const data = await apiRequest<{ parametros: Record<string, any> }>(
+        "/api/v1/cosecha-2027/parametros",
+        { method: "GET", token: session.access_token }
+      );
+      const p = data.parametros || {};
+      setReglas({
+        salario_minimo_jornalero_dia: Number(p.salario_minimo_jornalero_dia ?? 393.56),
+        piso_semanal_7_dias: Number(p.piso_semanal_7_dias ?? 2754.92),
+        carga_social_pct: Number(((Number(p.carga_social_pct ?? 0.3847)) * 100).toFixed(2)),
+        esquema_frambuesa: (p.esquema_frambuesa || "RETROACTIVO") as "RETROACTIVO" | "ESCALONADO" | "PLANO",
+        tarifa_frambuesa_base: Number(p.tarifa_frambuesa_base ?? 28.0),
+        umbral_cajas_bono: Number(p.umbral_cajas_bono ?? 120),
+        tarifa_frambuesa_bono: Number(p.tarifa_frambuesa_bono ?? 30.0),
+        factor_kg_caja_arandano: Number(p.factor_kg_caja_arandano ?? 2.16),
+        capacidad_camas_villas: Number(p.capacidad_camas_villas ?? 160),
+        costo_fijo_villas_mensual: Number(p.costo_fijo_villas_mensual ?? 30579.76),
+        costo_comida_semanal: Number(p.costo_comida_semanal ?? 600.0),
+        umbral_merma_candado_pct: Number(p.umbral_merma_candado_pct ?? 3.0),
+        alerta_cajas_dia_amarilla: Number(p.alerta_cajas_dia_amarilla ?? 40),
+        alerta_cajas_dia_roja: Number(p.alerta_cajas_dia_roja ?? 45),
+        precio_venta_bruto_frambuesa_mxn: Number(p.precio_venta_bruto_frambuesa_mxn ?? 380.0),
+        comision_comercializadora_pct: Number(p.comision_comercializadora_pct ?? 30.0),
+        punto_equilibrio_villas: Number(p.punto_equilibrio_villas ?? 21),
+        rendimiento_minimo_villa_dia: Number(p.rendimiento_minimo_villa_dia ?? 15.0),
+      });
+      setSimEsquema((p.esquema_frambuesa || "RETROACTIVO") as "RETROACTIVO" | "ESCALONADO" | "PLANO");
+    } catch {
+      // mantener valores actuales si aún no carga
+    }
+  }, [session.access_token]);
+
+  const handleGuardarReglas = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      await apiRequest("/api/v1/cosecha-2027/parametros", {
+        method: "PUT",
+        token: session.access_token,
+        body: {
+          ...reglas,
+          carga_social_pct: Number((reglas.carga_social_pct / 100).toFixed(4)),
+        },
+      });
+      setMsg("Reglas de temporada 2026-2027 actualizadas en base de datos. Todos los motores ya aplican los nuevos valores.");
+      void loadParametros();
+    } catch (e: any) {
+      setErr(e?.message || "No se pudieron guardar las reglas de temporada.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadParametros();
+  }, [loadParametros]);
+
   useEffect(() => {
     if (innerTab === "vip") void loadVip();
     else if (innerTab === "villas") void loadVillas();
-    else void loadAntifraude();
-  }, [innerTab, loadVip, loadVillas, loadAntifraude]);
+    else if (innerTab === "antifraude") void loadAntifraude();
+    else void loadParametros();
+  }, [innerTab, loadVip, loadVillas, loadAntifraude, loadParametros]);
 
   const handleChangeEstatus = async (idHist: string, nuevoEstatus: string) => {
     setErr(null);
@@ -330,6 +415,15 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
         >
           <ShieldAlert className="w-4 h-4" />
           Antifraude &amp; Simulador Prenómina 2027
+        </button>
+        <button
+          onClick={() => setInnerTab("reglas")}
+          className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 ${
+            innerTab === "reglas" ? "bg-slate-900 text-white" : "bg-amber-50 border border-amber-300 text-amber-950 hover:bg-amber-100"
+          }`}
+        >
+          <SlidersHorizontal className="w-4 h-4" />
+          Configurar Reglas (Cero Hardcoding)
         </button>
       </div>
 
@@ -595,7 +689,7 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
               <div className="flex flex-wrap gap-4 text-xs font-semibold text-slate-700">
                 <label className="flex items-center gap-1.5">
                   <input type="checkbox" checked={newComedor} onChange={(e) => setNewComedor(e.target.checked)} />
-                  Comedor ($600/sem)
+                  Comedor (${villaEco.costo_comida_semanal}/sem)
                 </label>
                 <label className="flex items-center gap-1.5">
                   <input type="checkbox" checked={newKit} onChange={(e) => setNewKit(e.target.checked)} />
@@ -737,7 +831,7 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
           <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
             <h3 className="text-xs font-black text-slate-800 uppercase flex items-center gap-1.5">
               <Calculator className="w-4 h-4 text-emerald-700" />
-              Simulador Prenómina 2027 (Piso Legal $393.56/día = $2,754.92/sem + Candado 3%)
+              Simulador Prenómina 2027 (Piso Legal ${reglas.salario_minimo_jornalero_dia}/día = ${reglas.piso_semanal_7_dias}/sem · Candado {reglas.umbral_merma_candado_pct}%)
             </h3>
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
               <div>
@@ -786,17 +880,153 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
                   <span className="font-black text-emerald-900">${simRes.salario_bruto_mxn.toLocaleString("es-MX")}</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-200">
-                  <span className="text-[10px] font-bold text-sky-700 block">Carga Social (38.47%)</span>
+                  <span className="text-[10px] font-bold text-sky-700 block">Carga Social ({reglas.carga_social_pct}%)</span>
                   <span className="font-black text-sky-900">${simRes.provision_carga_social_mxn.toLocaleString("es-MX")}</span>
                 </div>
                 <div className={`p-2.5 rounded-xl border ${simRes.candado_calidad_aplicado ? "bg-rose-50 border-rose-200" : "bg-slate-50 border-slate-200"}`}>
-                  <span className="text-[10px] font-bold text-slate-500 block">Candado &gt;3%</span>
-                  <span className="font-black">{simRes.candado_calidad_aplicado ? "APLICADO (Sin $30)" : "LIBRE"}</span>
+                  <span className="text-[10px] font-bold text-slate-500 block">Candado &gt;{reglas.umbral_merma_candado_pct}%</span>
+                  <span className="font-black">{simRes.candado_calidad_aplicado ? `APLICADO (Sin $${reglas.tarifa_frambuesa_bono})` : "LIBRE"}</span>
                 </div>
               </div>
             )}
           </div>
         </div>
+      )}
+
+      {innerTab === "reglas" && (
+        <form onSubmit={handleGuardarReglas} className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-sm font-black text-slate-900">Parámetros Configurables de Temporada 2026–2027</h3>
+              <p className="text-xs text-slate-500">
+                Cualquier ajuste guardado aquí se aplica en tiempo real en Prenómina, Villas, Antifraude y Arándano (cero valores fijos en código).
+              </p>
+            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1.5"
+            >
+              <Save className="w-4 h-4" />
+              {loading ? "Guardando..." : "Guardar Reglas"}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            <div className="space-y-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <p className="font-black text-emerald-900 uppercase text-[11px]">1. Prenómina y Marco Legal</p>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">Esquema Destajo Frambuesa</label>
+                <select
+                  value={reglas.esquema_frambuesa}
+                  onChange={(e) => setReglas({ ...reglas, esquema_frambuesa: e.target.value as any })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white font-semibold"
+                >
+                  <option value="RETROACTIVO">RETROACTIVO (todas a tarifa bono si ≥ umbral)</option>
+                  <option value="ESCALONADO">ESCALONADO (solo excedentes a tarifa bono)</option>
+                  <option value="PLANO">PLANO (tarifa fija desde caja 1)</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Tarifa Base ($/caja)</label>
+                  <input type="number" step="0.5" value={reglas.tarifa_frambuesa_base} onChange={(e) => setReglas({ ...reglas, tarifa_frambuesa_base: Number(e.target.value) })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Tarifa Bono ($/caja)</label>
+                  <input type="number" step="0.5" value={reglas.tarifa_frambuesa_bono} onChange={(e) => setReglas({ ...reglas, tarifa_frambuesa_bono: Number(e.target.value) })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Umbral Cajas/Sem</label>
+                  <input type="number" value={reglas.umbral_cajas_bono} onChange={(e) => setReglas({ ...reglas, umbral_cajas_bono: Number(e.target.value) })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Candado Rechazo (%)</label>
+                  <input type="number" step="0.1" value={reglas.umbral_merma_candado_pct} onChange={(e) => setReglas({ ...reglas, umbral_merma_candado_pct: Number(e.target.value) })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Mín. Jornalero/Día ($)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={reglas.salario_minimo_jornalero_dia}
+                    onChange={(e) => {
+                      const d = Number(e.target.value);
+                      setReglas({ ...reglas, salario_minimo_jornalero_dia: d, piso_semanal_7_dias: Number((d * 7).toFixed(2)) });
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Piso Semanal 7d ($)</label>
+                  <input type="number" step="0.01" value={reglas.piso_semanal_7_dias} onChange={(e) => setReglas({ ...reglas, piso_semanal_7_dias: Number(e.target.value) })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">Carga Social Estimada (%)</label>
+                <input type="number" step="0.01" value={reglas.carga_social_pct} onChange={(e) => setReglas({ ...reglas, carga_social_pct: Number(e.target.value) })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" />
+              </div>
+            </div>
+
+            <div className="space-y-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <p className="font-black text-sky-900 uppercase text-[11px]">2. Villas y Comedor</p>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Capacidad Camas</label>
+                  <input type="number" value={reglas.capacidad_camas_villas} onChange={(e) => setReglas({ ...reglas, capacidad_camas_villas: Number(e.target.value) })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Punto Equilibrio (pers.)</label>
+                  <input type="number" value={reglas.punto_equilibrio_villas} onChange={(e) => setReglas({ ...reglas, punto_equilibrio_villas: Number(e.target.value) })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">Costo Fijo Mensual Villas ($)</label>
+                <input type="number" step="0.01" value={reglas.costo_fijo_villas_mensual} onChange={(e) => setReglas({ ...reglas, costo_fijo_villas_mensual: Number(e.target.value) })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">Comida Semanal Foráneo ($)</label>
+                <input type="number" step="1" value={reglas.costo_comida_semanal} onChange={(e) => setReglas({ ...reglas, costo_comida_semanal: Number(e.target.value) })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">Mín. Cajas/Día para conservar Villa</label>
+                <input type="number" step="0.5" value={reglas.rendimiento_minimo_villa_dia} onChange={(e) => setReglas({ ...reglas, rendimiento_minimo_villa_dia: Number(e.target.value) })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" />
+              </div>
+            </div>
+
+            <div className="space-y-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <p className="font-black text-rose-900 uppercase text-[11px]">3. Antifraude, Arándano y Venta</p>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Alerta Amarilla (cjs/día)</label>
+                  <input type="number" value={reglas.alerta_cajas_dia_amarilla} onChange={(e) => setReglas({ ...reglas, alerta_cajas_dia_amarilla: Number(e.target.value) })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Alerta Roja (cjs/día)</label>
+                  <input type="number" value={reglas.alerta_cajas_dia_roja} onChange={(e) => setReglas({ ...reglas, alerta_cajas_dia_roja: Number(e.target.value) })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-600 mb-1">Factor Arándano (kg / caja)</label>
+                <input type="number" step="0.01" value={reglas.factor_kg_caja_arandano} onChange={(e) => setReglas({ ...reglas, factor_kg_caja_arandano: Number(e.target.value) })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Venta Bruta Framb. ($)</label>
+                  <input type="number" step="1" value={reglas.precio_venta_bruto_frambuesa_mxn} onChange={(e) => setReglas({ ...reglas, precio_venta_bruto_frambuesa_mxn: Number(e.target.value) })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-600 mb-1">Comisión Comerc. (%)</label>
+                  <input type="number" step="0.5" value={reglas.comision_comercializadora_pct} onChange={(e) => setReglas({ ...reglas, comision_comercializadora_pct: Number(e.target.value) })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </form>
       )}
     </div>
   );

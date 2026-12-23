@@ -86,6 +86,27 @@ class SimularPrenomina2027In(BaseModel):
     bono_permanencia_semanal_mxn: float = Field(0.0, ge=0)
 
 
+class UpdateParametrosTemporadaIn(BaseModel):
+    salario_minimo_jornalero_dia: float = Field(..., gt=0)
+    piso_semanal_7_dias: float = Field(..., gt=0)
+    carga_social_pct: float = Field(..., ge=0, le=1)
+    esquema_frambuesa: str = Field(..., pattern="^(RETROACTIVO|ESCALONADO|PLANO)$")
+    tarifa_frambuesa_base: float = Field(..., gt=0)
+    umbral_cajas_bono: int = Field(..., ge=1)
+    tarifa_frambuesa_bono: float = Field(..., gt=0)
+    factor_kg_caja_arandano: float = Field(..., gt=0)
+    capacidad_camas_villas: int = Field(..., ge=1, le=500)
+    costo_fijo_villas_mensual: float = Field(..., ge=0)
+    costo_comida_semanal: float = Field(..., ge=0)
+    umbral_merma_candado_pct: float = Field(..., ge=0, le=100)
+    alerta_cajas_dia_amarilla: int = Field(..., ge=1)
+    alerta_cajas_dia_roja: int = Field(..., ge=1)
+    precio_venta_bruto_frambuesa_mxn: float = Field(..., gt=0)
+    comision_comercializadora_pct: float = Field(..., ge=0, le=100)
+    punto_equilibrio_villas: int = Field(..., ge=1)
+    rendimiento_minimo_villa_dia: float = Field(..., ge=0)
+
+
 async def _cargar_parametros_activos(db: AsyncSession) -> ParametrosTemporada2027:
     row = (
         await db.execute(
@@ -129,6 +150,105 @@ async def get_parametros_temporada(
         p = ParametrosTemporada2027()
         return {"temporada": p.temporada, "parametros": p.__dict__, "origen": "default"}
     return {"temporada": row["temporada"], "parametros": dict(row), "origen": "db"}
+
+
+@router.put("/parametros")
+async def update_parametros_temporada(
+    payload: UpdateParametrosTemporadaIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=3)),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    if payload.alerta_cajas_dia_roja < payload.alerta_cajas_dia_amarilla:
+        raise HTTPException(
+            status_code=400,
+            detail="La alerta roja de cajas/día debe ser mayor o igual a la alerta amarilla.",
+        )
+
+    antes = (
+        await db.execute(
+            text("SELECT * FROM parametros_temporada WHERE activo = TRUE ORDER BY id DESC LIMIT 1")
+        )
+    ).mappings().first()
+
+    if not antes:
+        await db.execute(
+            text(
+                """
+                INSERT INTO parametros_temporada (temporada, activo)
+                VALUES ('2026-2027', TRUE)
+                ON CONFLICT (temporada) DO NOTHING
+                """
+            )
+        )
+        antes = (
+            await db.execute(
+                text("SELECT * FROM parametros_temporada WHERE temporada = '2026-2027'")
+            )
+        ).mappings().first()
+
+    res = await db.execute(
+        text(
+            """
+            UPDATE parametros_temporada
+            SET
+                salario_minimo_jornalero_dia = :sm_dia,
+                piso_semanal_7_dias = :piso_sem,
+                carga_social_pct = :carga_social,
+                esquema_frambuesa = :esquema,
+                tarifa_frambuesa_base = :t_base,
+                umbral_cajas_bono = :umbral_bono,
+                tarifa_frambuesa_bono = :t_bono,
+                factor_kg_caja_arandano = :factor_arand,
+                capacidad_camas_villas = :cap_villas,
+                costo_fijo_villas_mensual = :costo_villas,
+                costo_comida_semanal = :costo_comida,
+                umbral_merma_candado_pct = :candado_merma,
+                alerta_cajas_dia_amarilla = :alerta_am,
+                alerta_cajas_dia_roja = :alerta_roja,
+                precio_venta_bruto_frambuesa_mxn = :precio_bruto,
+                comision_comercializadora_pct = :comision_pct,
+                punto_equilibrio_villas = :eq_villas,
+                rendimiento_minimo_villa_dia = :rend_min_villa,
+                actualizado_en = NOW()
+            WHERE id = :pid
+            RETURNING *
+            """
+        ),
+        {
+            "pid": antes["id"],
+            "sm_dia": payload.salario_minimo_jornalero_dia,
+            "piso_sem": payload.piso_semanal_7_dias,
+            "carga_social": payload.carga_social_pct,
+            "esquema": payload.esquema_frambuesa,
+            "t_base": payload.tarifa_frambuesa_base,
+            "umbral_bono": payload.umbral_cajas_bono,
+            "t_bono": payload.tarifa_frambuesa_bono,
+            "factor_arand": payload.factor_kg_caja_arandano,
+            "cap_villas": payload.capacidad_camas_villas,
+            "costo_villas": payload.costo_fijo_villas_mensual,
+            "costo_comida": payload.costo_comida_semanal,
+            "candado_merma": payload.umbral_merma_candado_pct,
+            "alerta_am": payload.alerta_cajas_dia_amarilla,
+            "alerta_roja": payload.alerta_cajas_dia_roja,
+            "precio_bruto": payload.precio_venta_bruto_frambuesa_mxn,
+            "comision_pct": payload.comision_comercializadora_pct,
+            "eq_villas": payload.punto_equilibrio_villas,
+            "rend_min_villa": payload.rendimiento_minimo_villa_dia,
+        },
+    )
+    despues = dict(res.mappings().first())
+    await registrar_auditoria(
+        db=db,
+        usuario_id=actor.usuario_id,
+        modulo="cosecha_2027_parametros",
+        accion="ACTUALIZAR_PARAMETROS_TEMPORADA",
+        entidad_tipo="parametros_temporada",
+        entidad_id=str(antes["id"]),
+        datos_antes={"esquema_frambuesa": antes["esquema_frambuesa"], "tarifa_frambuesa_base": float(antes["tarifa_frambuesa_base"])},
+        datos_despues=payload.model_dump(),
+    )
+    await db.commit()
+    return {"ok": True, "temporada": despues["temporada"], "parametros": despues}
 
 
 @router.post("/simular-prenomina")
