@@ -100,5 +100,13 @@ services:
     ports:
       - "${FRONTEND_HOST_PORT:-3001}:80"
 
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: agro_v2_tunnel
+    restart: unless-stopped
+    depends_on:
+      - frontend
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+
 volumes:
   postgres_v2_data:
