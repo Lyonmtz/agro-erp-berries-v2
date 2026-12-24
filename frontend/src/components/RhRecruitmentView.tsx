@@ -25,6 +25,7 @@ import {
   ShieldCheck,
   Upload,
   UserCheck,
+  UserPlus,
   Users,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
@@ -301,6 +302,9 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
   const [resumenEstados, setResumenEstados] = useState<Record<string, number>>({});
   const [totalGlobalSolicitudes, setTotalGlobalSolicitudes] = useState(0);
   const [totalQrWeb, setTotalQrWeb] = useState(0);
+  const [totalReingresos, setTotalReingresos] = useState(0);
+  const [totalNuevos, setTotalNuevos] = useState(0);
+  const [tipoCarril, setTipoCarril] = useState<"REINGRESO" | "NUEVO" | "TODOS">("NUEVO");
   const [solicitudes, setSolicitudes] = useState<SolicitudItem[]>([]);
   const [listTotal, setListTotal] = useState(0);
   const [pageOffset, setPageOffset] = useState(0);
@@ -311,6 +315,19 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
   const [searchQ, setSearchQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [showQrGen, setShowQrGen] = useState(false);
+  const [showManualForm, setShowManualForm] = useState(false);
+  const [puestosCat, setPuestosCat] = useState<
+    Array<{ id: number; codigo: string; nombre: string; area_funcional: string }>
+  >([]);
+  const [manNombre, setManNombre] = useState("");
+  const [manApPat, setManApPat] = useState("");
+  const [manApMat, setManApMat] = useState("");
+  const [manCurp, setManCurp] = useState("");
+  const [manTel, setManTel] = useState("");
+  const [manEmpresa, setManEmpresa] = useState<"AMBAS" | "NFA" | "BIO">("AMBAS");
+  const [manArea, setManArea] = useState<"COSECHA" | "PRODUCCION" | "MANTENIMIENTO" | "ADMINISTRATIVO">("COSECHA");
+  const [manPuestoId, setManPuestoId] = useState<number | "">("");
+  const [savingManual, setSavingManual] = useState(false);
   const [buzonStatus, setBuzonStatus] = useState<BuzonStatus | null>(null);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -335,6 +352,7 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
   const [hireFechaIngreso, setHireFechaIngreso] = useState(() =>
     new Date().toISOString().slice(0, 10)
   );
+  const [reingresoExpress, setReingresoExpress] = useState(true);
   const [confirmingHire, setConfirmingHire] = useState(false);
 
   // Plantillas legales
@@ -375,18 +393,22 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
       if (filterArea) params.set("area", filterArea);
       if (filterEstado) params.set("estado", filterEstado);
       if (filterCanal) params.set("canal_origen", filterCanal);
+      if (tipoCarril !== "TODOS") params.set("tipo_candidato", tipoCarril);
       if (soloQrWeb) params.set("solo_qr_web", "true");
       if (debouncedQ) params.set("q", debouncedQ);
       params.set("limit", String(PAGE_SIZE));
       params.set("offset", String(pageOffset));
 
+      const metQs = tipoCarril !== "TODOS" ? `?tipo_candidato=${tipoCarril}` : "";
       const [met, sols] = await Promise.all([
         apiRequest<{
           total_solicitudes?: number;
           total_qr_web?: number;
+          total_reingresos?: number;
+          total_nuevos?: number;
           resumen_estados?: Record<string, number>;
           canales: CanalMetrica[];
-        }>("/api/v1/rh/metricas-canales", {
+        }>(`/api/v1/rh/metricas-canales${metQs}`, {
           token: session.access_token,
         }),
         apiRequest<{ total?: number; count?: number; items: SolicitudItem[] }>(
@@ -400,6 +422,8 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
       setResumenEstados(met.resumen_estados ?? {});
       setTotalGlobalSolicitudes(met.total_solicitudes ?? 0);
       setTotalQrWeb(met.total_qr_web ?? 0);
+      setTotalReingresos(met.total_reingresos ?? 0);
+      setTotalNuevos(met.total_nuevos ?? 0);
       setSolicitudes(sols.items ?? []);
       setListTotal(sols.total ?? sols.items?.length ?? 0);
     } catch (e) {
@@ -410,6 +434,7 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
     filterArea,
     filterEstado,
     filterCanal,
+    tipoCarril,
     soloQrWeb,
     debouncedQ,
     pageOffset,
@@ -462,7 +487,72 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
     void loadPipeline();
     void loadPlantillas();
     void loadBuzonStatus();
-  }, [loadPipeline, loadPlantillas, loadBuzonStatus]);
+    apiRequest<{ items?: Array<{ id: number; codigo: string; nombre: string; area_funcional: string }> }>(
+      "/api/v1/rh/puestos",
+      { token: session.access_token }
+    )
+      .then((res) => {
+        const list = res.items ?? [];
+        setPuestosCat(list);
+        const firstCos = list.find((p) => p.area_funcional === "COSECHA") ?? list[0];
+        if (firstCos) setManPuestoId((prev) => prev || firstCos.id);
+      })
+      .catch(() => {
+        // ignore
+      });
+  }, [loadPipeline, loadPlantillas, loadBuzonStatus, session.access_token]);
+
+  const handleRegistrarManual = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr(null);
+    setMsg(null);
+    const curpClean = manCurp.replace(/\s+/g, "").toUpperCase();
+    if (!/^[A-Z]{4}\d{6}[HM][A-Z]{5}[0-9A-Z]\d$/.test(curpClean)) {
+      setErr("La CURP debe tener 18 caracteres válidos (ej. PELJ950510HHGRZN01).");
+      return;
+    }
+    if (!manPuestoId) {
+      setErr("Elige un puesto para el candidato.");
+      return;
+    }
+    setSavingManual(true);
+    try {
+      const res = await apiRequest<{
+        id: string;
+        folio: string;
+        es_reingreso?: boolean;
+        mensaje: string;
+      }>("/api/v1/public/rh/solicitud-empleo?origen=CASETA_OFICINA", {
+        method: "POST",
+        body: {
+          nombre: manNombre.trim().toUpperCase(),
+          apellido_paterno: manApPat.trim().toUpperCase(),
+          apellido_materno: manApMat.trim().toUpperCase() || undefined,
+          telefono: manTel.trim(),
+          curp: curpClean,
+          empresa_preferida: manEmpresa,
+          area_interes: manArea,
+          puesto_id: Number(manPuestoId),
+        },
+      });
+      setMsg(res.mensaje);
+      setShowManualForm(false);
+      setManNombre("");
+      setManApPat("");
+      setManApMat("");
+      setManCurp("");
+      setManTel("");
+      setTipoCarril(res.es_reingreso ? "REINGRESO" : "NUEVO");
+      setFilterEstado("");
+      setFilterCanal("");
+      setSelectedId(res.id);
+      await loadPipeline();
+    } catch (e2) {
+      setErr(e2 instanceof Error ? e2.message : "No se pudo registrar el candidato manual.");
+    } finally {
+      setSavingManual(false);
+    }
+  };
 
   useEffect(() => {
     if (selectedId) void loadDetalle(selectedId);
@@ -624,6 +714,10 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
             numero_empleado: hireNumEmp.trim(),
             esquema_pago: genEsquema,
             fecha_ingreso: hireFechaIngreso || undefined,
+            reingreso_express:
+              Boolean(detalle.solicitud.es_reingreso) &&
+              detalle.solicitud.estado !== "DESCARTADO" &&
+              reingresoExpress,
           },
         }
       );
@@ -960,6 +1054,180 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
         <RhPerfilesPuestoPanel session={session} />
       ) : subView === "pipeline" ? (
         <div className="space-y-4">
+          {/* 2 Carriles principales: Reingresos vs Nuevos + Botón Registro Manual */}
+          <div className="bg-white rounded-2xl p-3 border-2 border-emerald-200 shadow-sm flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setTipoCarril("REINGRESO");
+                  setFilterCanal("");
+                  setSoloQrWeb(false);
+                  setPageOffset(0);
+                }}
+                className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black border-2 transition flex items-center gap-2 ${
+                  tipoCarril === "REINGRESO"
+                    ? "bg-amber-600 text-white border-amber-800 shadow-sm"
+                    : "bg-amber-50 text-amber-950 border-amber-300 hover:bg-amber-100"
+                }`}
+              >
+                1. Reingresos (Ex-trabajadores)
+                <span className="px-2 py-0.5 rounded-full bg-white/90 text-amber-950 text-xs font-mono">
+                  {totalReingresos.toLocaleString("es-MX")}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTipoCarril("NUEVO");
+                  setFilterCanal("");
+                  setSoloQrWeb(false);
+                  setPageOffset(0);
+                }}
+                className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black border-2 transition flex items-center gap-2 ${
+                  tipoCarril === "NUEVO"
+                    ? "bg-emerald-800 text-white border-emerald-950 shadow-sm"
+                    : "bg-emerald-50 text-emerald-950 border-emerald-300 hover:bg-emerald-100"
+                }`}
+              >
+                2. Nuevos (Primera Vez · QR / Web)
+                <span className="px-2 py-0.5 rounded-full bg-white/90 text-emerald-950 text-xs font-mono">
+                  {totalNuevos.toLocaleString("es-MX")}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTipoCarril("TODOS");
+                  setPageOffset(0);
+                }}
+                className={`px-3 py-2 rounded-xl text-xs font-bold border ${
+                  tipoCarril === "TODOS"
+                    ? "bg-slate-900 text-white border-slate-900"
+                    : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                }`}
+              >
+                Ver ambos ({(totalReingresos + totalNuevos).toLocaleString("es-MX")})
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowManualForm((v) => !v)}
+              className="px-3.5 py-2.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-xs"
+            >
+              <UserPlus className="w-4 h-4" />
+              {showManualForm ? "Cerrar registro manual" : "+ Registrar Candidato Manual"}
+            </button>
+          </div>
+
+          {showManualForm && (
+            <form
+              onSubmit={handleRegistrarManual}
+              className="bg-sky-50 border-2 border-sky-300 rounded-2xl p-4 space-y-3 text-xs shadow-sm"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-black text-sky-950">
+                    Registro Manual en Oficina / Caseta (sin celular)
+                  </h3>
+                  <p className="text-[11px] text-sky-800">
+                    El sistema revisa la CURP automáticamente: si ya trabajó aquí lo marca como <strong>Reingreso</strong>; si es primera vez entra en <strong>Nuevos</strong>.
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                <input
+                  required
+                  value={manNombre}
+                  onChange={(e) => setManNombre(e.target.value)}
+                  placeholder="Nombre(s) *"
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold"
+                />
+                <input
+                  required
+                  value={manApPat}
+                  onChange={(e) => setManApPat(e.target.value)}
+                  placeholder="Apellido paterno *"
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold"
+                />
+                <input
+                  value={manApMat}
+                  onChange={(e) => setManApMat(e.target.value)}
+                  placeholder="Apellido materno"
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2"
+                />
+                <input
+                  required
+                  maxLength={18}
+                  value={manCurp}
+                  onChange={(e) => setManCurp(e.target.value.toUpperCase())}
+                  placeholder="CURP (18 caracteres) *"
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono uppercase font-bold"
+                />
+                <input
+                  required
+                  value={manTel}
+                  onChange={(e) => setManTel(e.target.value)}
+                  placeholder="Teléfono / WhatsApp (10 dígitos) *"
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2"
+                />
+                <select
+                  value={manEmpresa}
+                  onChange={(e) => setManEmpresa(e.target.value as "AMBAS" | "NFA" | "BIO")}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold"
+                >
+                  <option value="AMBAS">Ambas empresas</option>
+                  <option value="NFA">NFA</option>
+                  <option value="BIO">BIO</option>
+                </select>
+                <select
+                  value={manArea}
+                  onChange={(e) => {
+                    const a = e.target.value as "COSECHA" | "PRODUCCION" | "MANTENIMIENTO" | "ADMINISTRATIVO";
+                    setManArea(a);
+                    const firstP = puestosCat.find((p) => p.area_funcional === a);
+                    if (firstP) setManPuestoId(firstP.id);
+                  }}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold"
+                >
+                  <option value="COSECHA">Cosecha</option>
+                  <option value="PRODUCCION">Producción</option>
+                  <option value="MANTENIMIENTO">Mantenimiento</option>
+                  <option value="ADMINISTRATIVO">Administrativo</option>
+                </select>
+                <select
+                  value={manPuestoId}
+                  onChange={(e) => setManPuestoId(Number(e.target.value))}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold"
+                >
+                  {puestosCat
+                    .filter((p) => p.area_funcional === manArea)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.nombre}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowManualForm(false)}
+                  className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 font-bold text-slate-700"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingManual}
+                  className="px-4 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white font-black"
+                >
+                  {savingManual ? "Registrando..." : "Guardar Candidato y Abrir Ficha"}
+                </button>
+              </div>
+            </form>
+          )}
+
           {showQrGen && <RhQrLinkGenerator />}
 
           {/* Embudo clicable por estado */}
@@ -1809,6 +2077,20 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
                         </span>
                       </div>
 
+                      {detalle.solicitud.es_reingreso && detalle.solicitud.estado !== "DESCARTADO" && (
+                        <label className="flex items-center gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-xs font-bold text-amber-950 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={reingresoExpress}
+                            onChange={(e) => setReingresoExpress(e.target.checked)}
+                            className="w-4 h-4 accent-amber-700"
+                          />
+                          <span>
+                            Reingreso Rápido: ex-trabajador limpio (contratar sin repetir toda la batería P1–A3)
+                          </span>
+                        </label>
+                      )}
+
                       <div className="flex flex-wrap items-center gap-2">
                         <input
                           value={hireNumEmp}
@@ -1826,10 +2108,20 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
                         {!confirmingHire ? (
                           <button
                             type="button"
-                            disabled={!detalle.bateria_evaluacion.bateria_aprobada}
+                            disabled={
+                              !detalle.bateria_evaluacion.bateria_aprobada &&
+                              !(
+                                detalle.solicitud.es_reingreso &&
+                                detalle.solicitud.estado !== "DESCARTADO" &&
+                                reingresoExpress
+                              )
+                            }
                             onClick={() => setConfirmingHire(true)}
                             title={
-                              detalle.bateria_evaluacion.bateria_aprobada
+                              detalle.bateria_evaluacion.bateria_aprobada ||
+                              (detalle.solicitud.es_reingreso &&
+                                detalle.solicitud.estado !== "DESCARTADO" &&
+                                reingresoExpress)
                                 ? "Dar de alta como empleado activo"
                                 : "Primero aprueba la batería P1–A3"
                             }

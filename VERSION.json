@@ -1,8 +1,14 @@
 {
-  "erp_version": "2.3.1",
-  "web_version": "v2.3.1",
+  "erp_version": "2.3.2",
+  "web_version": "v2.3.2",
   "release_date": "2026-12-24",
   "changelog": [
+    {
+      "version": "2.3.2",
+      "web_version": "v2.3.2",
+      "date": "2026-12-24",
+      "summary": "Reclutamiento RH separado en 2 carriles claros (1. Reingresos con opcion Reingreso Rapido vs 2. Nuevos QR/Portal 24/7) + boton '+ Registrar Candidato Manual' en oficina/caseta con deteccion automatica de Reingreso por CURP."
+    },
     {
       "version": "2.3.1",
       "web_version": "v2.3.1",

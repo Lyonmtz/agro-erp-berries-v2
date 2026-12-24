@@ -186,6 +186,7 @@ class ContratarCandidatoIn(BaseModel):
     esquema_pago: str = Field("JORNAL", pattern=ESQUEMAS_PATTERN)
     fecha_ingreso: date = Field(default_factory=date.today)
     curp: Optional[str] = Field(None, min_length=18, max_length=18)
+    reingreso_express: bool = False
 
 
 def _uuid(raw: str, label: str) -> str:
@@ -853,14 +854,21 @@ async def actualizar_bateria_prueba(
 
 @rh_router.get("/metricas-canales")
 async def metricas_reclutamiento_por_canal(
+    tipo_candidato: Optional[str] = Query(None, pattern="^(TODOS|REINGRESO|NUEVO)$"),
     actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
     db: AsyncSession = Depends(get_db),
 ):
+    where_tipo = "1=1"
+    if tipo_candidato == "REINGRESO":
+        where_tipo = "es_reingreso = TRUE"
+    elif tipo_candidato == "NUEVO":
+        where_tipo = "es_reingreso = FALSE"
+
     rows = [
         dict(r._mapping)
         for r in await db.execute(
             text(
-                """
+                f"""
                 SELECT
                     canal_origen,
                     COUNT(*) AS total_solicitudes,
@@ -870,6 +878,7 @@ async def metricas_reclutamiento_por_canal(
                     COUNT(*) FILTER (WHERE estado = 'CONTRATADO') AS contratados,
                     COUNT(*) FILTER (WHERE estado = 'DESCARTADO') AS descartados
                 FROM solicitudes_empleo
+                WHERE {where_tipo}
                 GROUP BY canal_origen
                 ORDER BY total_solicitudes DESC, canal_origen
                 """
@@ -882,9 +891,10 @@ async def metricas_reclutamiento_por_canal(
 
     est_rows = await db.execute(
         text(
-            """
+            f"""
             SELECT estado, COUNT(*) AS cnt
             FROM solicitudes_empleo
+            WHERE {where_tipo}
             GROUP BY estado
             """
         )
@@ -900,6 +910,19 @@ async def metricas_reclutamiento_por_canal(
     for er in est_rows:
         resumen_estados[er.estado] = int(er.cnt)
 
+    totales_tipo = (
+        await db.execute(
+            text(
+                """
+                SELECT
+                    COUNT(*) FILTER (WHERE es_reingreso = TRUE) AS total_reingresos,
+                    COUNT(*) FILTER (WHERE es_reingreso = FALSE) AS total_nuevos
+                FROM solicitudes_empleo
+                """
+            )
+        )
+    ).mappings().first()
+
     total_solicitudes = sum(resumen_estados.values())
     total_qr_web = sum(
         int(r["total_solicitudes"])
@@ -909,6 +932,8 @@ async def metricas_reclutamiento_por_canal(
     return {
         "total_solicitudes": total_solicitudes,
         "total_qr_web": total_qr_web,
+        "total_reingresos": int(totales_tipo["total_reingresos"] or 0) if totales_tipo else 0,
+        "total_nuevos": int(totales_tipo["total_nuevos"] or 0) if totales_tipo else 0,
         "resumen_estados": resumen_estados,
         "canales": rows,
     }
@@ -920,6 +945,7 @@ async def listar_solicitudes_rh(
     puesto_id: Optional[int] = Query(None),
     canal_origen: Optional[str] = Query(None),
     estado: Optional[str] = Query(None),
+    tipo_candidato: Optional[str] = Query(None, pattern="^(TODOS|REINGRESO|NUEVO)$"),
     q: Optional[str] = Query(None),
     solo_qr_web: bool = Query(False),
     limit: int = Query(50, ge=1, le=200),
@@ -929,6 +955,10 @@ async def listar_solicitudes_rh(
 ):
     clauses = ["1=1"]
     params: Dict[str, Any] = {"lim": limit, "off": offset}
+    if tipo_candidato == "REINGRESO":
+        clauses.append("s.es_reingreso = TRUE")
+    elif tipo_candidato == "NUEVO":
+        clauses.append("s.es_reingreso = FALSE")
     if area:
         clauses.append("s.area_interes = :area")
         params["area"] = area.strip().upper()
@@ -1674,7 +1704,8 @@ async def contratar_candidato_a_empleado_activo(
         raise HTTPException(status_code=409, detail="El candidato ya fue contratado previamente.")
 
     resumen = await _evaluar_cumplimiento_bateria(db, sid, sol["area_interes"])
-    if not resumen["bateria_aprobada"]:
+    es_reingreso_limpio = bool(sol["es_reingreso"]) and sol["estado"] != "DESCARTADO"
+    if not resumen["bateria_aprobada"] and not (data.reingreso_express and es_reingreso_limpio):
         raise HTTPException(
             status_code=422,
             detail={
