@@ -207,6 +207,7 @@ async def _evaluar_cumplimiento_bateria(db: AsyncSession, solicitud_id: str, are
                     b.puntaje_minimo_aprobatorio::float AS puntaje_minimo_aprobatorio,
                     b.obligatorio,
                     b.puntaje_global_minimo_area::float AS puntaje_global_minimo_area,
+                    b.criterios_evaluacion,
                     e.calificacion::float AS calificacion,
                     COALESCE(e.resultado, 'PENDIENTE') AS resultado,
                     e.observaciones, e.fecha_evaluacion::text
@@ -878,7 +879,39 @@ async def metricas_reclutamiento_por_canal(
     for r in rows:
         tot = r["total_solicitudes"] or 1
         r["tasa_contratacion_pct"] = round((r["contratados"] / tot) * 100.0, 2)
-    return {"canales": rows}
+
+    est_rows = await db.execute(
+        text(
+            """
+            SELECT estado, COUNT(*) AS cnt
+            FROM solicitudes_empleo
+            GROUP BY estado
+            """
+        )
+    )
+    resumen_estados: Dict[str, int] = {
+        "NUEVO": 0,
+        "EN_SELECCION": 0,
+        "PRUEBAS_APROBADAS": 0,
+        "DOCUMENTACION": 0,
+        "CONTRATADO": 0,
+        "DESCARTADO": 0,
+    }
+    for er in est_rows:
+        resumen_estados[er.estado] = int(er.cnt)
+
+    total_solicitudes = sum(resumen_estados.values())
+    total_qr_web = sum(
+        int(r["total_solicitudes"])
+        for r in rows
+        if r["canal_origen"] not in ("IMPORTACION_HISTORICO_EFECTIVO", "COSECHA_2026_HIST")
+    )
+    return {
+        "total_solicitudes": total_solicitudes,
+        "total_qr_web": total_qr_web,
+        "resumen_estados": resumen_estados,
+        "canales": rows,
+    }
 
 
 @rh_router.get("/solicitudes")
@@ -888,12 +921,14 @@ async def listar_solicitudes_rh(
     canal_origen: Optional[str] = Query(None),
     estado: Optional[str] = Query(None),
     q: Optional[str] = Query(None),
-    limit: int = Query(100, ge=1, le=200),
+    solo_qr_web: bool = Query(False),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
     db: AsyncSession = Depends(get_db),
 ):
     clauses = ["1=1"]
-    params: Dict[str, Any] = {"lim": limit}
+    params: Dict[str, Any] = {"lim": limit, "off": offset}
     if area:
         clauses.append("s.area_interes = :area")
         params["area"] = area.strip().upper()
@@ -903,12 +938,27 @@ async def listar_solicitudes_rh(
     if canal_origen:
         clauses.append("s.canal_origen = :canal")
         params["canal"] = sanitize_canal_origen(canal_origen)
+    if solo_qr_web:
+        clauses.append("s.canal_origen NOT IN ('IMPORTACION_HISTORICO_EFECTIVO', 'COSECHA_2026_HIST')")
     if estado:
         clauses.append("s.estado = :est")
         params["est"] = estado.strip().upper()
     if q:
-        clauses.append("(s.nombre_completo ILIKE :q OR s.folio ILIKE :q OR s.telefono ILIKE :q)")
+        clauses.append(
+            "(s.nombre_completo ILIKE :q OR s.folio ILIKE :q OR s.telefono ILIKE :q OR COALESCE(s.curp, '') ILIKE :q)"
+        )
         params["q"] = f"%{q.strip()}%"
+
+    where_sql = " AND ".join(clauses)
+    total = int(
+        (
+            await db.execute(
+                text(f"SELECT COUNT(*) FROM solicitudes_empleo s WHERE {where_sql}"),
+                {k: v for k, v in params.items() if k not in ("lim", "off")},
+            )
+        ).scalar()
+        or 0
+    )
 
     rows = [
         dict(r._mapping)
@@ -926,15 +976,15 @@ async def listar_solicitudes_rh(
                     s.persona_id::text, s.relacion_laboral_id::text, s.creado_en::text
                 FROM solicitudes_empleo s
                 JOIN puestos_perfiles p ON p.id = s.puesto_id
-                WHERE {' AND '.join(clauses)}
+                WHERE {where_sql}
                 ORDER BY s.creado_en DESC
-                LIMIT :lim
+                LIMIT :lim OFFSET :off
                 """
             ),
             params,
         )
     ]
-    return {"count": len(rows), "items": rows}
+    return {"total": total, "count": len(rows), "limit": limit, "offset": offset, "items": rows}
 
 
 @rh_router.get("/solicitudes/{solicitud_id}")
@@ -1840,7 +1890,7 @@ async def listar_plantilla_personal(
                 JOIN tabulador_niveles tn ON tn.id = pu.tabulador_id
                 WHERE {' AND '.join(clauses)}
                 ORDER BY rl.estatus = 'ACTIVO' DESC, rl.fecha_ingreso DESC, rl.numero_empleado
-                LIMIT 200
+                LIMIT 1000
                 """
             ),
             params,
@@ -2760,7 +2810,7 @@ async def registrar_goce_vacaciones(
 
 @rh_router.get("/buzon/estado")
 async def obtener_estado_buzon_web(
-    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.ver", min_level=1)),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
 ):
     from app.modules.rh_reclutamiento.buzon_sync import get_buzon_sync_status
 

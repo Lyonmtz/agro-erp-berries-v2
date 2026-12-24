@@ -112,6 +112,13 @@ export function PersonalTabuladorPanel({
   const [filtroCircuito, setFiltroCircuito] = useState("");
   const [filtroEstatus, setFiltroEstatus] = useState("");
   const [searchQ, setSearchQ] = useState("");
+  const [debouncedQ, setDebouncedQ] = useState("");
+  const [pendingBaja, setPendingBaja] = useState<TrabajadorRow | null>(null);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQ(searchQ.trim()), 280);
+    return () => clearTimeout(t);
+  }, [searchQ]);
 
   // Edición de nivel del tabulador
   const [editTab, setEditTab] = useState<TabuladorRow | null>(null);
@@ -130,7 +137,7 @@ export function PersonalTabuladorPanel({
       if (filtroEmp) qs.set("empresa_clave", filtroEmp);
       if (filtroCircuito) qs.set("circuito_pago", filtroCircuito);
       if (filtroEstatus) qs.set("estatus", filtroEstatus);
-      if (searchQ.trim()) qs.set("q", searchQ.trim());
+      if (debouncedQ) qs.set("q", debouncedQ);
 
       const [pRes, tRes, eRes] = await Promise.all([
         apiRequest<{
@@ -157,7 +164,7 @@ export function PersonalTabuladorPanel({
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Error cargando plantilla y tabulador.");
     }
-  }, [session.access_token, filtroEmp, filtroCircuito, filtroEstatus, searchQ, selectedRelId]);
+  }, [session.access_token, filtroEmp, filtroCircuito, filtroEstatus, debouncedQ, selectedRelId]);
 
   useEffect(() => {
     void loadAll();
@@ -211,7 +218,12 @@ export function PersonalTabuladorPanel({
     setPersonalView("expediente");
   };
 
-  const handleChangeEstatus = async (row: TrabajadorRow, nuevoEstatus: string) => {
+  const handleChangeEstatus = async (row: TrabajadorRow, nuevoEstatus: string, confirmed = false) => {
+    if (nuevoEstatus === "BAJA" && !confirmed) {
+      setPendingBaja(row);
+      return;
+    }
+    setPendingBaja(null);
     setMsg(null);
     setErr(null);
     try {
@@ -443,25 +455,115 @@ export function PersonalTabuladorPanel({
       )}
       {err && <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold">{err}</div>}
 
-      {/* KPIs rápidos + Botones de modo Directorio / Alta Directa */}
+      {/* KPIs rápidos clicables + Confirmación de Baja accidental */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-white rounded-xl p-3 border border-slate-200 shadow-xs">
+        <button
+          type="button"
+          onClick={() => {
+            setFiltroCircuito("");
+            setFiltroEstatus(filtroEstatus === "ACTIVO" ? "" : "ACTIVO");
+          }}
+          className={`text-left bg-white rounded-xl p-3 border shadow-xs transition ${
+            filtroEstatus === "ACTIVO" && !filtroCircuito
+              ? "border-emerald-500 ring-2 ring-emerald-400 bg-emerald-50/40"
+              : "border-slate-200 hover:border-emerald-300"
+          }`}
+        >
           <div className="text-[11px] font-bold text-slate-500">Trabajadores Activos</div>
           <div className="text-2xl font-black text-emerald-950">{resumen.total_activos}</div>
-        </div>
-        <div className="bg-white rounded-xl p-3 border border-slate-200 shadow-xs">
-          <div className="text-[11px] font-bold text-emerald-700">Circuito IMSS / Merqry</div>
+          <div className="text-[10px] text-slate-400">Clic para ver todos los activos</div>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setFiltroEstatus("ACTIVO");
+            setFiltroCircuito(filtroCircuito === "IMSS_MERQRY" ? "" : "IMSS_MERQRY");
+          }}
+          className={`text-left bg-white rounded-xl p-3 border shadow-xs transition ${
+            filtroCircuito === "IMSS_MERQRY"
+              ? "border-emerald-500 ring-2 ring-emerald-400 bg-emerald-50/40"
+              : "border-slate-200 hover:border-emerald-300"
+          }`}
+        >
+          <div className="text-[11px] font-bold text-emerald-700">Nómina IMSS (Merqry)</div>
           <div className="text-2xl font-black text-slate-900">{resumen.activos_imss_merqry}</div>
-        </div>
-        <div className="bg-white rounded-xl p-3 border border-slate-200 shadow-xs">
-          <div className="text-[11px] font-bold text-amber-700">Circuito Especial / Efectivo</div>
+          <div className="text-[10px] text-slate-400">Solo nómina formal IMSS</div>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setFiltroEstatus("ACTIVO");
+            setFiltroCircuito(
+              filtroCircuito === "ESPECIAL_CONTABILIDAD" ? "" : "ESPECIAL_CONTABILIDAD"
+            );
+          }}
+          className={`text-left bg-white rounded-xl p-3 border shadow-xs transition ${
+            filtroCircuito === "ESPECIAL_CONTABILIDAD"
+              ? "border-amber-500 ring-2 ring-amber-400 bg-amber-50/40"
+              : "border-slate-200 hover:border-amber-300"
+          }`}
+        >
+          <div className="text-[11px] font-bold text-amber-700">Efectivo Especial (Contabilidad)</div>
           <div className="text-2xl font-black text-slate-900">{resumen.activos_especial_contabilidad}</div>
-        </div>
-        <div className="bg-white rounded-xl p-3 border border-slate-200 shadow-xs">
+          <div className="text-[10px] text-slate-400">Separado de IMSS</div>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setFiltroCircuito("");
+            setFiltroEstatus(filtroEstatus === "BAJA" ? "" : "BAJA");
+          }}
+          className={`text-left bg-white rounded-xl p-3 border shadow-xs transition ${
+            filtroEstatus === "BAJA"
+              ? "border-rose-500 ring-2 ring-rose-400 bg-rose-50/40"
+              : "border-slate-200 hover:border-rose-300"
+          }`}
+        >
           <div className="text-[11px] font-bold text-rose-700">Bajas Registradas</div>
           <div className="text-2xl font-black text-slate-900">{resumen.bajas_total}</div>
-        </div>
+          <div className="text-[10px] text-slate-400">Histórico de salidas</div>
+        </button>
       </div>
+
+      {pendingBaja && (
+        <div className="p-3.5 rounded-xl bg-rose-50 border-2 border-rose-400 text-rose-950 text-xs flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 font-bold">
+            <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0" />
+            <span>
+              ¿Seguro que deseas marcar como <strong>BAJA</strong> a{" "}
+              <strong>{pendingBaja.nombre_completo}</strong>? Si necesitas calcular finiquito, usa{" "}
+              <em>Ver Expediente → Baja Formal y Finiquito</em>.
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleChangeEstatus(pendingBaja, "BAJA", true)}
+              className="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-extrabold"
+            >
+              Sí, confirmar Baja
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const id = pendingBaja.relacion_id;
+                setPendingBaja(null);
+                handleOpenExpediente(id, "baja_finiquito");
+              }}
+              className="px-3 py-1.5 rounded-lg bg-white border border-rose-300 text-rose-900 font-bold hover:bg-rose-100"
+            >
+              Ir a Baja y Finiquito
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingBaja(null)}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold"
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* MODO A: DIRECTORIO PARA SELECCIONAR Y MARCAR A LA PERSONA */}
       {personalView === "directorio" && (
@@ -528,20 +630,20 @@ export function PersonalTabuladorPanel({
                   onChange={(e) => setFiltroCircuito(e.target.value)}
                   className="rounded-lg border border-slate-300 px-2 py-1 bg-white"
                 >
-                  <option value="">Todos circuitos</option>
-                  <option value="IMSS_MERQRY">IMSS / Merqry</option>
-                  <option value="ESPECIAL_CONTABILIDAD">Especial / Efectivo</option>
+                  <option value="">Todos los tipos de nómina</option>
+                  <option value="IMSS_MERQRY">Nómina IMSS (Merqry)</option>
+                  <option value="ESPECIAL_CONTABILIDAD">Efectivo Especial (Contabilidad)</option>
                 </select>
                 <select
                   value={filtroEstatus}
                   onChange={(e) => setFiltroEstatus(e.target.value)}
                   className="rounded-lg border border-slate-300 px-2 py-1 bg-white"
                 >
-                  <option value="">Todos estatus</option>
-                  <option value="ACTIVO">ACTIVO</option>
-                  <option value="INCAPACIDAD">INCAPACIDAD</option>
-                  <option value="SUSPENDIDO">SUSPENDIDO</option>
-                  <option value="BAJA">BAJA</option>
+                  <option value="">Todos los estatus</option>
+                  <option value="ACTIVO">Activo</option>
+                  <option value="INCAPACIDAD">Incapacidad</option>
+                  <option value="SUSPENDIDO">Suspendido</option>
+                  <option value="BAJA">Baja</option>
                 </select>
                 <input
                   value={searchQ}
@@ -549,6 +651,27 @@ export function PersonalTabuladorPanel({
                   placeholder="Nombre, CURP o # emp..."
                   className="rounded-lg border border-slate-300 px-2.5 py-1 w-44"
                 />
+                {(filtroEmp || filtroCircuito || filtroEstatus || searchQ) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFiltroEmp("");
+                      setFiltroCircuito("");
+                      setFiltroEstatus("");
+                      setSearchQ("");
+                    }}
+                    className="px-2 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold"
+                  >
+                    Limpiar
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPersonalView("alta_directa")}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold inline-flex items-center gap-1"
+                >
+                  <UserPlus className="w-3.5 h-3.5" /> Alta
+                </button>
                 <button
                   onClick={() => void loadAll()}
                   className="p-1.5 rounded-lg bg-slate-800 text-white"
@@ -656,10 +779,10 @@ export function PersonalTabuladorPanel({
                             onChange={(e) => void handleChangeEstatus(w, e.target.value)}
                             className="rounded-lg border border-slate-300 px-2 py-1 text-[11px] font-bold bg-white"
                           >
-                            <option value="ACTIVO">ACTIVO</option>
-                            <option value="INCAPACIDAD">INCAPACIDAD</option>
-                            <option value="SUSPENDIDO">SUSPENDIDO</option>
-                            <option value="BAJA">BAJA</option>
+                            <option value="ACTIVO">Activo</option>
+                            <option value="INCAPACIDAD">Incapacidad</option>
+                            <option value="SUSPENDIDO">Suspendido</option>
+                            <option value="BAJA">Baja</option>
                           </select>
                         </td>
                         <td className="px-3 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>

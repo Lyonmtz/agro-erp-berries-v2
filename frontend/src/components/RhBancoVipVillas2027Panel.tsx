@@ -3,8 +3,11 @@ import {
   AlertTriangle,
   BedDouble,
   Calculator,
+  Check,
   CheckCircle2,
   Download,
+  MessageCircle,
+  Pencil,
   RefreshCw,
   Save,
   Search,
@@ -12,6 +15,7 @@ import {
   SlidersHorizontal,
   UserPlus,
   Users,
+  X,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
@@ -77,12 +81,19 @@ interface VillaOcupante {
 }
 
 const ESTATUS_OPCIONES = [
-  "POR_CONTACTAR",
-  "CONFIRMADO_ESCRITO",
-  "ACTIVO",
-  "NO_LOCALIZADO",
-  "DESCARTADO",
-];
+  { value: "POR_CONTACTAR", label: "Pendiente de llamar" },
+  { value: "CONFIRMADO_ESCRITO", label: "Confirmado" },
+  { value: "ACTIVO", label: "Ya trabajando" },
+  { value: "NO_LOCALIZADO", label: "No contestó" },
+  { value: "DESCARTADO", label: "Descartado" },
+] as const;
+
+const SEGMENTO_LABEL: Record<string, string> = {
+  VIP_A_ELITE: "Estrella (Prioridad 1)",
+  VIP_B_SOLIDO: "Muy bueno (Prioridad 2)",
+  REGULAR_EVALUAR: "Regular (Revisar)",
+  ROTACION_TEMPRANA_1_2_SEM: "Pocos días (1–2 sem)",
+};
 
 const SEGMENTO_BADGE: Record<string, string> = {
   VIP_A_ELITE: "bg-emerald-100 text-emerald-900 border-emerald-300",
@@ -90,6 +101,10 @@ const SEGMENTO_BADGE: Record<string, string> = {
   REGULAR_EVALUAR: "bg-amber-100 text-amber-900 border-amber-300",
   ROTACION_TEMPRANA_1_2_SEM: "bg-slate-100 text-slate-700 border-slate-300",
 };
+
+const ESTATUS_LABEL: Record<string, string> = Object.fromEntries(
+  ESTATUS_OPCIONES.map((o) => [o.value, o.label])
+);
 
 export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
   const [innerTab, setInnerTab] = useState<"vip" | "villas" | "antifraude" | "reglas">("vip");
@@ -126,6 +141,8 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
   const [estFilter, setEstFilter] = useState("TODOS");
   const [searchQ, setSearchQ] = useState("");
   const [soloAlertas, setSoloAlertas] = useState(false);
+  const [editingNotaId, setEditingNotaId] = useState<string | null>(null);
+  const [notaDraft, setNotaDraft] = useState("");
 
   // Villas 160 camas
   const [villaEco, setVillaEco] = useState<VillaEconomia | null>(null);
@@ -137,6 +154,7 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
   const [newComedor, setNewComedor] = useState(true);
   const [newKit, setNewKit] = useState(true);
   const [newReglamento, setNewReglamento] = useState(true);
+  const [confirmCheckoutId, setConfirmCheckoutId] = useState<string | null>(null);
 
   // Antifraude + Simulador Prenómina 2027
   const [fuenteAud, setFuenteAud] = useState<"HISTORICO_25_26" | "VIVO">("HISTORICO_25_26");
@@ -274,16 +292,22 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
     else void loadParametros();
   }, [innerTab, loadVip, loadVillas, loadAntifraude, loadParametros]);
 
-  const handleChangeEstatus = async (idHist: string, nuevoEstatus: string) => {
+  const handleChangeEstatus = async (idHist: string, nuevoEstatus: string, notas?: string) => {
     setErr(null);
     setMsg(null);
     try {
       await apiRequest(`/api/v1/cosecha-2027/banco-vip/${idHist}`, {
         method: "PATCH",
         token: session.access_token,
-        body: { estatus_confirmacion: nuevoEstatus },
+        body: {
+          estatus_confirmacion: nuevoEstatus,
+          ...(notas !== undefined ? { notas_rh: notas } : {}),
+        },
       });
-      setMsg(`Confirmación actualizada para ${idHist}: ${nuevoEstatus}`);
+      setMsg(
+        `Actualizado para ${idHist}: ${ESTATUS_LABEL[nuevoEstatus] || nuevoEstatus}.`
+      );
+      setEditingNotaId(null);
       void loadVip();
     } catch (e: any) {
       setErr(e?.message || "No se pudo actualizar el estatus.");
@@ -324,7 +348,8 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
         method: "POST",
         token: session.access_token,
       });
-      setMsg(`Check-out registrado para ${nombre}. Cama liberada.`);
+      setConfirmCheckoutId(null);
+      setMsg(`Salida registrada para ${nombre}. La cama quedó libre.`);
       void loadVillas();
     } catch (e: any) {
       setErr(e?.message || "No se pudo liberar la cama.");
@@ -379,12 +404,12 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
   return (
     <div className="space-y-4">
       <SectionGuide
-        title="Prospección VIP 2027, Villas (160 Camas) y Motor Antifraude"
-        purpose="Gestiona los 146 cosechadores históricos (67 VIP que levantaron el 83.5% de la cosecha), controla la ocupación y punto de equilibrio (21) de las 160 camas de Villas, y valida alertas antifraude + prenómina 2027 ($393.56/día)."
+        title="Cosechadores VIP 2027, Villas (160 Camas) y Revisión de Cortes"
+        purpose="Aquí organizas las llamadas a los 146 mejores cosechadores de la temporada pasada, asignas las 160 camas de Villas, revisas alertas de corte y ajustas las tarifas 2027."
         steps={[
-          "Filtra en 'Banco VIP (146)' por VIP_A_ELITE y VIP_B_SOLIDO y actualiza su estatus a CONFIRMADO_ESCRITO conforme respondan.",
-          "En 'Villas (160 camas)' registra check-in/check-out de foráneos y vigila el costo diluido vs. punto de equilibrio (21 ocupantes).",
-          "En 'Antifraude y Prenómina 2027' audita los outliers >=45 cajas, correlación espejo y simula pagos con piso legal $2,754.92/sem.",
+          "En 'Lista VIP (146)' llama o manda WhatsApp primero a los 'Estrella' y 'Muy bueno' y márcalos como 'Confirmado'.",
+          "En 'Villas (160 camas)' asigna camas a foráneos y revisa que haya al menos 21 ocupantes para cubrir el costo fijo.",
+          "En 'Revisión y Simulador' verifica alertas de cajas y calcula cuánto ganaría un cortador antes de pagar.",
         ]}
       />
 
@@ -396,7 +421,7 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
           }`}
         >
           <Users className="w-4 h-4" />
-          Banco VIP 2025-2026 ({vipKpis.total ?? 146})
+          Lista VIP 2025–2026 ({vipKpis.total ?? 146})
         </button>
         <button
           onClick={() => setInnerTab("villas")}
@@ -405,7 +430,7 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
           }`}
         >
           <BedDouble className="w-4 h-4" />
-          Control de Villas (160 Camas)
+          Villas (160 Camas)
         </button>
         <button
           onClick={() => setInnerTab("antifraude")}
@@ -414,7 +439,7 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
           }`}
         >
           <ShieldAlert className="w-4 h-4" />
-          Antifraude &amp; Simulador Prenómina 2027
+          Alertas y Simulador de Pago
         </button>
         <button
           onClick={() => setInnerTab("reglas")}
@@ -423,7 +448,7 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
           }`}
         >
           <SlidersHorizontal className="w-4 h-4" />
-          Configurar Reglas (Cero Hardcoding)
+          Tarifas y Reglas 2027
         </button>
       </div>
 
@@ -443,31 +468,79 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
       {innerTab === "vip" && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-            <div className="bg-white rounded-2xl p-3.5 border border-emerald-200 shadow-sm">
-              <p className="text-[11px] font-bold text-emerald-700 uppercase">VIP A Élite</p>
+            <button
+              type="button"
+              onClick={() => {
+                setSoloAlertas(false);
+                setEstFilter("TODOS");
+                setSegFilter(segFilter === "VIP_A_ELITE" ? "TODOS" : "VIP_A_ELITE");
+              }}
+              className={`text-left bg-white rounded-2xl p-3.5 border shadow-sm transition ${
+                segFilter === "VIP_A_ELITE"
+                  ? "border-emerald-500 ring-2 ring-emerald-400 bg-emerald-50/40"
+                  : "border-emerald-200 hover:border-emerald-400"
+              }`}
+            >
+              <p className="text-[11px] font-bold text-emerald-700 uppercase">Estrella (Prioridad 1)</p>
               <p className="text-2xl font-black text-emerald-900">{vipKpis.vip_a_elite ?? 0}</p>
-              <p className="text-[11px] text-slate-500">Prioridad #1 llamada</p>
-            </div>
-            <div className="bg-white rounded-2xl p-3.5 border border-sky-200 shadow-sm">
-              <p className="text-[11px] font-bold text-sky-700 uppercase">VIP B Sólido</p>
+              <p className="text-[11px] text-slate-500">Clic para filtrar y llamar</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSoloAlertas(false);
+                setEstFilter("TODOS");
+                setSegFilter(segFilter === "VIP_B_SOLIDO" ? "TODOS" : "VIP_B_SOLIDO");
+              }}
+              className={`text-left bg-white rounded-2xl p-3.5 border shadow-sm transition ${
+                segFilter === "VIP_B_SOLIDO"
+                  ? "border-sky-500 ring-2 ring-sky-400 bg-sky-50/40"
+                  : "border-sky-200 hover:border-sky-400"
+              }`}
+            >
+              <p className="text-[11px] font-bold text-sky-700 uppercase">Muy Bueno (Prioridad 2)</p>
               <p className="text-2xl font-black text-sky-900">{vipKpis.vip_b_solido ?? 0}</p>
-              <p className="text-[11px] text-slate-500">83.5% cosecha con A+B</p>
-            </div>
-            <div className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm">
-              <p className="text-[11px] font-bold text-slate-600 uppercase">Confirmados Escrito</p>
+              <p className="text-[11px] text-slate-500">Entre ambos: 83.5% del corte</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSoloAlertas(false);
+                setSegFilter("TODOS");
+                setEstFilter(estFilter === "CONFIRMADO_ESCRITO" ? "TODOS" : "CONFIRMADO_ESCRITO");
+              }}
+              className={`text-left bg-white rounded-2xl p-3.5 border shadow-sm transition ${
+                estFilter === "CONFIRMADO_ESCRITO"
+                  ? "border-emerald-500 ring-2 ring-emerald-400 bg-emerald-50/40"
+                  : "border-slate-200 hover:border-slate-400"
+              }`}
+            >
+              <p className="text-[11px] font-bold text-slate-600 uppercase">Confirmados</p>
               <p className="text-2xl font-black text-slate-900">{vipKpis.confirmados_escrito ?? 0}</p>
               <p className="text-[11px] text-slate-500">Meta pico: 208–301</p>
-            </div>
+            </button>
             <div className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm">
-              <p className="text-[11px] font-bold text-slate-600 uppercase">Vinculados al ERP</p>
+              <p className="text-[11px] font-bold text-slate-600 uppercase">Ya en el Sistema</p>
               <p className="text-2xl font-black text-slate-900">{vipKpis.vinculados_erp ?? 0}</p>
-              <p className="text-[11px] text-slate-500">Match automático sin duplicar</p>
+              <p className="text-[11px] text-slate-500">Expediente listo sin duplicar</p>
             </div>
-            <div className="bg-white rounded-2xl p-3.5 border border-rose-200 shadow-sm">
-              <p className="text-[11px] font-bold text-rose-700 uppercase">Alertas Auditoría</p>
+            <button
+              type="button"
+              onClick={() => {
+                setSegFilter("TODOS");
+                setEstFilter("TODOS");
+                setSoloAlertas((v) => !v);
+              }}
+              className={`text-left bg-white rounded-2xl p-3.5 border shadow-sm transition ${
+                soloAlertas
+                  ? "border-rose-500 ring-2 ring-rose-400 bg-rose-50/40"
+                  : "border-rose-200 hover:border-rose-400"
+              }`}
+            >
+              <p className="text-[11px] font-bold text-rose-700 uppercase">Con Aviso</p>
               <p className="text-2xl font-black text-rose-900">{vipKpis.con_alerta_auditoria ?? 0}</p>
-              <p className="text-[11px] text-slate-500">Revisar antes de reingreso</p>
-            </div>
+              <p className="text-[11px] text-slate-500">Revisar antes de recontratar</p>
+            </button>
           </div>
 
           <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
@@ -477,29 +550,31 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
                 <input
                   value={searchQ}
                   onChange={(e) => setSearchQ(e.target.value)}
-                  placeholder="Buscar por nombre o COS-001..."
+                  placeholder="Buscar por nombre o clave..."
                   className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                 />
               </div>
               <select
                 value={segFilter}
                 onChange={(e) => setSegFilter(e.target.value)}
-                className="px-3 py-2 text-xs rounded-xl border border-slate-200 font-semibold"
+                className="px-3 py-2 text-xs rounded-xl border border-slate-200 font-semibold bg-white"
               >
-                <option value="TODOS">Todos los segmentos</option>
-                <option value="VIP_A_ELITE">VIP A Élite</option>
-                <option value="VIP_B_SOLIDO">VIP B Sólido</option>
-                <option value="REGULAR_EVALUAR">Regular (Evaluar)</option>
-                <option value="ROTACION_TEMPRANA_1_2_SEM">Rotación Temprana (1-2 sem)</option>
+                <option value="TODOS">Todos los niveles</option>
+                <option value="VIP_A_ELITE">Estrella (Prioridad 1)</option>
+                <option value="VIP_B_SOLIDO">Muy bueno (Prioridad 2)</option>
+                <option value="REGULAR_EVALUAR">Regular (Revisar)</option>
+                <option value="ROTACION_TEMPRANA_1_2_SEM">Pocos días (1–2 sem)</option>
               </select>
               <select
                 value={estFilter}
                 onChange={(e) => setEstFilter(e.target.value)}
-                className="px-3 py-2 text-xs rounded-xl border border-slate-200 font-semibold"
+                className="px-3 py-2 text-xs rounded-xl border border-slate-200 font-semibold bg-white"
               >
                 <option value="TODOS">Todos los estatus</option>
                 {ESTATUS_OPCIONES.map((st) => (
-                  <option key={st} value={st}>{st}</option>
+                  <option key={st.value} value={st.value}>
+                    {st.label}
+                  </option>
                 ))}
               </select>
               <label className="flex items-center gap-1.5 text-xs font-semibold text-rose-700 cursor-pointer">
@@ -508,19 +583,19 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
                   checked={soloAlertas}
                   onChange={(e) => setSoloAlertas(e.target.checked)}
                 />
-                Solo alertas
+                Solo con aviso
               </label>
               <button
                 onClick={handleExportVip}
                 className="px-3 py-2 rounded-xl bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 hover:bg-slate-900"
               >
                 <Download className="w-3.5 h-3.5" />
-                Exportar CSV
+                Descargar Excel/CSV
               </button>
               <button
                 onClick={() => void loadVip()}
                 className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700"
-                title="Recargar"
+                title="Actualizar lista"
               >
                 <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
               </button>
@@ -530,70 +605,142 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="bg-slate-50 sticky top-0 z-10 border-b border-slate-200">
                   <tr>
-                    <th className="py-2 px-2 font-bold text-slate-600">ID</th>
+                    <th className="py-2 px-2 font-bold text-slate-600">Clave</th>
                     <th className="py-2 px-2 font-bold text-slate-600">Nombre</th>
-                    <th className="py-2 px-2 font-bold text-slate-600">Segmento</th>
-                    <th className="py-2 px-2 font-bold text-slate-600 text-right">Cajas 25-26</th>
+                    <th className="py-2 px-2 font-bold text-slate-600">Nivel</th>
+                    <th className="py-2 px-2 font-bold text-slate-600 text-right">Cajas 25–26</th>
                     <th className="py-2 px-2 font-bold text-slate-600 text-right">Prom. Pico</th>
-                    <th className="py-2 px-2 font-bold text-slate-600">Teléfono</th>
-                    <th className="py-2 px-2 font-bold text-slate-600">Confirmación RH</th>
-                    <th className="py-2 px-2 font-bold text-slate-600">Auditoría</th>
+                    <th className="py-2 px-2 font-bold text-slate-600">Contacto</th>
+                    <th className="py-2 px-2 font-bold text-slate-600">¿Viene en 2027?</th>
+                    <th className="py-2 px-2 font-bold text-slate-600">Notas / Aviso</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {vipItems.map((it) => (
-                    <tr key={it.id_cosechador_hist} className="hover:bg-slate-50/80">
-                      <td className="py-2 px-2 font-mono text-[11px] font-bold text-slate-500">
-                        {it.id_cosechador_hist}
-                      </td>
-                      <td className="py-2 px-2 font-bold text-slate-800">
-                        {it.nombre_completo}
-                        {it.ya_activo_nomina && (
-                          <span className="ml-1.5 px-1.5 py-0.5 text-[10px] rounded bg-emerald-100 text-emerald-800">
-                            ACTIVO ERP
+                  {vipItems.map((it) => {
+                    const digits = (it.telefono || "").replace(/\D/g, "");
+                    const isEditing = editingNotaId === it.id_cosechador_hist;
+                    return (
+                      <tr key={it.id_cosechador_hist} className="hover:bg-slate-50/80">
+                        <td className="py-2 px-2 font-mono text-[11px] font-bold text-slate-500">
+                          {it.id_cosechador_hist}
+                        </td>
+                        <td className="py-2 px-2 font-bold text-slate-800">
+                          {it.nombre_completo}
+                          {it.ya_activo_nomina && (
+                            <span className="ml-1.5 px-1.5 py-0.5 text-[10px] rounded bg-emerald-100 text-emerald-800">
+                              Activo hoy
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 px-2">
+                          <span
+                            className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                              SEGMENTO_BADGE[it.segmento_recontratacion] || "bg-slate-100 text-slate-700"
+                            }`}
+                          >
+                            {SEGMENTO_LABEL[it.segmento_recontratacion] || it.segmento_recontratacion}
                           </span>
-                        )}
-                      </td>
-                      <td className="py-2 px-2">
-                        <span
-                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
-                            SEGMENTO_BADGE[it.segmento_recontratacion] || "bg-slate-100 text-slate-700"
-                          }`}
-                        >
-                          {it.segmento_recontratacion}
-                        </span>
-                      </td>
-                      <td className="py-2 px-2 text-right font-bold text-slate-800">
-                        {Number(it.cajas_totales).toLocaleString("es-MX")}
-                      </td>
-                      <td className="py-2 px-2 text-right font-semibold text-emerald-800">
-                        {Number(it.promedio_semanal_pico).toFixed(1)}/sem
-                      </td>
-                      <td className="py-2 px-2 font-mono text-[11px] text-slate-600">
-                        {it.telefono || "—"}
-                      </td>
-                      <td className="py-2 px-2">
-                        <select
-                          value={it.estatus_confirmacion}
-                          onChange={(e) => void handleChangeEstatus(it.id_cosechador_hist, e.target.value)}
-                          className="px-2 py-1 text-[11px] rounded-lg border border-slate-200 bg-white font-semibold"
-                        >
-                          {ESTATUS_OPCIONES.map((st) => (
-                            <option key={st} value={st}>{st}</option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="py-2 px-2">
-                        {it.alerta_auditoria ? (
-                          <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
-                            {it.alerta_auditoria}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">OK</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="py-2 px-2 text-right font-bold text-slate-800">
+                          {Number(it.cajas_totales).toLocaleString("es-MX")}
+                        </td>
+                        <td className="py-2 px-2 text-right font-semibold text-emerald-800">
+                          {Number(it.promedio_semanal_pico).toFixed(1)}/sem
+                        </td>
+                        <td className="py-2 px-2 font-mono text-[11px] text-slate-600">
+                          <div className="flex items-center gap-1.5">
+                            <span>{it.telefono || "—"}</span>
+                            {digits.length >= 10 && (
+                              <a
+                                href={`https://wa.me/52${digits.slice(-10)}?text=${encodeURIComponent(
+                                  `Hola ${it.nombre_completo}, te saludamos de Natural Fruits / Bio Orgánicos en Actopan. ¡Te invitamos con prioridad a la temporada de cosecha 2027! ¿Podemos contar contigo?`
+                                )}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-green-600 hover:bg-green-700 text-white text-[10px] font-sans font-bold"
+                                title="Enviar WhatsApp"
+                              >
+                                <MessageCircle className="w-3 h-3" />
+                                WA
+                              </a>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-2 px-2">
+                          <select
+                            value={it.estatus_confirmacion}
+                            onChange={(e) => void handleChangeEstatus(it.id_cosechador_hist, e.target.value)}
+                            className="px-2 py-1 text-[11px] rounded-lg border border-slate-200 bg-white font-semibold"
+                          >
+                            {ESTATUS_OPCIONES.map((st) => (
+                              <option key={st.value} value={st.value}>
+                                {st.label}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="py-2 px-2 min-w-[160px]">
+                          <div className="space-y-1">
+                            {it.alerta_auditoria && (
+                              <span className="inline-block px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
+                                {it.alerta_auditoria}
+                              </span>
+                            )}
+                            {isEditing ? (
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="text"
+                                  value={notaDraft}
+                                  onChange={(e) => setNotaDraft(e.target.value)}
+                                  placeholder="Ej. Llega lunes con 2 amigos"
+                                  className="flex-1 px-2 py-0.5 rounded border border-emerald-400 text-[11px]"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleChangeEstatus(
+                                      it.id_cosechador_hist,
+                                      it.estatus_confirmacion,
+                                      notaDraft.trim()
+                                    )
+                                  }
+                                  className="p-1 rounded bg-emerald-700 text-white"
+                                  title="Guardar nota"
+                                >
+                                  <Check className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingNotaId(null)}
+                                  className="p-1 rounded bg-slate-200 text-slate-700"
+                                  title="Cancelar"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1 text-[11px] text-slate-600">
+                                <span className="truncate max-w-[150px]" title={it.notas_rh || ""}>
+                                  {it.notas_rh || (!it.alerta_auditoria ? "Sin notas" : "")}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingNotaId(it.id_cosechador_hist);
+                                    setNotaDraft(it.notas_rh || "");
+                                  }}
+                                  className="p-1 rounded hover:bg-slate-200 text-slate-500"
+                                  title="Agregar o editar nota"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -603,14 +750,49 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
 
       {innerTab === "villas" && villaEco && (
         <div className="space-y-4">
+          <div className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-extrabold text-slate-800">
+                Ocupación actual de Villas: {villaEco.ocupantes_activos} de{" "}
+                {villaEco.capacidad_camas_villas} camas
+              </span>
+              <span className="text-[11px] font-semibold text-slate-600">
+                {villaEco.ocupantes_activos >= villaEco.punto_equilibrio_villas
+                  ? "✓ Ya supera el mínimo rentable de 21 personas"
+                  : `Faltan ${Math.max(
+                      0,
+                      villaEco.punto_equilibrio_villas - villaEco.ocupantes_activos
+                    )} personas para cubrir el costo fijo mensual`}
+              </span>
+            </div>
+            <div className="w-full h-2.5 rounded-full bg-slate-200 overflow-hidden">
+              <div
+                className={`h-full transition-all ${
+                  villaEco.ocupantes_activos >= villaEco.punto_equilibrio_villas
+                    ? "bg-emerald-600"
+                    : "bg-amber-500"
+                }`}
+                style={{
+                  width: `${Math.min(
+                    100,
+                    Math.round(
+                      (villaEco.ocupantes_activos / Math.max(1, villaEco.capacidad_camas_villas)) *
+                        100
+                    )
+                  )}%`,
+                }}
+              />
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm">
-              <p className="text-[11px] font-bold text-slate-600 uppercase">Ocupación Camas</p>
+              <p className="text-[11px] font-bold text-slate-600 uppercase">Camas Ocupadas</p>
               <p className="text-2xl font-black text-slate-900">
                 {villaEco.ocupantes_activos} / {villaEco.capacidad_camas_villas}
               </p>
               <p className="text-[11px] text-slate-500">
-                Disponibles: {villaEco.camas_disponibles} · Colchones listos: {villaEco.colchones_disponibles}
+                Libres: {villaEco.camas_disponibles} · Colchones listos: {villaEco.colchones_disponibles}
               </p>
             </div>
             <div
@@ -620,41 +802,49 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
                   : "bg-amber-50 border-amber-300"
               }`}
             >
-              <p className="text-[11px] font-bold uppercase text-slate-700">Punto Equilibrio ({villaEco.punto_equilibrio_villas} pers.)</p>
-              <p className="text-sm font-black mt-1 text-slate-900">{villaEco.alerta_equilibrio}</p>
-              <p className="text-[11px] text-slate-600">Fijo mensual: ${villaEco.costo_fijo_villas_mensual.toLocaleString("es-MX")}</p>
+              <p className="text-[11px] font-bold uppercase text-slate-700">
+                Rentabilidad (mín. {villaEco.punto_equilibrio_villas} pers.)
+              </p>
+              <p className="text-sm font-black mt-1 text-slate-900">
+                {villaEco.alerta_equilibrio === "OPERACION_RENTABLE"
+                  ? "Operación rentable"
+                  : "Por debajo del mínimo"}
+              </p>
+              <p className="text-[11px] text-slate-600">
+                Gasto fijo mensual: ${villaEco.costo_fijo_villas_mensual.toLocaleString("es-MX")}
+              </p>
             </div>
             <div className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm">
-              <p className="text-[11px] font-bold text-slate-600 uppercase">Costo / Ocupante</p>
+              <p className="text-[11px] font-bold text-slate-600 uppercase">Costo por Persona</p>
               <p className="text-2xl font-black text-slate-900">
                 {villaEco.costo_fijo_mensual_por_ocupante
                   ? `$${villaEco.costo_fijo_mensual_por_ocupante.toLocaleString("es-MX")}`
                   : "—"}
               </p>
               <p className="text-[11px] text-slate-500">
-                Sem. + Comedor (${villaEco.costo_comida_semanal}):{" "}
+                Semana + Comedor (${villaEco.costo_comida_semanal}):{" "}
                 {villaEco.costo_semanal_villa_mas_comida ? `$${villaEco.costo_semanal_villa_mas_comida}` : "—"}
               </p>
             </div>
             <div className="bg-white rounded-2xl p-3.5 border border-rose-200 shadow-sm">
-              <p className="text-[11px] font-bold text-rose-700 uppercase">Revisar Cama (&lt;15 cjs/día)</p>
+              <p className="text-[11px] font-bold text-rose-700 uppercase">Bajo Rendimiento (&lt;15 cjs/día)</p>
               <p className="text-2xl font-black text-rose-900">{villaEco.ocupantes_bajo_rendimiento}</p>
-              <p className="text-[11px] text-slate-500">Tras Semana 2 de estancia</p>
+              <p className="text-[11px] text-slate-500">A partir de su 2ª semana</p>
             </div>
           </div>
 
           <form onSubmit={handleAsignarCama} className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
             <h3 className="text-xs font-black text-slate-800 uppercase flex items-center gap-1.5">
               <UserPlus className="w-4 h-4 text-emerald-700" />
-              Check-in Nominal de Cama en Villas
+              Registrar Entrada a Villas (Asignar Cama)
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Cama Libre</label>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">Cama Disponible</label>
                 <select
                   value={newCama}
                   onChange={(e) => setNewCama(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-semibold"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-semibold bg-white"
                 >
                   {camasLibres.map((c) => (
                     <option key={c.id} value={c.numero_cama}>
@@ -664,7 +854,7 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
                 </select>
               </div>
               <div className="md:col-span-2">
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Nombre del Ocupante</label>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">Nombre Completo del Trabajador</label>
                 <input
                   value={newNombre}
                   onChange={(e) => setNewNombre(e.target.value)}
@@ -674,14 +864,14 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Origen</label>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">Procedencia</label>
                 <select
                   value={newOrigen}
                   onChange={(e) => setNewOrigen(e.target.value as "FORANEO" | "LOCAL")}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-semibold"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-semibold bg-white"
                 >
-                  <option value="FORANEO">FORÁNEO</option>
-                  <option value="LOCAL">LOCAL</option>
+                  <option value="FORANEO">Foráneo (de fuera)</option>
+                  <option value="LOCAL">Local (región)</option>
                 </select>
               </div>
             </div>
@@ -689,15 +879,15 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
               <div className="flex flex-wrap gap-4 text-xs font-semibold text-slate-700">
                 <label className="flex items-center gap-1.5">
                   <input type="checkbox" checked={newComedor} onChange={(e) => setNewComedor(e.target.checked)} />
-                  Comedor (${villaEco.costo_comida_semanal}/sem)
+                  Incluye comedor (${villaEco.costo_comida_semanal}/sem)
                 </label>
                 <label className="flex items-center gap-1.5">
                   <input type="checkbox" checked={newKit} onChange={(e) => setNewKit(e.target.checked)} />
-                  Kit (colchón/cobija) entregado
+                  Se entregó colchón y cobija
                 </label>
                 <label className="flex items-center gap-1.5">
                   <input type="checkbox" checked={newReglamento} onChange={(e) => setNewReglamento(e.target.checked)} />
-                  Reglamento firmado
+                  Firmó reglamento de Villas
                 </label>
               </div>
               <button
@@ -711,21 +901,23 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
 
           <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
             <h3 className="text-xs font-black text-slate-800 uppercase mb-3">
-              Ocupantes Activos ({ocupantes.length})
+              Personas hospedadas hoy ({ocupantes.length})
             </h3>
             {ocupantes.length === 0 ? (
-              <p className="text-xs text-slate-500">Sin ocupantes activos registrados todavía. Usa el formulario superior para asignar una cama.</p>
+              <p className="text-xs text-slate-500">
+                Todavía no hay personas hospedadas. Usa el formulario de arriba para asignar la primera cama.
+              </p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead className="bg-slate-50 border-b border-slate-200">
                     <tr>
                       <th className="py-2 px-2">Cama</th>
-                      <th className="py-2 px-2">Ocupante</th>
-                      <th className="py-2 px-2">Ingreso</th>
-                      <th className="py-2 px-2">Comedor / Kit</th>
-                      <th className="py-2 px-2">Eficiencia</th>
-                      <th className="py-2 px-2 text-right">Acción</th>
+                      <th className="py-2 px-2">Nombre</th>
+                      <th className="py-2 px-2">Fecha de entrada</th>
+                      <th className="py-2 px-2">Servicios</th>
+                      <th className="py-2 px-2">Rendimiento</th>
+                      <th className="py-2 px-2 text-right">Salida</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -733,26 +925,43 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
                       <tr key={oc.id}>
                         <td className="py-2 px-2 font-bold">#{oc.numero_cama} ({oc.villa_cuarto})</td>
                         <td className="py-2 px-2 font-bold text-slate-800">{oc.nombre_ocupante}</td>
-                        <td className="py-2 px-2">{oc.fecha_entrada} ({oc.dias_estancia}d)</td>
+                        <td className="py-2 px-2">{oc.fecha_entrada} ({oc.dias_estancia} días)</td>
                         <td className="py-2 px-2">
                           {oc.recibio_comedor ? "Comedor ✓" : "Sin comedor"} · {oc.kit_entregado ? "Kit ✓" : "Sin kit"}
                         </td>
                         <td className="py-2 px-2">
                           {oc.revisar_cama_villa ? (
                             <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
-                              REVISAR_CAMA_VILLA
+                              Bajo rendimiento (revisar cama)
                             </span>
                           ) : (
-                            <span className="text-emerald-700 font-semibold">OK</span>
+                            <span className="text-emerald-700 font-semibold">Bien</span>
                           )}
                         </td>
                         <td className="py-2 px-2 text-right">
-                          <button
-                            onClick={() => void handleCheckout(oc.id, oc.nombre_ocupante)}
-                            className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold text-[11px] hover:bg-rose-100"
-                          >
-                            Check-out
-                          </button>
+                          {confirmCheckoutId === oc.id ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                onClick={() => void handleCheckout(oc.id, oc.nombre_ocupante)}
+                                className="px-2 py-1 rounded-lg bg-rose-600 text-white font-bold text-[11px] hover:bg-rose-700"
+                              >
+                                Confirmar salida
+                              </button>
+                              <button
+                                onClick={() => setConfirmCheckoutId(null)}
+                                className="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 font-bold text-[11px]"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              onClick={() => setConfirmCheckoutId(oc.id)}
+                              className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold text-[11px] hover:bg-rose-100"
+                            >
+                              Registrar salida
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -768,10 +977,15 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
         <div className="space-y-4">
           <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-black text-slate-800 uppercase flex items-center gap-1.5">
-                <ShieldAlert className="w-4 h-4 text-rose-600" />
-                Motor Antifraude y Descansos LFT
-              </h3>
+              <div>
+                <h3 className="text-xs font-black text-slate-800 uppercase flex items-center gap-1.5">
+                  <ShieldAlert className="w-4 h-4 text-rose-600" />
+                  Revisión Automática de Cortes y Descansos de Ley
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Detecta automáticamente posibles errores de captura, reparto de cajas o personas sin día de descanso.
+                </p>
+              </div>
               <div className="flex gap-2">
                 <button
                   onClick={() => setFuenteAud("HISTORICO_25_26")}
@@ -779,7 +993,7 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
                     fuenteAud === "HISTORICO_25_26" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"
                   }`}
                 >
-                  Histórico Real 2025-2026
+                  Temporada Pasada (2025–2026)
                 </button>
                 <button
                   onClick={() => setFuenteAud("VIVO")}
@@ -787,7 +1001,7 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
                     fuenteAud === "VIVO" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"
                   }`}
                 >
-                  Capturas En Vivo (Tablet)
+                  Capturas de Hoy (Tablet)
                 </button>
               </div>
             </div>
@@ -796,30 +1010,36 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
               <>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
-                    <p className="text-[11px] font-bold text-rose-700 uppercase">Outliers Rojos (≥45 cjs)</p>
+                    <p className="text-[11px] font-bold text-rose-700 uppercase">Cortes Muy Altos (≥{reglas.alerta_cajas_dia_roja} cjs)</p>
                     <p className="text-2xl font-black text-rose-900">{audReporte.total_outliers_rojos_45_mas}</p>
+                    <p className="text-[10px] text-rose-700">Revisar que no sean cajas de 2 personas</p>
                   </div>
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
-                    <p className="text-[11px] font-bold text-amber-700 uppercase">Outliers Amarillos (40–44)</p>
+                    <p className="text-[11px] font-bold text-amber-700 uppercase">Cortes Altos ({reglas.alerta_cajas_dia_amarilla}–{reglas.alerta_cajas_dia_roja - 1} cjs)</p>
                     <p className="text-2xl font-black text-amber-900">{audReporte.total_outliers_amarillos_40_44}</p>
+                    <p className="text-[10px] text-amber-700">Aviso preventivo para supervisor</p>
                   </div>
                   <div className="p-3 rounded-xl bg-purple-50 border border-purple-200">
-                    <p className="text-[11px] font-bold text-purple-700 uppercase">Pares Correlación Espejo</p>
+                    <p className="text-[11px] font-bold text-purple-700 uppercase">Posible Reparto en Pareja</p>
                     <p className="text-2xl font-black text-purple-900">{audReporte.total_pares_espejo}</p>
+                    <p className="text-[10px] text-purple-700">2 personas con cajas casi idénticas diario</p>
                   </div>
                   <div className="p-3 rounded-xl bg-orange-50 border border-orange-200">
-                    <p className="text-[11px] font-bold text-orange-700 uppercase">Sem-Persona 7d Sin Descanso</p>
+                    <p className="text-[11px] font-bold text-orange-700 uppercase">Sin Descanso (7 días seguidos)</p>
                     <p className="text-2xl font-black text-orange-900">{audReporte.total_semanas_persona_7_dias}</p>
+                    <p className="text-[10px] text-orange-700">Por ley debe haber 1 día de descanso</p>
                   </div>
                 </div>
 
                 {audReporte.pares_espejo?.length > 0 && (
                   <div className="p-3 rounded-xl bg-rose-50/70 border border-rose-200 space-y-1.5">
-                    <p className="text-xs font-black text-rose-900">Pares con Correlación Espejo Detectados (r ≥ 0.95):</p>
+                    <p className="text-xs font-black text-rose-900">
+                      Parejas con cortes casi idénticos (posible reparto de cajas):
+                    </p>
                     {audReporte.pares_espejo.map((par: any, idx: number) => (
                       <div key={idx} className="text-xs text-rose-900 font-semibold">
                         • {par.trabajador_a_nombre} ({par.trabajador_a_id}) ↔ {par.trabajador_b_nombre} ({par.trabajador_b_id}) —{" "}
-                        <span className="font-black">r = {par.pearson_r}</span> ({par.dias_comunes} días comunes, dif. media {par.diferencia_media_cajas} cjs/día)
+                        <span className="font-black">Similitud {Math.round(Number(par.pearson_r) * 100)}%</span> ({par.dias_comunes} días juntos, diferencia promedio {par.diferencia_media_cajas} cajas/día)
                       </div>
                     ))}
                   </div>
@@ -829,63 +1049,72 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
           </div>
 
           <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
-            <h3 className="text-xs font-black text-slate-800 uppercase flex items-center gap-1.5">
-              <Calculator className="w-4 h-4 text-emerald-700" />
-              Simulador Prenómina 2027 (Piso Legal ${reglas.salario_minimo_jornalero_dia}/día = ${reglas.piso_semanal_7_dias}/sem · Candado {reglas.umbral_merma_candado_pct}%)
-            </h3>
+            <div>
+              <h3 className="text-xs font-black text-slate-800 uppercase flex items-center gap-1.5">
+                <Calculator className="w-4 h-4 text-emerald-700" />
+                Calculadora de Pago Semanal 2027
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Prueba cuántas cajas y días trabajó una persona para ver su pago exacto (salario mínimo ${reglas.salario_minimo_jornalero_dia}/día = ${reglas.piso_semanal_7_dias}/sem · tope de rechazo {reglas.umbral_merma_candado_pct}%).
+              </p>
+            </div>
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Cajas Semana</label>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">Cajas en la semana</label>
                 <input type="number" value={simCajas} onChange={(e) => setSimCajas(Number(e.target.value))} className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Días Asistidos</label>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">Días trabajados</label>
                 <input type="number" min={0} max={7} value={simDias} onChange={(e) => setSimDias(Number(e.target.value))} className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">% Rechazo Calidad</label>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">% Fruta rechazada</label>
                 <input type="number" step="0.1" value={simRechazo} onChange={(e) => setSimRechazo(Number(e.target.value))} className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200" />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Esquema</label>
-                <select value={simEsquema} onChange={(e) => setSimEsquema(e.target.value as any)} className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-semibold">
-                  <option value="RETROACTIVO">RETROACTIVO ($28 / $30)</option>
-                  <option value="ESCALONADO">ESCALONADO</option>
-                  <option value="PLANO">PLANO ($30)</option>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">Forma de pago</label>
+                <select value={simEsquema} onChange={(e) => setSimEsquema(e.target.value as any)} className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 font-semibold bg-white">
+                  <option value="RETROACTIVO">Retroactivo (${reglas.tarifa_frambuesa_base} / ${reglas.tarifa_frambuesa_bono})</option>
+                  <option value="ESCALONADO">Escalonado</option>
+                  <option value="PLANO">Tarifa fija (${reglas.tarifa_frambuesa_bono})</option>
                 </select>
               </div>
               <button
                 onClick={() => void handleSimularPrenomina()}
                 className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
               >
-                Calcular
+                Calcular Pago
               </button>
             </div>
             {simRes && (
               <div className="grid grid-cols-2 md:grid-cols-6 gap-2 pt-2 text-xs">
                 <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                  <span className="text-[10px] font-bold text-slate-500 block">Destajo</span>
+                  <span className="text-[10px] font-bold text-slate-500 block">Pago por cajas</span>
                   <span className="font-black text-slate-900">${simRes.pago_destajo_mxn.toLocaleString("es-MX")}</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                  <span className="text-[10px] font-bold text-slate-500 block">Piso Legal Prop.</span>
+                  <span className="text-[10px] font-bold text-slate-500 block">Mínimo de ley</span>
                   <span className="font-black text-slate-900">${simRes.piso_legal_proporcional_mxn.toLocaleString("es-MX")}</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
-                  <span className="text-[10px] font-bold text-amber-700 block">Subsidio Piso</span>
+                  <span className="text-[10px] font-bold text-amber-700 block">Complemento mínimo</span>
                   <span className="font-black text-amber-900">${simRes.subsidio_piso_mxn.toLocaleString("es-MX")}</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
-                  <span className="text-[10px] font-bold text-emerald-700 block">Bruto Semana</span>
+                  <span className="text-[10px] font-bold text-emerald-700 block">Total al trabajador</span>
                   <span className="font-black text-emerald-900">${simRes.salario_bruto_mxn.toLocaleString("es-MX")}</span>
                 </div>
                 <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-200">
-                  <span className="text-[10px] font-bold text-sky-700 block">Carga Social ({reglas.carga_social_pct}%)</span>
+                  <span className="text-[10px] font-bold text-sky-700 block">IMSS y cargas ({reglas.carga_social_pct}%)</span>
                   <span className="font-black text-sky-900">${simRes.provision_carga_social_mxn.toLocaleString("es-MX")}</span>
                 </div>
-                <div className={`p-2.5 rounded-xl border ${simRes.candado_calidad_aplicado ? "bg-rose-50 border-rose-200" : "bg-slate-50 border-slate-200"}`}>
-                  <span className="text-[10px] font-bold text-slate-500 block">Candado &gt;{reglas.umbral_merma_candado_pct}%</span>
-                  <span className="font-black">{simRes.candado_calidad_aplicado ? `APLICADO (Sin $${reglas.tarifa_frambuesa_bono})` : "LIBRE"}</span>
+                <div className={`p-2.5 rounded-xl border ${simRes.candado_calidad_aplicado ? "bg-rose-50 border-rose-200" : "bg-emerald-50 border-emerald-200"}`}>
+                  <span className="text-[10px] font-bold text-slate-600 block">Bono por calidad</span>
+                  <span className="font-black">
+                    {simRes.candado_calidad_aplicado
+                      ? `Retenido (rechazo >${reglas.umbral_merma_candado_pct}%)`
+                      : "Aprobado"}
+                  </span>
                 </div>
               </div>
             )}
@@ -897,9 +1126,9 @@ export const RhBancoVipVillas2027Panel: React.FC<Props> = ({ session }) => {
         <form onSubmit={handleGuardarReglas} className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div>
-              <h3 className="text-sm font-black text-slate-900">Parámetros Configurables de Temporada 2026–2027</h3>
+              <h3 className="text-sm font-black text-slate-900">Tarifas y Reglas de la Temporada 2026–2027</h3>
               <p className="text-xs text-slate-500">
-                Cualquier ajuste guardado aquí se aplica en tiempo real en Prenómina, Villas, Antifraude y Arándano (cero valores fijos en código).
+                Si cambias cualquier monto o límite aquí y presionas <strong>Guardar Reglas</strong>, se actualiza automáticamente en cálculos de pago, Villas y alertas.
               </p>
             </div>
             <button

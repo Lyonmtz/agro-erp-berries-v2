@@ -1,8 +1,32 @@
 {
-  "erp_version": "2.1.1",
-  "web_version": "v2.1.1",
-  "release_date": "2026-12-23",
+  "erp_version": "2.1.5",
+  "web_version": "v2.1.5",
+  "release_date": "2026-12-24",
   "changelog": [
+    {
+      "version": "2.1.5",
+      "web_version": "v2.1.5",
+      "date": "2026-12-24",
+      "summary": "Pulido UX/UI Bloque 4 RH: reorganizacion limpia de las 12 pestanas de RH en 4 grupos claros para personal administrativo, editor de Contratos y Formatos con buscador y guia sencilla, acceso directo a Entrevista desde la ficha del candidato y buscador de candidatos en Entrevistas y Psicometricos."
+    },
+    {
+      "version": "2.1.4",
+      "web_version": "v2.1.4",
+      "date": "2026-12-24",
+      "summary": "Pulido UX/UI Bloque 3 RH (Personal 1 a 1 y Vacaciones IMSS/Especial): fix limite 200 -> 1000 activos en directorio, tarjetas KPI clicables, proteccion 2 pasos contra Baja accidental, busqueda con debounce, botones rapidos +1/+2/+3/+6 dias en vacaciones con vista previa de saldo y notas visibles."
+    },
+    {
+      "version": "2.1.3",
+      "web_version": "v2.1.3",
+      "date": "2026-12-24",
+      "summary": "Pulido UX/UI Bloque 2 RH (Banco VIP 2027, Villas 160, Alertas/Simulador y Tarifas 2027) + humanizacion de etiquetas sin jerga tecnica en Bloque 1 y 2 para personal administrativo no especialista (WhatsApp 1-clic, notas en linea, barra de ocupacion Villas, confirmacion de salida)."
+    },
+    {
+      "version": "2.1.2",
+      "web_version": "v2.1.2",
+      "date": "2026-12-24",
+      "summary": "Pulido UX/UI Bloque 1 RH (Reclutamiento & QR): embudo clicable por estado, paginacion y busqueda por CURP, generador de enlaces y carteles QR, estado en vivo del Buzon 24/7, bateria P1-A3 con criterios/observaciones, expediente con obligatorios y contratacion con separacion explicita IMSS_MERQRY vs ESPECIAL_CONTABILIDAD."
+    },
     {
       "version": "2.1.1",
       "web_version": "v2.1.1",

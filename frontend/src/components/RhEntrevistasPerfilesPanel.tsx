@@ -37,13 +37,20 @@ interface CandidatoLite {
 
 const MIN_RESPUESTAS_RECOMENDADO = 5;
 
-export function RhEntrevistasPerfilesPanel({ session }: { session: AuthSession }) {
+export function RhEntrevistasPerfilesPanel({
+  session,
+  initialSolicitudId,
+}: {
+  session: AuthSession;
+  initialSolicitudId?: string | null;
+}) {
   const [puestos, setPuestos] = useState<PuestoPerfil[]>([]);
   const [paquetes, setPaquetes] = useState<PaqueteEntrevista[]>([]);
   const [entrevistas, setEntrevistas] = useState<EntrevistaRow[]>([]);
   const [candidatos, setCandidatos] = useState<CandidatoLite[]>([]);
+  const [candSearch, setCandSearch] = useState("");
 
-  const [selCand, setSelCand] = useState("");
+  const [selCand, setSelCand] = useState(initialSolicitudId || "");
   const [selPaq, setSelPaq] = useState("");
   const [selPerfilId, setSelPerfilId] = useState("");
   const [entrevistador, setEntrevistador] = useState(session.usuario.nombre_completo);
@@ -68,9 +75,12 @@ export function RhEntrevistasPerfilesPanel({ session }: { session: AuthSession }
           "/api/v1/rh/integral/entrevistas/paquetes",
           { token: session.access_token }
         ),
-        apiRequest<{ candidatos?: CandidatoLite[]; items?: CandidatoLite[] }>("/api/v1/rh/solicitudes", {
-          token: session.access_token,
-        }),
+        apiRequest<{ candidatos?: CandidatoLite[]; items?: CandidatoLite[] }>(
+          `/api/v1/rh/solicitudes?limit=200${candSearch.trim() ? `&q=${encodeURIComponent(candSearch.trim())}` : ""}`,
+          {
+            token: session.access_token,
+          }
+        ),
       ]);
       const pList = pRes.puestos ?? pRes.items ?? [];
       setPuestos(pList);
@@ -85,7 +95,11 @@ export function RhEntrevistasPerfilesPanel({ session }: { session: AuthSession }
     } catch {
       // ignore offline
     }
-  }, [session.access_token, selPaq, selCand, selPerfilId]);
+  }, [session.access_token, selPaq, selCand, selPerfilId, candSearch]);
+
+  useEffect(() => {
+    if (initialSolicitudId) setSelCand(initialSolicitudId);
+  }, [initialSolicitudId]);
 
   useEffect(() => {
     void loadAll();
@@ -241,12 +255,21 @@ export function RhEntrevistasPerfilesPanel({ session }: { session: AuthSession }
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <div className="sm:col-span-2">
-              <label className="text-[10px] font-bold text-slate-500 uppercase">Candidato</label>
+            <div className="sm:col-span-2 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[10px] font-bold text-slate-500 uppercase">Candidato</label>
+                <input
+                  type="text"
+                  value={candSearch}
+                  onChange={(e) => setCandSearch(e.target.value)}
+                  placeholder="Filtrar por nombre, CURP o folio..."
+                  className="rounded-lg border border-slate-300 px-2 py-0.5 text-[11px] w-56 bg-white"
+                />
+              </div>
               <select
                 value={selCand}
                 onChange={(e) => setSelCand(e.target.value)}
-                className="w-full mt-0.5 rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white font-bold"
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 bg-white font-bold"
               >
                 {candidatos.map((c) => (
                   <option key={c.id} value={c.id}>

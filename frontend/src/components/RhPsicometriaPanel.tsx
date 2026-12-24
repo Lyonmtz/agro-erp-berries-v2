@@ -143,9 +143,12 @@ export function RhPsicometriaPanel({
   const loadBase = useCallback(async () => {
     try {
       const [cRes, catRes, cfgRes] = await Promise.all([
-        apiRequest<{ items?: CandidatoLite[]; candidatos?: CandidatoLite[] }>("/api/v1/rh/solicitudes", {
-          token: session.access_token,
-        }),
+        apiRequest<{ items?: CandidatoLite[]; candidatos?: CandidatoLite[] }>(
+          "/api/v1/rh/solicitudes?limit=200",
+          {
+            token: session.access_token,
+          }
+        ),
         apiRequest<{ examenes: ExamenCatalogo[] }>("/api/v1/rh/psicometria/catalogo", {
           token: session.access_token,
         }),
