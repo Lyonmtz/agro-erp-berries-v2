@@ -1,8 +1,14 @@
 {
-  "erp_version": "2.3.0",
-  "web_version": "v2.3.0",
+  "erp_version": "2.3.1",
+  "web_version": "v2.3.1",
   "release_date": "2026-12-24",
   "changelog": [
+    {
+      "version": "2.3.1",
+      "web_version": "v2.3.1",
+      "date": "2026-12-24",
+      "summary": "Fix bug real detectado en prueba sintetica E2E: AmbiguousParameterError en PATCH /api/v1/rh/personal/plantilla/{id}/estatus (CAST(:est AS VARCHAR) en asyncpg)."
+    },
     {
       "version": "2.3.0",
       "web_version": "v2.3.0",

@@ -1928,8 +1928,8 @@ async def actualizar_estatus_trabajador(
             text(
                 """
                 UPDATE relaciones_laborales
-                   SET estatus = :est,
-                       fecha_baja = CASE WHEN :est = 'BAJA' THEN CURRENT_DATE ELSE NULL END
+                   SET estatus = CAST(:est AS VARCHAR),
+                       fecha_baja = CASE WHEN CAST(:est AS VARCHAR) = 'BAJA' THEN CURRENT_DATE ELSE NULL END
                  WHERE id = CAST(:rid AS UUID)
                 RETURNING id::text AS relacion_id, numero_empleado, estatus, fecha_baja::text, empresa_id
                 """
