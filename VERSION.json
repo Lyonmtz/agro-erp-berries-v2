@@ -1,8 +1,14 @@
 {
-  "erp_version": "2.3.2",
-  "web_version": "v2.3.2",
+  "erp_version": "2.3.3",
+  "web_version": "v2.3.3",
   "release_date": "2026-12-24",
   "changelog": [
+    {
+      "version": "2.3.3",
+      "web_version": "v2.3.3",
+      "date": "2026-12-24",
+      "summary": "Expediente Documental completo en Reclutamiento: subida real de PDF/Foto cifrada AES/Fernet por cada documento del candidato, boton Ver archivo, acceso directo 'Expediente (X/Y)' arriba de la ficha y transferencia automatica al expediente del empleado al contratar."
+    },
     {
       "version": "2.3.2",
       "web_version": "v2.3.2",

@@ -336,6 +336,7 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
   const [scoreObs, setScoreObs] = useState<Record<string, string>>({});
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [validatingDocs, setValidatingDocs] = useState(false);
+  const [uploadingDocType, setUploadingDocType] = useState<string | null>(null);
 
   // Paquete documental y contratacion
   const [selectedDocCodes, setSelectedDocCodes] = useState<string[]>([
@@ -625,6 +626,56 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
       await loadDetalle(detalle.solicitud.id);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Error actualizando documento.");
+    }
+  };
+
+  const handleUploadCandDoc = async (tipoDocumento: string, file: File) => {
+    if (!detalle) return;
+    setUploadingDocType(tipoDocumento);
+    setErr(null);
+    setMsg(null);
+    try {
+      const fd = new FormData();
+      fd.append("tipo_documento", tipoDocumento);
+      fd.append("file", file);
+      const resp = await fetch(
+        `/api/v1/rh/candidatos/${detalle.solicitud.id}/documentos/subir`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          body: fd,
+        }
+      );
+      if (!resp.ok) {
+        const txt = await resp.text();
+        throw new Error(txt || "Error subiendo archivo al expediente.");
+      }
+      setMsg(
+        `Archivo "${file.name}" guardado y cifrado en el expediente (${DOC_TYPE_LABEL[tipoDocumento] || tipoDocumento}).`
+      );
+      await loadDetalle(detalle.solicitud.id);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Error subiendo documento.");
+    } finally {
+      setUploadingDocType(null);
+    }
+  };
+
+  const handleViewCandDoc = async (doc: ExpedienteDoc) => {
+    if (!detalle) return;
+    setErr(null);
+    try {
+      const resp = await fetch(
+        `/api/v1/rh/candidatos/${detalle.solicitud.id}/documentos/${doc.id}/descargar`,
+        { headers: { Authorization: `Bearer ${session.access_token}` } }
+      );
+      if (!resp.ok) throw new Error("No se pudo abrir el archivo del expediente.");
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener,noreferrer");
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Error abriendo documento.");
     }
   };
 
@@ -1598,6 +1649,21 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
+                        onClick={() => {
+                          document
+                            .getElementById("expediente-candidato")
+                            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1"
+                        title="Ir directo a subir o revisar documentos del candidato"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        Expediente (
+                        {detalle.expediente_documentos.filter((d) => Boolean(d.ruta_archivo)).length}/
+                        {detalle.expediente_documentos.length})
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setSubView("entrevistas")}
                         className="px-2.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold inline-flex items-center gap-1"
                       >
@@ -1845,19 +1911,25 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
                     </div>
                   </div>
 
-                  {/* Checklist digital de expediente */}
+                  {/* Checklist digital + subida real de archivos cifrados */}
                   {(() => {
                     const obligDocs = detalle.expediente_documentos.filter(
                       (d) => d.obligatorio_segun_esquema
                     );
                     const obligValidados = obligDocs.filter((d) => d.estatus === "VALIDADO").length;
                     const faltanOblig = obligDocs.length - obligValidados;
+                    const archivosAdjuntos = detalle.expediente_documentos.filter((d) =>
+                      Boolean(d.ruta_archivo)
+                    ).length;
                     return (
-                      <div className="space-y-2 border-t pt-3">
+                      <div
+                        id="expediente-candidato"
+                        className="space-y-2.5 border-t pt-3 scroll-mt-4"
+                      >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h4 className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                          <h4 className="text-xs font-extrabold text-slate-800 flex flex-wrap items-center gap-1.5">
                             <FileText className="w-4 h-4 text-emerald-700" />
-                            Expediente Digital de Documentos
+                            Expediente Documental del Candidato
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                 faltanOblig === 0
@@ -1866,6 +1938,9 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
                               }`}
                             >
                               {obligValidados}/{obligDocs.length} obligatorios validados
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 text-[10px] font-bold">
+                              {archivosAdjuntos} archivo(s) adjunto(s)
                             </span>
                           </h4>
                           {faltanOblig > 0 && (
@@ -1881,47 +1956,98 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
                             </button>
                           )}
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                          {detalle.expediente_documentos.map((d) => (
-                            <div
-                              key={d.id}
-                              className={`flex items-center justify-between gap-2 p-2 rounded-lg border text-[11px] ${
-                                d.estatus === "VALIDADO"
-                                  ? "bg-emerald-50/70 border-emerald-200"
-                                  : d.estatus === "RECIBIDO"
-                                  ? "bg-sky-50/70 border-sky-200"
-                                  : d.estatus === "NO_APLICA"
-                                  ? "bg-slate-50 border-slate-200 opacity-75"
-                                  : "bg-amber-50/40 border-amber-200"
-                              }`}
-                            >
-                              <div className="min-w-0">
-                                <span className="font-semibold text-slate-800 block truncate">
-                                  {DOC_TYPE_LABEL[d.tipo_documento] || d.tipo_documento.replace(/_/g, " ")}
-                                </span>
-                                <span
-                                  className={`text-[9px] font-bold uppercase ${
-                                    d.obligatorio_segun_esquema
-                                      ? "text-rose-700"
-                                      : "text-slate-400"
-                                  }`}
-                                >
-                                  {d.obligatorio_segun_esquema ? "Obligatorio" : "Opcional"}
-                                </span>
-                              </div>
-                              <select
-                                value={d.estatus}
-                                onChange={(e) => void handleUpdateDoc(d.tipo_documento, e.target.value)}
-                                className="rounded border border-slate-300 px-1.5 py-0.5 text-[11px] bg-white font-semibold"
+                        <p className="text-[11px] text-slate-500">
+                          Sube la foto o PDF de cada documento (se guarda cifrado y pasa automáticamente al expediente del empleado al contratarlo).
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {detalle.expediente_documentos.map((d) => {
+                            const isUploading = uploadingDocType === d.tipo_documento;
+                            const hasFile = Boolean(d.ruta_archivo);
+                            return (
+                              <div
+                                key={d.id}
+                                className={`p-2.5 rounded-xl border text-[11px] space-y-1.5 ${
+                                  d.estatus === "VALIDADO"
+                                    ? "bg-emerald-50/70 border-emerald-200"
+                                    : d.estatus === "RECIBIDO"
+                                    ? "bg-sky-50/70 border-sky-200"
+                                    : d.estatus === "NO_APLICA"
+                                    ? "bg-slate-50 border-slate-200 opacity-75"
+                                    : "bg-amber-50/40 border-amber-200"
+                                }`}
                               >
-                                {DOC_STATUSES.map((st) => (
-                                  <option key={st} value={st}>
-                                    {DOC_STATUS_LABEL[st] || st}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          ))}
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <span className="font-bold text-slate-900 block truncate">
+                                      {DOC_TYPE_LABEL[d.tipo_documento] ||
+                                        d.tipo_documento.replace(/_/g, " ")}
+                                    </span>
+                                    <div className="flex items-center gap-1.5">
+                                      <span
+                                        className={`text-[9px] font-bold uppercase ${
+                                          d.obligatorio_segun_esquema
+                                            ? "text-rose-700"
+                                            : "text-slate-400"
+                                        }`}
+                                      >
+                                        {d.obligatorio_segun_esquema ? "Obligatorio" : "Opcional"}
+                                      </span>
+                                      {hasFile && (
+                                        <span className="text-[9px] font-bold text-emerald-700">
+                                          · Archivo cifrado ✓
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <select
+                                    value={d.estatus}
+                                    onChange={(e) =>
+                                      void handleUpdateDoc(d.tipo_documento, e.target.value)
+                                    }
+                                    className="rounded border border-slate-300 px-1.5 py-0.5 text-[11px] bg-white font-semibold"
+                                  >
+                                    {DOC_STATUSES.map((st) => (
+                                      <option key={st} value={st}>
+                                        {DOC_STATUS_LABEL[st] || st}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <label className="cursor-pointer inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 font-bold text-[10px]">
+                                    <Upload className="w-3 h-3 text-emerald-700" />
+                                    {isUploading
+                                      ? "Subiendo..."
+                                      : hasFile
+                                      ? "Reemplazar PDF/Foto"
+                                      : "Subir PDF / Foto"}
+                                    <input
+                                      type="file"
+                                      accept=".pdf,image/*"
+                                      className="hidden"
+                                      disabled={isUploading}
+                                      onChange={(e) => {
+                                        const f = e.target.files?.[0];
+                                        if (f) void handleUploadCandDoc(d.tipo_documento, f);
+                                        e.target.value = "";
+                                      }}
+                                    />
+                                  </label>
+                                  {hasFile && (
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleViewCandDoc(d)}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold text-[10px]"
+                                    >
+                                      <Eye className="w-3 h-3" />
+                                      Ver archivo
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                     );

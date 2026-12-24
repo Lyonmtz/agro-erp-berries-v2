@@ -9,17 +9,20 @@ Router FastAPI Fase 5:
 from datetime import date
 from decimal import Decimal
 import json
+import mimetypes
+from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import registrar_auditoria
 from app.core.database import get_db
+from app.core.doc_crypto import decrypt_doc_bytes, encrypt_doc_bytes
 from app.core.security import AuthenticatedActor, require_permission
 from app.modules.rh_reclutamiento.doc_engine import (
     SUPPORTED_MARKERS,
@@ -1275,6 +1278,120 @@ async def actualizar_documento_expediente(
     return updated
 
 
+CANDIDATO_UPLOAD_ROOT = Path("/app/uploads/reclutamiento")
+CANDIDATO_DOC_TYPES = {
+    "INE", "CURP", "CSF_RFC", "NSS_IMSS", "COMPROBANTE_DOMICILIO",
+    "ACTA_NACIMIENTO", "CERTIFICADO_MEDICO", "LICENCIA_CONDUCIR",
+}
+
+
+@rh_router.post("/candidatos/{solicitud_id}/documentos/subir", status_code=status.HTTP_201_CREATED)
+async def subir_documento_expediente_candidato(
+    solicitud_id: str,
+    tipo_documento: str = Form(...),
+    observaciones: Optional[str] = Form(None),
+    file: UploadFile = File(...),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Sube un PDF o imagen al expediente del candidato, cifrado AES/Fernet en disco."""
+    sid = _uuid(solicitud_id, "solicitud_id")
+    tdoc = tipo_documento.strip().upper()
+    if tdoc not in CANDIDATO_DOC_TYPES:
+        raise HTTPException(status_code=422, detail=f"Tipo de documento '{tdoc}' no permitido.")
+
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=422, detail="El archivo está vacío.")
+    if len(content) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="El archivo supera el límite de 15 MB.")
+
+    safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", file.filename or f"{tdoc}.pdf")
+    dest_dir = CANDIDATO_UPLOAD_ROOT / sid
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest_file = dest_dir / f"{tdoc}_{uuid.uuid4().hex[:8]}_{safe_name}"
+    dest_file.write_bytes(encrypt_doc_bytes(content))
+
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO expedientes_documentos (
+                    solicitud_id, tipo_documento, estatus, obligatorio_segun_esquema,
+                    ruta_archivo, observaciones, validado_por_usuario_id, actualizado_en
+                ) VALUES (
+                    CAST(:sid AS UUID), :tdoc, 'VALIDADO', TRUE,
+                    :ruta, :obs, CAST(:uid AS UUID), NOW()
+                )
+                ON CONFLICT (solicitud_id, tipo_documento) DO UPDATE SET
+                    estatus = 'VALIDADO',
+                    ruta_archivo = EXCLUDED.ruta_archivo,
+                    observaciones = COALESCE(EXCLUDED.observaciones, expedientes_documentos.observaciones),
+                    validado_por_usuario_id = CAST(:uid AS UUID),
+                    actualizado_en = NOW()
+                RETURNING id::text, tipo_documento, estatus, obligatorio_segun_esquema, ruta_archivo, observaciones
+                """
+            ),
+            {
+                "sid": sid,
+                "tdoc": tdoc,
+                "ruta": str(dest_file),
+                "obs": observaciones,
+                "uid": actor.usuario_id,
+            },
+        )
+    ).mappings().first()
+    updated = dict(row)
+    await registrar_auditoria(
+        db,
+        actor,
+        modulo="rh_reclutamiento",
+        accion="SUBIR_ARCHIVO_EXPEDIENTE_CANDIDATO",
+        tipo_entidad="expedientes_documentos",
+        id_entidad=updated["id"],
+        datos_despues={"tipo_documento": tdoc, "archivo": safe_name, "bytes": len(content)},
+    )
+    await db.commit()
+    return updated
+
+
+@rh_router.get("/candidatos/{solicitud_id}/documentos/{doc_id}/descargar")
+async def descargar_documento_expediente_candidato(
+    solicitud_id: str,
+    doc_id: str,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    sid = _uuid(solicitud_id, "solicitud_id")
+    did = _uuid(doc_id, "doc_id")
+    doc = (
+        await db.execute(
+            text(
+                """
+                SELECT tipo_documento, ruta_archivo
+                FROM expedientes_documentos
+                WHERE id = CAST(:did AS UUID) AND solicitud_id = CAST(:sid AS UUID)
+                """
+            ),
+            {"did": did, "sid": sid},
+        )
+    ).mappings().first()
+    if not doc or not doc["ruta_archivo"]:
+        raise HTTPException(status_code=404, detail="Archivo no encontrado en el expediente del candidato.")
+
+    fpath = Path(doc["ruta_archivo"])
+    if not fpath.exists():
+        raise HTTPException(status_code=404, detail="El archivo físico no existe en almacenamiento.")
+
+    plain_bytes = decrypt_doc_bytes(fpath.read_bytes())
+    mime, _ = mimetypes.guess_type(fpath.name)
+    return Response(
+        content=plain_bytes,
+        media_type=mime or "application/octet-stream",
+        headers={"Content-Disposition": f'inline; filename="{fpath.name}"'},
+    )
+
+
 # ============================================================================
 # 3. MOTOR DE PLANTILLAS DOCUMENTALES EDITABLES Y VERSIONADAS
 # ============================================================================
@@ -1831,6 +1948,62 @@ async def contratar_candidato_a_empleado_activo(
         ),
         {"sid": sid, "pid": persona_id, "rid": rel_id},
     )
+
+    # Transferir archivos subidos del expediente de reclutamiento al expediente del trabajador activo
+    try:
+        docs_subidos = (
+            await db.execute(
+                text(
+                    """
+                    SELECT tipo_documento, estatus, ruta_archivo, observaciones
+                    FROM expedientes_documentos
+                    WHERE solicitud_id = CAST(:sid AS UUID) AND ruta_archivo IS NOT NULL
+                    """
+                ),
+                {"sid": sid},
+            )
+        ).mappings().all()
+        for d in docs_subidos:
+            fpath = Path(d["ruta_archivo"])
+            fname = fpath.name
+            mime, _ = mimetypes.guess_type(fname)
+            sz = fpath.stat().st_size if fpath.exists() else None
+            await db.execute(
+                text(
+                    """
+                    INSERT INTO expedientes_trabajadores_docs (
+                        relacion_laboral_id, tipo_documento, estatus, observaciones,
+                        nombre_archivo, ruta_archivo, mime_type, tamano_bytes, subido_en,
+                        actualizado_por_usuario_id, actualizado_en
+                    ) VALUES (
+                        CAST(:rid AS UUID), :tdoc, :est, :obs,
+                        :nom, :ruta, :mime, :sz, NOW(),
+                        CAST(:uid AS UUID), NOW()
+                    )
+                    ON CONFLICT (relacion_laboral_id, tipo_documento) DO UPDATE SET
+                        estatus = EXCLUDED.estatus,
+                        nombre_archivo = EXCLUDED.nombre_archivo,
+                        ruta_archivo = EXCLUDED.ruta_archivo,
+                        mime_type = EXCLUDED.mime_type,
+                        tamano_bytes = EXCLUDED.tamano_bytes,
+                        actualizado_en = NOW()
+                    """
+                ),
+                {
+                    "rid": rel_id,
+                    "tdoc": d["tipo_documento"],
+                    "est": d["estatus"],
+                    "obs": d["observaciones"],
+                    "nom": fname,
+                    "ruta": d["ruta_archivo"],
+                    "mime": mime or "application/octet-stream",
+                    "sz": sz,
+                    "uid": actor.usuario_id,
+                },
+            )
+    except Exception:
+        # No bloquear contratacion si la tabla de docs de trabajador no existe en un entorno parcial
+        pass
 
     out = {
         "solicitud_id": sid,
