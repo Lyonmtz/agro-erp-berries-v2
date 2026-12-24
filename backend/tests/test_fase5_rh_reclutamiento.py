@@ -60,11 +60,11 @@ async def test_fase5_seeds_puestos_baterias_y_plantillas_downloads(
     assert "LOTO" in baterias["M2"]["criterios_evaluacion"]
     assert "PrimusGFS/Módulo 9" in baterias["A1"]["criterios_evaluacion"]
 
-    # 3) 7 plantillas legales versionables precargadas desde Downloads / NFA-BIO
+    # 3) Plantillas legales versionables precargadas (7 base + 22 ciclo laboral F06-F30 / Adendum / Actas)
     r_pl = await async_client.get("/api/v1/rh/plantillas", headers=headers)
     assert r_pl.status_code == 200, r_pl.text
     plantillas = {p["codigo_plantilla"]: p for p in r_pl.json()["items"]}
-    assert set(plantillas.keys()) == {
+    expected_core = {
         "DOC_CONTRATO_TEMP",
         "DOC_CONTRATO_INDET",
         "DOC_CARTA_COMPROMISO",
@@ -72,11 +72,79 @@ async def test_fase5_seeds_puestos_baterias_y_plantillas_downloads(
         "DOC_RESP_EPP_HERR",
         "DOC_CONFIDENCIALIDAD",
         "DOC_AVISO_PRIVACIDAD",
+        "DOC_ADENDUM_CONTRATO",
+        "DOC_F15_SOLICITUD_PRESTAMO",
+        "DOC_F17_ACTA_GENERAL",
+        "DOC_F30_NO_ADEUDO",
     }
+    assert expected_core.issubset(set(plantillas.keys()))
+    assert len(plantillas) >= 29
     for cod, pl in plantillas.items():
         assert pl["version_num"] == 1
         assert pl["activo"] is True
         assert "{{nombre_completo}}" in pl["contenido_texto"], f"Falta marcador en {cod}"
+
+    # 4) Nuevos flujos operativos v2.4.0: Seguimiento de Firmas, Requisiciones (F01-F02) y Prestamos (F15)
+    r_seg = await async_client.get("/api/v1/rh/documentos-emitidos/seguimiento", headers=headers)
+    assert r_seg.status_code == 200, r_seg.text
+
+    r_req = await async_client.post(
+        "/api/v1/rh/requisiciones",
+        headers=headers,
+        json={
+            "empresa_clave": "NFA",
+            "area_funcional": "COSECHA",
+            "puesto_nombre": "Cosechador Frambuesa",
+            "cantidad_vacantes": 10,
+            "circuito_pago": "IMSS_MERQRY",
+            "esquema_pago": "DESTAJO",
+            "justificacion": "Pico de cosecha modulo 1",
+        },
+    )
+    assert r_req.status_code == 201, r_req.text
+    req_id = r_req.json()["id"]
+    r_req_aut = await async_client.patch(
+        f"/api/v1/rh/requisiciones/{req_id}/estatus",
+        headers=headers,
+        json={"estatus": "AUTORIZADA"},
+    )
+    assert r_req_aut.status_code == 200, r_req_aut.text
+    assert r_req_aut.json()["estatus"] == "AUTORIZADA"
+
+    r_pre = await async_client.post(
+        "/api/v1/rh/prestamos",
+        headers=headers,
+        json={
+            "trabajador_nombre": "TRABAJADOR PRUEBA F15",
+            "circuito_pago": "ESPECIAL_CONTABILIDAD",
+            "monto_solicitado_mxn": 2000.0,
+            "plazo_semanas": 4,
+            "motivo": "Apoyo medico",
+        },
+    )
+    assert r_pre.status_code == 201, r_pre.text
+    pre_id = r_pre.json()["id"]
+    r_pre_ap = await async_client.patch(
+        f"/api/v1/rh/prestamos/{pre_id}/accion",
+        headers=headers,
+        json={"accion": "APROBAR"},
+    )
+    assert r_pre_ap.status_code == 200, r_pre_ap.text
+    r_pre_ab = await async_client.patch(
+        f"/api/v1/rh/prestamos/{pre_id}/accion",
+        headers=headers,
+        json={"accion": "ABONAR"},
+    )
+    assert r_pre_ab.status_code == 200, r_pre_ab.text
+    assert r_pre_ab.json()["saldo_pendiente_mxn"] == 1500.0
+    r_pre_liq = await async_client.patch(
+        f"/api/v1/rh/prestamos/{pre_id}/accion",
+        headers=headers,
+        json={"accion": "LIQUIDAR"},
+    )
+    assert r_pre_liq.status_code == 200, r_pre_liq.text
+    assert r_pre_liq.json()["estatus"] == "LIQUIDADO"
+    assert r_pre_liq.json()["saldo_pendiente_mxn"] == 0.0
 
 
 @pytest.mark.asyncio

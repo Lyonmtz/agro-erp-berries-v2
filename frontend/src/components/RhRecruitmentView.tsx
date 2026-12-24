@@ -19,6 +19,7 @@ import {
   GraduationCap,
   History,
   MessageCircle,
+  Plus,
   QrCode,
   RefreshCw,
   Save,
@@ -40,6 +41,7 @@ import { RhPsicometriaPanel } from "./RhPsicometriaPanel";
 import { RhQrLinkGenerator } from "./RhQrLinkGenerator";
 import { RhBancoVipVillas2027Panel } from "./RhBancoVipVillas2027Panel";
 import { RhRankingCosechadores2026Panel } from "./RhRankingCosechadores2026Panel";
+import { RhSeguimientoOperativoPanel } from "./RhSeguimientoOperativoPanel";
 import { RhVacacionesSaldosPanel } from "./RhVacacionesSaldosPanel";
 import { SectionGuide } from "./ui/UxHelpers";
 
@@ -125,6 +127,8 @@ interface DocEmitido {
   formato_descarga: string;
   sha256_snapshot: string;
   emitido_en: string;
+  estatus_firma?: string;
+  fecha_firma?: string | null;
 }
 
 interface SolicitudDetalle {
@@ -157,7 +161,7 @@ interface PlantillaRh {
   fuente_documento: string | null;
 }
 
-type SubView = "pipeline" | "vip2027" | "ranking2026" | "vacaciones" | "importar" | "psicometria" | "entrevistas" | "perfiles" | "personal" | "capacitacion" | "presupuestos" | "plantillas";
+type SubView = "pipeline" | "vip2027" | "ranking2026" | "vacaciones" | "importar" | "psicometria" | "entrevistas" | "perfiles" | "personal" | "capacitacion" | "presupuestos" | "plantillas" | "seguimiento";
 
 type RhGroupId = "reclutamiento" | "cosecha2027" | "personal" | "formatos";
 
@@ -198,6 +202,7 @@ const RH_GROUPS: Array<{
     label: "4. Formatos y Costos",
     subTabs: [
       { id: "plantillas", label: "Contratos y Formatos" },
+      { id: "seguimiento", label: "Seguimiento, Requisiciones y Préstamos" },
       { id: "presupuestos", label: "Presupuestos y Sueldos" },
       { id: "importar", label: "Importar Excel / Merqry" },
     ],
@@ -293,6 +298,7 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
         "capacitacion",
         "presupuestos",
         "plantillas",
+        "seguimiento",
       ] as const).includes(requestedSubTab as SubView)
     ) {
       setSubView(requestedSubTab as SubView);
@@ -359,6 +365,16 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
   // Plantillas legales
   const [plantillas, setPlantillas] = useState<PlantillaRh[]>([]);
   const [tplSearch, setTplSearch] = useState("");
+  const [tplCatFilter, setTplCatFilter] = useState<string>("TODOS");
+  const [showNewTpl, setShowNewTpl] = useState(false);
+  const [newTplCodigo, setNewTplCodigo] = useState("");
+  const [newTplNombre, setNewTplNombre] = useState("");
+  const [newTplCat, setNewTplCat] = useState("ADENDUM");
+  const [newTplEmp, setNewTplEmp] = useState("AMBAS");
+  const [newTplEsq, setNewTplEsq] = useState("TODOS");
+  const [newTplBody, setNewTplBody] = useState(
+    "En la localidad de Tuxcueca, Jalisco, a {{FECHA_HOY}}, se hace constar entre {{EMPRESA_NOMBRE}} y {{NOMBRE_COMPLETO}} (CURP {{CURP}}), puesto {{PUESTO}}, lo siguiente:\n\n1. ...\n\nFirma del Trabajador: ___________________________\nFirma de RH / Administración: ___________________"
+  );
   const [markers, setMarkers] = useState<string[]>([]);
   const [activeTpl, setActiveTpl] = useState<PlantillaRh | null>(null);
   const [editBody, setEditBody] = useState("");
@@ -821,6 +837,56 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
     }
   };
 
+  const handleUpdateFirmaEmitido = async (docId: string, estatus_firma: string) => {
+    if (!detalle) return;
+    setErr(null);
+    setMsg(null);
+    try {
+      await apiRequest(`/api/v1/rh/documentos-emitidos/${docId}/seguimiento`, {
+        method: "PATCH",
+        token: session.access_token,
+        body: { estatus_firma },
+      });
+      setMsg("Estatus de firma del documento actualizado.");
+      await loadDetalle(detalle.solicitud.id);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Error actualizando firma.");
+    }
+  };
+
+  const handleCrearNuevaPlantilla = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTplCodigo.trim() || !newTplNombre.trim() || newTplBody.trim().length < 20) {
+      setErr("Completa clave, nombre y texto (mínimo 20 caracteres) para crear el formato.");
+      return;
+    }
+    setErr(null);
+    setMsg(null);
+    try {
+      const created = await apiRequest<PlantillaRh>("/api/v1/rh/plantillas", {
+        method: "POST",
+        token: session.access_token,
+        body: {
+          codigo_plantilla: newTplCodigo.trim().toUpperCase().replace(/\s+/g, "_"),
+          nombre: newTplNombre.trim(),
+          categoria: newTplCat,
+          empresa_aplicable: newTplEmp,
+          esquema_aplicable: newTplEsq,
+          contenido_texto: newTplBody,
+          motivo_cambio: "Alta de nuevo formato desde Configuración RH",
+        },
+      });
+      setMsg(`Formato ${created.codigo_plantilla} creado (v1) y listo para emitir.`);
+      setShowNewTpl(false);
+      setNewTplCodigo("");
+      setNewTplNombre("");
+      await loadPlantillas();
+      handleSelectPlantilla(created);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Error creando nuevo formato.");
+    }
+  };
+
   const handleSaveNewVersion = async () => {
     if (!activeTpl || editMotivo.trim().length < 4) {
       setErr("Indica el motivo del cambio (mínimo 4 caracteres) para generar una nueva versión.");
@@ -1103,6 +1169,8 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
         <RhEntrevistasPerfilesPanel session={session} initialSolicitudId={selectedId} />
       ) : subView === "perfiles" ? (
         <RhPerfilesPuestoPanel session={session} />
+      ) : subView === "seguimiento" ? (
+        <RhSeguimientoOperativoPanel session={session} />
       ) : subView === "pipeline" ? (
         <div className="space-y-4">
           {/* 2 Carriles principales: Reingresos vs Nuevos + Botón Registro Manual */}
@@ -2138,7 +2206,18 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
                               <strong>{doc.codigo_plantilla}</strong> v{doc.version_plantilla} —{" "}
                               {doc.titulo_documento}
                             </div>
-                            <div className="flex gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <select
+                                value={doc.estatus_firma || "GENERADO"}
+                                onChange={(e) => void handleUpdateFirmaEmitido(doc.id, e.target.value)}
+                                title="Seguimiento de firma"
+                                className="rounded bg-white border border-emerald-400 px-1.5 py-0.5 text-[10px] font-bold text-slate-800"
+                              >
+                                <option value="GENERADO">Pendiente firma</option>
+                                <option value="FIRMADO">Firmado ✓</option>
+                                <option value="DEVUELTO_CERRADO">Devuelto / Cerrado</option>
+                                <option value="OBSERVADO">Observado</option>
+                              </select>
                               <button
                                 onClick={() => void handleDownloadEmitido(doc, "DOCX")}
                                 className="px-2 py-1 rounded bg-emerald-700 text-white font-bold inline-flex items-center gap-1"
@@ -2287,13 +2366,136 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
         <div className="space-y-4">
           <SectionGuide
             title="Contratos y Formatos Legales (Versionados)"
-            purpose="Edita contratos, cartas compromiso, responsivas y aviso de privacidad. Al guardar un cambio se crea una nueva versión sin alterar los documentos que ya firmaron empleados anteriores."
+            purpose="Edita contratos, adéndums, cartas compromiso, responsivas, actas administrativas y cartas de no adeudo. Al guardar un cambio se crea una nueva versión sin alterar los documentos que ya firmaron empleados anteriores."
             steps={[
-              "Elige un formato de la lista izquierda.",
+              "Filtra por categoría o busca un formato en la lista izquierda, o crea uno nuevo con '+ Nuevo Formato / Adéndum'.",
               "Modifica el texto o da clic en los botones verdes de arriba para insertar automáticamente el nombre, CURP, puesto o salario.",
               "Escribe el motivo del cambio y presiona 'Guardar Nueva Versión'.",
             ]}
           />
+
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl p-3 border border-slate-200 shadow-sm">
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { id: "TODOS", label: "Todos" },
+                { id: "CONTRATOS", label: "Contratos y Adéndum" },
+                { id: "RESPONSIVA", label: "Responsivas" },
+                { id: "ADMINISTRACION", label: "Administración" },
+                { id: "ACTA_ADMIN", label: "Actas Admin." },
+                { id: "BAJAS", label: "Baja / No Adeudo" },
+              ].map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setTplCatFilter(cat.id)}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition ${
+                    tplCatFilter === cat.id
+                      ? "bg-emerald-800 text-white border-emerald-900"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowNewTpl((v) => !v)}
+              className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" />
+              {showNewTpl ? "Cerrar formulario" : "+ Nuevo Formato / Adéndum / Responsiva"}
+            </button>
+          </div>
+
+          {showNewTpl && (
+            <form
+              onSubmit={handleCrearNuevaPlantilla}
+              className="bg-emerald-50/70 border-2 border-emerald-300 rounded-2xl p-4 space-y-3 text-xs"
+            >
+              <h4 className="font-black text-emerald-950">
+                Crear Nuevo Formato Legal / Adéndum / Responsiva
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-2">
+                <input
+                  required
+                  value={newTplCodigo}
+                  onChange={(e) => setNewTplCodigo(e.target.value.toUpperCase())}
+                  placeholder="Clave (ej. DOC_ADENDUM_2027) *"
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono font-bold"
+                />
+                <input
+                  required
+                  value={newTplNombre}
+                  onChange={(e) => setNewTplNombre(e.target.value)}
+                  placeholder="Nombre visible del formato *"
+                  className="md:col-span-2 rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold"
+                />
+                <select
+                  value={newTplCat}
+                  onChange={(e) => setNewTplCat(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 font-bold"
+                >
+                  <option value="ADENDUM">Adéndum al Contrato</option>
+                  <option value="CONTRATO">Contrato</option>
+                  <option value="CONDICIONES">Condiciones / Reglamento</option>
+                  <option value="RESPONSIVA">Responsiva</option>
+                  <option value="ADMINISTRACION">Administración (Permiso/Préstamo)</option>
+                  <option value="ACTA_ADMIN">Acta Administrativa</option>
+                  <option value="INDUCCION">Inducción / Capacitación</option>
+                  <option value="BAJA">Baja / Finiquito</option>
+                  <option value="NO_ADEUDO">Carta de No Adeudo</option>
+                  <option value="CARTA_COMPROMISO">Carta Compromiso</option>
+                  <option value="AVISO_PRIVACIDAD">Aviso de Privacidad</option>
+                </select>
+                <div className="flex gap-1.5">
+                  <select
+                    value={newTplEmp}
+                    onChange={(e) => setNewTplEmp(e.target.value)}
+                    className="flex-1 rounded-xl border border-slate-300 bg-white px-2 py-2 font-bold"
+                  >
+                    <option value="AMBAS">Ambas</option>
+                    <option value="NFA">NFA</option>
+                    <option value="BIO">BIO</option>
+                  </select>
+                  <select
+                    value={newTplEsq}
+                    onChange={(e) => setNewTplEsq(e.target.value)}
+                    className="flex-1 rounded-xl border border-slate-300 bg-white px-2 py-2 font-bold"
+                  >
+                    <option value="TODOS">Todos</option>
+                    <option value="DESTAJO">Destajo</option>
+                    <option value="JORNAL">Jornal</option>
+                    <option value="SUELDO_FIJO">Sueldo fijo</option>
+                    <option value="ESPECIAL_EFECTIVO">Especial</option>
+                  </select>
+                </div>
+              </div>
+              <textarea
+                rows={6}
+                required
+                value={newTplBody}
+                onChange={(e) => setNewTplBody(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white p-3 font-mono text-xs"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNewTpl(false)}
+                  className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 font-bold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black"
+                >
+                  Guardar Nuevo Formato (v1)
+                </button>
+              </div>
+            </form>
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 overflow-hidden">
               <div className="px-4 py-2.5 bg-slate-50 border-b space-y-2">
@@ -2311,6 +2513,11 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
               <div className="divide-y max-h-[540px] overflow-y-auto">
                 {plantillas
                   .filter((pl) => {
+                    if (tplCatFilter === "CONTRATOS" && !["CONTRATO", "ADENDUM", "CONDICIONES"].includes(pl.categoria)) return false;
+                    if (tplCatFilter === "RESPONSIVA" && !["RESPONSIVA", "CARTA_COMPROMISO", "AVISO_PRIVACIDAD", "INDUCCION"].includes(pl.categoria)) return false;
+                    if (tplCatFilter === "ADMINISTRACION" && pl.categoria !== "ADMINISTRACION") return false;
+                    if (tplCatFilter === "ACTA_ADMIN" && pl.categoria !== "ACTA_ADMIN") return false;
+                    if (tplCatFilter === "BAJAS" && !["BAJA", "NO_ADEUDO"].includes(pl.categoria)) return false;
                     const q = tplSearch.trim().toLowerCase();
                     if (!q) return true;
                     return (

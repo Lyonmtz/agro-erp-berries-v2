@@ -1,8 +1,14 @@
 {
-  "erp_version": "2.3.3",
-  "web_version": "v2.3.3",
+  "erp_version": "2.4.0",
+  "web_version": "v2.4.0",
   "release_date": "2026-12-24",
   "changelog": [
+    {
+      "version": "2.4.0",
+      "web_version": "v2.4.0",
+      "date": "2026-12-24",
+      "summary": "Ciclo documental completo RH (migracion 0038): 22 nuevos formatos maestros versionados (F06-F10, Adendum, F12-F15, RH-F07, 8 Actas Administrativas F17-F24, F26, F29, F30 No Adeudo), boton '+ Nuevo Formato / Adendum / Responsiva' con filtros por categoria, seguimiento de firmas y responsivas (GENERADO -> FIRMADO -> DEVUELTO_CERRADO -> OBSERVADO), flujo de Requisiciones de Personal (F01-F02) y flujo de Prestamos y Carta de No Adeudo (F15) con separacion IMSS_MERQRY vs ESPECIAL_CONTABILIDAD."
+    },
     {
       "version": "2.3.3",
       "web_version": "v2.3.3",

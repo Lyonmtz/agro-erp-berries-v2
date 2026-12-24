@@ -147,7 +147,10 @@ class ActualizarDocumentoExpedienteIn(BaseModel):
 class CrearPlantillaIn(BaseModel):
     codigo_plantilla: str = Field(..., min_length=3, max_length=40)
     nombre: str = Field(..., min_length=3, max_length=160)
-    categoria: str = Field(..., pattern="^(CONTRATO|CARTA_COMPROMISO|RESPONSIVA|CONVENIO|PRIVACIDAD)$")
+    categoria: str = Field(
+        ...,
+        pattern="^(CONTRATO|ADENDUM|CARTA_COMPROMISO|RESPONSIVA|CONVENIO|PRIVACIDAD|CONDICIONES|ADMINISTRACION|ACTA_ADMINISTRATIVA|BAJA_FINIQUITO|REQUISICION)$",
+    )
     empresa_aplicable: str = Field("AMBAS", pattern="^(NFA|BIO|AMBAS)$")
     esquema_aplicable: str = Field("TODOS", max_length=80)
     contenido_texto: str = Field(..., min_length=10)
@@ -1074,7 +1077,8 @@ async def detalle_solicitud_rh(
                 """
                 SELECT id::text, plantilla_id::text, codigo_plantilla, version_plantilla,
                        titulo_documento, contenido_renderizado, formato_descarga,
-                       sha256_snapshot, emitido_en::text
+                       sha256_snapshot, COALESCE(estatus_firma, 'GENERADO') AS estatus_firma,
+                       fecha_firma::text, observaciones_seguimiento, emitido_en::text
                 FROM documentos_emitidos_rh
                 WHERE solicitud_id = CAST(:sid AS UUID)
                 ORDER BY emitido_en DESC
@@ -3040,3 +3044,378 @@ async def sincronizar_buzon_web_manual(
     )
     await db.commit()
     return res
+
+
+# ============================================================================
+# SEGUIMIENTO DE FIRMAS, REQUISICIONES (F01-F02) Y PRESTAMOS (F15)
+# ============================================================================
+
+
+class ActualizarSeguimientoFirmaIn(BaseModel):
+    estatus_firma: str = Field(..., pattern="^(GENERADO|FIRMADO|DEVUELTO_CERRADO|OBSERVADO)$")
+    fecha_firma: Optional[date] = None
+    observaciones_seguimiento: Optional[str] = None
+
+
+class CrearRequisicionIn(BaseModel):
+    empresa_clave: str = Field("NFA", pattern="^(NFA|BIO)$")
+    area_funcional: str = Field(..., pattern=AREAS_PATTERN)
+    puesto_nombre: str = Field(..., min_length=2, max_length=140)
+    cantidad_vacantes: int = Field(1, ge=1, le=500)
+    circuito_pago: str = Field("IMSS_MERQRY", pattern="^(IMSS_MERQRY|ESPECIAL_CONTABILIDAD)$")
+    esquema_pago: str = Field("DESTAJO", pattern=ESQUEMAS_PATTERN)
+    justificacion: Optional[str] = None
+
+
+class ActualizarEstatusRequisicionIn(BaseModel):
+    estatus: str = Field(
+        ...,
+        pattern="^(PENDIENTE_AUTORIZACION|AUTORIZADA|EN_RECLUTAMIENTO|CUBIERTA|RECHAZADA)$",
+    )
+
+
+class CrearPrestamoIn(BaseModel):
+    relacion_laboral_id: Optional[str] = None
+    trabajador_nombre: str = Field(..., min_length=3, max_length=160)
+    circuito_pago: str = Field("IMSS_MERQRY", pattern="^(IMSS_MERQRY|ESPECIAL_CONTABILIDAD)$")
+    monto_solicitado_mxn: float = Field(..., gt=0, le=200000)
+    plazo_semanas: int = Field(4, ge=1, le=52)
+    motivo: Optional[str] = None
+
+
+class AccionPrestamoIn(BaseModel):
+    accion: str = Field(..., pattern="^(APROBAR|RECHAZAR|ABONAR|LIQUIDAR)$")
+    monto_abono_mxn: Optional[float] = Field(None, gt=0)
+
+
+@rh_router.get("/documentos-emitidos/seguimiento")
+async def listar_seguimiento_firmas_rh(
+    estatus_firma: Optional[str] = Query(None),
+    limit: int = Query(120, ge=1, le=300),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    clauses = ["1=1"]
+    params: Dict[str, Any] = {"lim": limit}
+    if estatus_firma and estatus_firma != "TODOS":
+        clauses.append("COALESCE(d.estatus_firma, 'GENERADO') = :ef")
+        params["ef"] = estatus_firma.strip().upper()
+
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                f"""
+                SELECT
+                    d.id::text, d.codigo_plantilla, d.version_plantilla, d.titulo_documento,
+                    COALESCE(d.estatus_firma, 'GENERADO') AS estatus_firma,
+                    d.fecha_firma::text, d.observaciones_seguimiento, d.emitido_en::text,
+                    s.folio AS folio_solicitud, s.nombre_completo, s.area_interes
+                FROM documentos_emitidos_rh d
+                JOIN solicitudes_empleo s ON s.id = d.solicitud_id
+                WHERE {' AND '.join(clauses)}
+                ORDER BY (COALESCE(d.estatus_firma, 'GENERADO') = 'GENERADO') DESC, d.emitido_en DESC
+                LIMIT :lim
+                """
+            ),
+            params,
+        )
+    ]
+    resumen = (
+        await db.execute(
+            text(
+                """
+                SELECT
+                    COUNT(*) FILTER (WHERE COALESCE(estatus_firma, 'GENERADO') = 'GENERADO') AS pendientes_firma,
+                    COUNT(*) FILTER (WHERE estatus_firma = 'FIRMADO') AS firmados,
+                    COUNT(*) FILTER (WHERE estatus_firma = 'DEVUELTO_CERRADO') AS devueltos_cerrados,
+                    COUNT(*) FILTER (WHERE estatus_firma = 'OBSERVADO') AS observados
+                FROM documentos_emitidos_rh
+                """
+            )
+        )
+    ).mappings().first()
+    return {"resumen": dict(resumen) if resumen else {}, "count": len(rows), "items": rows}
+
+
+@rh_router.patch("/documentos-emitidos/{doc_id}/seguimiento")
+async def actualizar_seguimiento_firma_doc(
+    doc_id: str,
+    data: ActualizarSeguimientoFirmaIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    did = _uuid(doc_id, "doc_id")
+    ffirma = data.fecha_firma or (date.today() if data.estatus_firma in ("FIRMADO", "DEVUELTO_CERRADO") else None)
+    row = (
+        await db.execute(
+            text(
+                """
+                UPDATE documentos_emitidos_rh
+                   SET estatus_firma = CAST(:ef AS VARCHAR),
+                       fecha_firma = COALESCE(:ff, fecha_firma),
+                       observaciones_seguimiento = COALESCE(:obs, observaciones_seguimiento)
+                 WHERE id = CAST(:did AS UUID)
+                RETURNING id::text, codigo_plantilla, estatus_firma, fecha_firma::text, observaciones_seguimiento
+                """
+            ),
+            {"did": did, "ef": data.estatus_firma, "ff": ffirma, "obs": data.observaciones_seguimiento},
+        )
+    ).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Documento emitido no encontrado.")
+    updated = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="SEGUIMIENTO_FIRMA_DOC",
+        tipo_entidad="documentos_emitidos_rh", id_entidad=did, datos_despues=updated,
+    )
+    await db.commit()
+    return updated
+
+
+@rh_router.get("/requisiciones")
+async def listar_requisiciones_rh(
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT
+                    id::text, folio, empresa_clave, area_funcional, puesto_nombre,
+                    cantidad_vacantes, circuito_pago, esquema_pago, justificacion,
+                    solicitante_nombre, estatus, autorizado_por_nombre,
+                    autorizado_en::text, creado_en::text
+                FROM rh_requisiciones_personal
+                ORDER BY (estatus = 'PENDIENTE_AUTORIZACION') DESC, creado_en DESC
+                LIMIT 120
+                """
+            )
+        )
+    ]
+    return {"count": len(rows), "items": rows}
+
+
+@rh_router.post("/requisiciones", status_code=status.HTTP_201_CREATED)
+async def crear_requisicion_rh(
+    data: CrearRequisicionIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    folio = f"REQ-{date.today().strftime('%Y%m%d')}-{uuid.uuid4().hex[:4].upper()}"
+    sol_nom = (actor.nombre_completo or actor.username).strip()
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO rh_requisiciones_personal (
+                    folio, empresa_clave, area_funcional, puesto_nombre, cantidad_vacantes,
+                    circuito_pago, esquema_pago, justificacion, solicitante_nombre, estatus
+                ) VALUES (
+                    :folio, :emp, :area, :puesto, :cant,
+                    :circ, :esq, :just, :sol, 'PENDIENTE_AUTORIZACION'
+                )
+                RETURNING id::text, folio, empresa_clave, area_funcional, puesto_nombre,
+                          cantidad_vacantes, circuito_pago, esquema_pago, estatus, creado_en::text
+                """
+            ),
+            {
+                "folio": folio,
+                "emp": data.empresa_clave,
+                "area": data.area_funcional,
+                "puesto": data.puesto_nombre.strip(),
+                "cant": data.cantidad_vacantes,
+                "circ": data.circuito_pago,
+                "esq": data.esquema_pago,
+                "just": data.justificacion,
+                "sol": sol_nom,
+            },
+        )
+    ).mappings().first()
+    created = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="CREAR_REQUISICION_F01",
+        tipo_entidad="rh_requisiciones_personal", id_entidad=created["id"], datos_despues=created,
+    )
+    await db.commit()
+    return created
+
+
+@rh_router.patch("/requisiciones/{req_id}/estatus")
+async def actualizar_estatus_requisicion(
+    req_id: str,
+    data: ActualizarEstatusRequisicionIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rid = _uuid(req_id, "req_id")
+    aut_nom = (actor.nombre_completo or actor.username).strip()
+    row = (
+        await db.execute(
+            text(
+                """
+                UPDATE rh_requisiciones_personal
+                   SET estatus = CAST(:est AS VARCHAR),
+                       autorizado_por_nombre = CASE WHEN CAST(:est AS VARCHAR) IN ('AUTORIZADA', 'RECHAZADA') THEN :anom ELSE autorizado_por_nombre END,
+                       autorizado_en = CASE WHEN CAST(:est AS VARCHAR) IN ('AUTORIZADA', 'RECHAZADA') THEN NOW() ELSE autorizado_en END
+                 WHERE id = CAST(:rid AS UUID)
+                RETURNING id::text, folio, estatus, autorizado_por_nombre, autorizado_en::text
+                """
+            ),
+            {"rid": rid, "est": data.estatus, "anom": aut_nom},
+        )
+    ).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Requisición no encontrada.")
+    updated = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="ACTUALIZAR_REQUISICION_F02",
+        tipo_entidad="rh_requisiciones_personal", id_entidad=rid, datos_despues=updated,
+    )
+    await db.commit()
+    return updated
+
+
+@rh_router.get("/prestamos")
+async def listar_prestamos_rh(
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT
+                    id::text, folio, relacion_laboral_id::text, trabajador_nombre,
+                    circuito_pago, monto_solicitado_mxn::float, plazo_semanas,
+                    descuento_semanal_mxn::float, saldo_pendiente_mxn::float,
+                    motivo, estatus, autorizado_por_nombre, creado_en::text
+                FROM rh_prestamos_personal
+                ORDER BY (estatus IN ('SOLICITADO', 'APROBADO', 'ACTIVO_DESCONTANDO')) DESC, creado_en DESC
+                LIMIT 150
+                """
+            )
+        )
+    ]
+    saldo_total_activo = round(
+        sum(r["saldo_pendiente_mxn"] for r in rows if r["estatus"] in ("APROBADO", "ACTIVO_DESCONTANDO")),
+        2,
+    )
+    return {
+        "resumen": {
+            "total": len(rows),
+            "pendientes_autorizar": sum(1 for r in rows if r["estatus"] == "SOLICITADO"),
+            "activos_con_saldo": sum(1 for r in rows if r["estatus"] in ("APROBADO", "ACTIVO_DESCONTANDO")),
+            "saldo_total_por_cobrar_mxn": saldo_total_activo,
+        },
+        "items": rows,
+    }
+
+
+@rh_router.post("/prestamos", status_code=status.HTTP_201_CREATED)
+async def crear_prestamo_rh(
+    data: CrearPrestamoIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    folio = f"PRE-{date.today().strftime('%Y%m%d')}-{uuid.uuid4().hex[:4].upper()}"
+    rid = _uuid(data.relacion_laboral_id, "relacion_laboral_id") if data.relacion_laboral_id else None
+    desc_sem = round(data.monto_solicitado_mxn / max(1, data.plazo_semanas), 2)
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO rh_prestamos_personal (
+                    folio, relacion_laboral_id, trabajador_nombre, circuito_pago,
+                    monto_solicitado_mxn, plazo_semanas, descuento_semanal_mxn,
+                    saldo_pendiente_mxn, motivo, estatus
+                ) VALUES (
+                    :folio, CAST(:rid AS UUID), :nom, :circ,
+                    :monto, :plazo, :dsem,
+                    :monto, :mot, 'SOLICITADO'
+                )
+                RETURNING id::text, folio, trabajador_nombre, circuito_pago,
+                          monto_solicitado_mxn::float, plazo_semanas, descuento_semanal_mxn::float,
+                          saldo_pendiente_mxn::float, estatus, creado_en::text
+                """
+            ),
+            {
+                "folio": folio,
+                "rid": rid,
+                "nom": data.trabajador_nombre.strip().upper(),
+                "circ": data.circuito_pago,
+                "monto": data.monto_solicitado_mxn,
+                "plazo": data.plazo_semanas,
+                "dsem": desc_sem,
+                "mot": data.motivo,
+            },
+        )
+    ).mappings().first()
+    created = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion="SOLICITAR_PRESTAMO_F15",
+        tipo_entidad="rh_prestamos_personal", id_entidad=created["id"], datos_despues=created,
+    )
+    await db.commit()
+    return created
+
+
+@rh_router.patch("/prestamos/{prestamo_id}/accion")
+async def ejecutar_accion_prestamo_rh(
+    prestamo_id: str,
+    data: AccionPrestamoIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    pid = _uuid(prestamo_id, "prestamo_id")
+    cur = (
+        await db.execute(
+            text("SELECT * FROM rh_prestamos_personal WHERE id = CAST(:pid AS UUID) FOR UPDATE"),
+            {"pid": pid},
+        )
+    ).mappings().first()
+    if not cur:
+        raise HTTPException(status_code=404, detail="Préstamo no encontrado.")
+
+    saldo = float(cur["saldo_pendiente_mxn"])
+    estatus_nuevo = cur["estatus"]
+    aut_nom = (actor.nombre_completo or actor.username).strip()
+
+    if data.accion == "APROBAR":
+        estatus_nuevo = "ACTIVO_DESCONTANDO"
+    elif data.accion == "RECHAZAR":
+        estatus_nuevo = "RECHAZADO"
+        saldo = 0.0
+    elif data.accion == "ABONAR":
+        abono = data.monto_abono_mxn or float(cur["descuento_semanal_mxn"])
+        saldo = round(max(0.0, saldo - abono), 2)
+        estatus_nuevo = "LIQUIDADO" if saldo <= 0.01 else "ACTIVO_DESCONTANDO"
+    elif data.accion == "LIQUIDAR":
+        saldo = 0.0
+        estatus_nuevo = "LIQUIDADO"
+
+    row = (
+        await db.execute(
+            text(
+                """
+                UPDATE rh_prestamos_personal
+                   SET estatus = CAST(:est AS VARCHAR),
+                       saldo_pendiente_mxn = :saldo,
+                       autorizado_por_nombre = COALESCE(autorizado_por_nombre, :anom)
+                 WHERE id = CAST(:pid AS UUID)
+                RETURNING id::text, folio, estatus, saldo_pendiente_mxn::float, autorizado_por_nombre
+                """
+            ),
+            {"pid": pid, "est": estatus_nuevo, "saldo": saldo, "anom": aut_nom},
+        )
+    ).mappings().first()
+    updated = dict(row)
+    await registrar_auditoria(
+        db, actor, modulo="rh_reclutamiento", accion=f"PRESTAMO_{data.accion}",
+        tipo_entidad="rh_prestamos_personal", id_entidad=pid, datos_despues=updated,
+    )
+    await db.commit()
+    return updated
