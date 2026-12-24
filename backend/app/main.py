@@ -42,6 +42,7 @@ from app.modules.rh_industrias.router import router as rh_industrias_router
 from app.modules.rh_integral.router import router as rh_integral_router
 from app.modules.rh_psicometria.router import router as rh_psicometria_router
 from app.modules.rh_reclutamiento.router import public_router as rh_public_router, rh_router
+from app.modules.rh_reclutamiento.planeacion_cosecha_router import router as planeacion_cosecha_router
 from app.modules.sync_offline.router import router as sync_router
 from app.modules.trasplante_recepcion.router import router as trasplante_router
 from app.services.pagos_service import MotorPagosCampo
@@ -90,6 +91,7 @@ app.include_router(finanzas_router)
 app.include_router(config_operativa_router)
 app.include_router(rh_public_router)
 app.include_router(rh_router)
+app.include_router(planeacion_cosecha_router)
 app.include_router(empaque_router)
 app.include_router(agronomia_router)
 app.include_router(liquidaciones_router)

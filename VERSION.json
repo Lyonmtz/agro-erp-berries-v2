@@ -1,8 +1,14 @@
 {
-  "erp_version": "2.4.0",
-  "web_version": "v2.4.0",
+  "erp_version": "2.5.0",
+  "web_version": "v2.5.0",
   "release_date": "2026-12-24",
   "changelog": [
+    {
+      "version": "2.5.0",
+      "web_version": "v2.5.0",
+      "date": "2026-12-24",
+      "summary": "Planeacion Semanal Configurable de Cosecha y Personal por Cultivo (Frambuesa, Arandano y Fresa, migracion 0039): curvas precargadas reales Frambuesa 2026-2027 (135,688 cajas) y Arandano (32,526 cajas), Fresa lista para captura o subida directa de Excel (.xlsx), parametros editables por cultivo, overrides manuales por semana (Staff cierre Sem 18-19), consolidado del rancho vs 160 camas Villas y personal activo, alertas de contratacion anticipada, generacion 1-clic de Requisiciones F01 y cobertura de stock de Empaque."
+    },
     {
       "version": "2.4.0",
       "web_version": "v2.4.0",

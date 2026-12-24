@@ -146,6 +146,30 @@ async def test_fase5_seeds_puestos_baterias_y_plantillas_downloads(
     assert r_pre_liq.json()["estatus"] == "LIQUIDADO"
     assert r_pre_liq.json()["saldo_pendiente_mxn"] == 0.0
 
+    # 5) Planeacion semanal de cosecha por cultivo v2.5.0 (Frambuesa, Arandano, Fresa)
+    r_plan = await async_client.get("/api/v1/rh/planeacion-cosecha/tablero", headers=headers)
+    assert r_plan.status_code == 200, r_plan.text
+    plan = r_plan.json()
+    assert set(plan["por_cultivo"].keys()) == {"FRAMB", "ARAND", "FRESA"}
+    assert plan["por_cultivo"]["FRAMB"]["totales"]["cajas_totales"] > 130000
+    assert plan["por_cultivo"]["ARAND"]["totales"]["cajas_totales"] > 32000
+    assert plan["resumen_rancho"]["pico_rancho_personal"] > 200
+
+    # Generar requisiciones F01 directo desde Semana 12 de Frambuesa
+    r_f01 = await async_client.post(
+        "/api/v1/rh/planeacion-cosecha/generar-requisiciones",
+        headers=headers,
+        json={
+            "ciclo_clave": "2026-2027",
+            "cultivo_clave": "FRAMB",
+            "semana_objetivo": 12,
+            "empresa_clave": "NFA",
+            "circuito_pago": "IMSS_MERQRY",
+        },
+    )
+    assert r_f01.status_code == 201, r_f01.text
+    assert r_f01.json()["total"] == 3
+
 
 @pytest.mark.asyncio
 async def test_fase5_flujo_publico_qr_origen_y_metricas_canales(

@@ -40,6 +40,7 @@ import { RhPerfilesPuestoPanel } from "./RhPerfilesPuestoPanel";
 import { RhPsicometriaPanel } from "./RhPsicometriaPanel";
 import { RhQrLinkGenerator } from "./RhQrLinkGenerator";
 import { RhBancoVipVillas2027Panel } from "./RhBancoVipVillas2027Panel";
+import { RhPlaneacionCosechaPanel } from "./RhPlaneacionCosechaPanel";
 import { RhRankingCosechadores2026Panel } from "./RhRankingCosechadores2026Panel";
 import { RhSeguimientoOperativoPanel } from "./RhSeguimientoOperativoPanel";
 import { RhVacacionesSaldosPanel } from "./RhVacacionesSaldosPanel";
@@ -161,7 +162,7 @@ interface PlantillaRh {
   fuente_documento: string | null;
 }
 
-type SubView = "pipeline" | "vip2027" | "ranking2026" | "vacaciones" | "importar" | "psicometria" | "entrevistas" | "perfiles" | "personal" | "capacitacion" | "presupuestos" | "plantillas" | "seguimiento";
+type SubView = "pipeline" | "vip2027" | "planeacion" | "ranking2026" | "vacaciones" | "importar" | "psicometria" | "entrevistas" | "perfiles" | "personal" | "capacitacion" | "presupuestos" | "plantillas" | "seguimiento";
 
 type RhGroupId = "reclutamiento" | "cosecha2027" | "personal" | "formatos";
 
@@ -184,6 +185,7 @@ const RH_GROUPS: Array<{
     id: "cosecha2027",
     label: "2. Cosecha 2027 y Villas",
     subTabs: [
+      { id: "planeacion", label: "Planeación por Cultivo (3 Berries)" },
       { id: "vip2027", label: "Banco VIP 2027 & Villas (160)" },
       { id: "ranking2026", label: "Ranking Cosechadores 2026" },
     ],
@@ -288,6 +290,7 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
       ([
         "pipeline",
         "vip2027",
+        "planeacion",
         "ranking2026",
         "vacaciones",
         "importar",
@@ -1139,6 +1142,11 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
         <PersonalTabuladorPanel session={session} scope="personal_1a1" />
       ) : subView === "vip2027" ? (
         <RhBancoVipVillas2027Panel session={session} />
+      ) : subView === "planeacion" ? (
+        <RhPlaneacionCosechaPanel
+          session={session}
+          onGoToRequisiciones={() => setSubView("seguimiento")}
+        />
       ) : subView === "ranking2026" ? (
         <RhRankingCosechadores2026Panel
           session={session}
