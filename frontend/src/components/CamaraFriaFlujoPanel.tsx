@@ -185,6 +185,13 @@ export const CamaraFriaFlujoPanel: React.FC<Props> = ({
     void loadAll();
   }, [loadAll]);
 
+  const filteredLotesCultivo = (catalogs?.lotes ?? []).filter((l) => {
+    const raw = `${l.codigo_lote} ${l.cultivo}`.toUpperCase();
+    if (cultivo === "ARAND") return raw.includes("ARAND");
+    if (cultivo === "FRESA") return raw.includes("FRESA");
+    return raw.includes("FRAMB");
+  });
+
   const handleEntregar = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr(null);
@@ -205,7 +212,7 @@ export const CamaraFriaFlujoPanel: React.FC<Props> = ({
           cultivo_codigo: cultivo,
           camioneta: camioneta.trim(),
           chofer_nombre: chofer.trim(),
-          cajas_exp_enviadas: cultivo === "ARAND" ? 0 : expEnv,
+          cajas_exp_enviadas: cultivo === "ARAND" ? (showNacMerma ? expEnv : 0) : expEnv,
           cajas_nac_enviadas: cultivo === "ARAND" ? 0 : nacEnv,
           cajas_merma_enviadas: cultivo === "ARAND" ? 0 : mermaEnv,
           cubetas_enviadas: cultivo === "ARAND" ? cubEnv : 0,
@@ -441,7 +448,13 @@ export const CamaraFriaFlujoPanel: React.FC<Props> = ({
                 <button
                   key={c}
                   type="button"
-                  onClick={() => setCultivo(c)}
+                  onClick={() => {
+                    setCultivo(c);
+                    setLoteId("");
+                    setShowNacMerma(false);
+                    if (c === "ARAND") setExpEnv(0);
+                    else if (expEnv === 0) setExpEnv(20);
+                  }}
                   className={`min-h-[48px] rounded-xl font-black text-sm border-2 touch-manipulation ${
                     cultivo === c
                       ? "bg-emerald-800 text-white border-emerald-950"
@@ -505,8 +518,8 @@ export const CamaraFriaFlujoPanel: React.FC<Props> = ({
                 onChange={(e) => setLoteId(e.target.value)}
                 className="w-full min-h-[44px] rounded-xl border-2 border-slate-300 px-3 text-sm font-bold bg-white"
               >
-                <option value="">Varios / General</option>
-                {(catalogs?.lotes ?? []).map((l) => (
+                <option value="">Varios / General ({CULTIVO_LABEL[cultivo]})</option>
+                {filteredLotesCultivo.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.codigo_lote} · {l.cultivo}
                   </option>
@@ -517,46 +530,71 @@ export const CamaraFriaFlujoPanel: React.FC<Props> = ({
 
           {/* Cantidades táctiles grandes */}
           {cultivo === "ARAND" ? (
-            <div className="rounded-2xl border-2 border-blue-400 bg-blue-50/70 p-4 space-y-2">
-              <div className="text-xs font-extrabold uppercase text-blue-950">
-                4. ¿Cuántas cubetas de Arándano subes a la camioneta?
-              </div>
-              <div className="flex items-center gap-2 max-w-md">
-                <button
-                  type="button"
-                  onClick={() => setCubEnv((v) => Math.max(0, v - 1))}
-                  className="min-w-[52px] min-h-[52px] rounded-xl bg-white border-2 border-slate-300 flex items-center justify-center font-black"
-                >
-                  <Minus className="w-5 h-5" />
-                </button>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.5"
-                  value={cubEnv}
-                  onChange={(e) => setCubEnv(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full min-h-[52px] rounded-xl border-2 border-slate-300 bg-white text-center text-2xl font-black"
-                />
-                <button
-                  type="button"
-                  onClick={() => setCubEnv((v) => v + 1)}
-                  className="min-w-[52px] min-h-[52px] rounded-xl bg-slate-900 text-white flex items-center justify-center font-black"
-                >
-                  <Plus className="w-5 h-5" />
-                </button>
-              </div>
-              <div className="flex gap-2">
-                {[5, 10, 20].map((inc) => (
+            <div className="space-y-3">
+              <div className="rounded-2xl border-2 border-blue-400 bg-blue-50/70 p-4 space-y-2">
+                <div className="text-xs font-extrabold uppercase text-blue-950">
+                  4. ¿Cuántas cubetas de Arándano subes a la camioneta?
+                </div>
+                <div className="flex items-center gap-2 max-w-md">
                   <button
-                    key={inc}
                     type="button"
-                    onClick={() => setCubEnv((v) => v + inc)}
-                    className="min-h-[40px] px-4 rounded-xl bg-white border border-blue-300 font-black text-sm"
+                    onClick={() => setCubEnv((v) => Math.max(0, v - 1))}
+                    className="min-w-[52px] min-h-[52px] rounded-xl bg-white border-2 border-slate-300 flex items-center justify-center font-black"
                   >
-                    +{inc}
+                    <Minus className="w-5 h-5" />
                   </button>
-                ))}
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    value={cubEnv}
+                    onChange={(e) => setCubEnv(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-full min-h-[52px] rounded-xl border-2 border-slate-300 bg-white text-center text-2xl font-black"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCubEnv((v) => v + 1)}
+                    className="min-w-[52px] min-h-[52px] rounded-xl bg-slate-900 text-white flex items-center justify-center font-black"
+                  >
+                    <Plus className="w-5 h-5" />
+                  </button>
+                </div>
+                <div className="flex gap-2">
+                  {[5, 10, 20].map((inc) => (
+                    <button
+                      key={inc}
+                      type="button"
+                      onClick={() => setCubEnv((v) => v + inc)}
+                      className="min-h-[40px] px-4 rounded-xl bg-white border border-blue-300 font-black text-sm"
+                    >
+                      +{inc}
+                    </button>
+                  ))}
+                </div>
               </div>
+              <button
+                type="button"
+                onClick={() => setShowNacMerma((v) => !v)}
+                className="min-h-[40px] px-3.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-extrabold text-slate-800"
+              >
+                {showNacMerma
+                  ? "▲ Ocultar cajas empacadas de Arándano"
+                  : `▼ ¿También entregas cajas ya empacadas de Arándano?${expEnv > 0 ? ` (${expEnv} cjs)` : ""}`}
+              </button>
+              {showNacMerma && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2 max-w-md">
+                  <span className="text-xs font-extrabold text-emerald-950">
+                    Cajas Exportación de Arándano
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={expEnv}
+                    onChange={(e) => setExpEnv(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-24 min-h-[42px] rounded-lg border border-emerald-300 bg-white text-center text-lg font-black"
+                  />
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
@@ -895,16 +933,81 @@ export const CamaraFriaFlujoPanel: React.FC<Props> = ({
       {/* PASO 3: ALMACÉN CÁMARA FRÍA EN VIVO Y SALIDAS */}
       {tab === "almacen" && (
         <div className="space-y-4">
-          {/* KPIs de Existencia Exacta */}
+          {/* 3 Tarjetas Independientes por Cultivo + Total del Rancho */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {(
+              [
+                {
+                  code: "FRAMB",
+                  title: "Frambuesa",
+                  tone: "border-rose-300 bg-rose-50/70 text-rose-950",
+                  badge: "bg-rose-700 text-white",
+                },
+                {
+                  code: "FRESA",
+                  title: "Fresa",
+                  tone: "border-red-300 bg-red-50/70 text-red-950",
+                  badge: "bg-red-700 text-white",
+                },
+                {
+                  code: "ARAND",
+                  title: "Arándano",
+                  tone: "border-indigo-300 bg-indigo-50/70 text-indigo-950",
+                  badge: "bg-indigo-700 text-white",
+                },
+              ] as const
+            ).map((crop) => {
+              const rowsCrop = saldos.filter((s) => s.cultivo_codigo === crop.code);
+              const exp = rowsCrop.find((s) => s.calidad === "EXPORTACION")?.existencia_actual ?? 0;
+              const nac = rowsCrop.find((s) => s.calidad === "NACIONAL")?.existencia_actual ?? 0;
+              const mer = rowsCrop.find((s) => s.calidad === "MERMA")?.existencia_actual ?? 0;
+              const cub = rowsCrop.find((s) => s.calidad === "CUBETAS")?.existencia_actual ?? 0;
+              const totalCajasCrop = exp + nac + mer;
+              return (
+                <button
+                  key={crop.code}
+                  type="button"
+                  onClick={() => {
+                    setSalCultivo(crop.code);
+                    setSalCalidad(crop.code === "ARAND" && exp === 0 ? "CUBETAS" : "EXPORTACION");
+                  }}
+                  className={`text-left rounded-2xl p-3.5 border-2 shadow-sm transition hover:shadow-md ${crop.tone} ${
+                    salCultivo === crop.code ? "ring-2 ring-slate-900" : ""
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black uppercase">{crop.title}</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${crop.badge}`}>
+                      {crop.code === "ARAND"
+                        ? `${cub} cubetas · ${totalCajasCrop} cjs`
+                        : `${totalCajasCrop} cajas`}
+                    </span>
+                  </div>
+                  <div className="text-2xl font-black mt-1">
+                    {crop.code === "ARAND"
+                      ? `${cub.toLocaleString("es-MX")} cub.`
+                      : `${exp.toLocaleString("es-MX")} Exp.`}
+                  </div>
+                  <div className="text-[11px] opacity-80 mt-0.5">
+                    {crop.code === "ARAND"
+                      ? `Empacadas Exp: ${exp} cjs`
+                      : `Nacional: ${nac} · Merma: ${mer}`}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* KPIs Consolidados del Rancho */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div className="bg-indigo-50 rounded-2xl p-3.5 border-2 border-indigo-300 shadow-sm">
-              <div className="text-[11px] font-bold text-indigo-800 uppercase">
-                Cajas Hoy en Cámara Fría
+            <div className="bg-slate-900 text-white rounded-2xl p-3.5 border border-slate-800 shadow-sm">
+              <div className="text-[11px] font-bold text-slate-300 uppercase">
+                Total Rancho en Frío
               </div>
-              <div className="text-3xl font-black text-indigo-950">
-                {invResumen.total_en_camara_cajas.toLocaleString("es-MX")}
+              <div className="text-3xl font-black">
+                {invResumen.total_en_camara_cajas.toLocaleString("es-MX")} cjs
               </div>
-              <div className="text-[11px] text-indigo-700">Existencia exacta disponible</div>
+              <div className="text-[11px] text-slate-300">Suma de los 3 cultivos</div>
             </div>
             <div className="bg-sky-50 rounded-2xl p-3.5 border border-sky-200 shadow-sm">
               <div className="text-[11px] font-bold text-sky-800 uppercase">
