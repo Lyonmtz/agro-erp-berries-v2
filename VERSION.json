@@ -1,8 +1,14 @@
 {
-  "erp_version": "2.1.5",
-  "web_version": "v2.1.5",
+  "erp_version": "2.1.6",
+  "web_version": "v2.1.6",
   "release_date": "2026-12-24",
   "changelog": [
+    {
+      "version": "2.1.6",
+      "web_version": "v2.1.6",
+      "date": "2026-12-24",
+      "summary": "Pulido UX/UI Bloque 5 (Tablet de Campo super intuitiva): cero jerga tecnica en avisos y botones, captura rapida enfocada en Exportacion/Cubetas con Nacional/Merma/Folio desplegables, botones de cierre movidos al pie para evitar toques accidentales y boton principal con nombre del trabajador."
+    },
     {
       "version": "2.1.5",
       "web_version": "v2.1.5",

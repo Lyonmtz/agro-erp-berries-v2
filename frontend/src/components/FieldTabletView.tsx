@@ -98,6 +98,7 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
   const [syncingSnap, setSyncingSnap] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [confirmCierre, setConfirmCierre] = useState(false);
+  const [showExtrasCosecha, setShowExtrasCosecha] = useState(false);
   const [sunMode, setSunMode] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [sessionLogs, setSessionLogs] = useState<SessionCaptureLog[]>([]);
@@ -178,7 +179,7 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
   const [cultivoChipFilter, setCultivoChipFilter] = useState<"TODOS" | "FRAMB" | "FRESA" | "ARAND">("TODOS");
   const [loteId, setLoteId] = useState<number>(catalogs?.lotes[0]?.id ?? 1);
   const [cajasExp, setCajasExp] = useState<number>(10);
-  const [cajasNac, setCajasNac] = useState<number>(1);
+  const [cajasNac, setCajasNac] = useState<number>(0);
   const [cajasMerma, setCajasMerma] = useState<number>(0);
   const [clamsSueltos, setClamsSueltos] = useState<number>(0);
   const [clamsPorCaja, setClamsPorCaja] = useState<number>(12);
@@ -362,19 +363,21 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
         if (soundEnabled) playFeedbackTone("ok");
         setFeedback({
           kind: "ok",
-          text: `Confirmado en servidor (${finalCmd.client_command_id.slice(0, 8)}…) — ${label}`,
+          text: `¡Listo! Guardado correctamente — ${label}`,
         });
+        setWorkerSearch("");
       } else if (finalCmd.status === "QUEUED" || finalCmd.status === "RETRY_WAIT") {
         if (soundEnabled) playFeedbackTone("warn");
         setFeedback({
           kind: "warn",
-          text: `Guardado en IndexedDB Offline (${finalCmd.client_command_id.slice(0, 8)}…). Se sincronizará automáticamente al recuperar señal.`,
+          text: `Guardado en la tablet (sin señal). Se enviará solo cuando vuelva el internet — ${label}`,
         });
+        setWorkerSearch("");
       } else {
         if (soundEnabled) playFeedbackTone("err");
         setFeedback({
           kind: "err",
-          text: `Rechazado (${finalCmd.status}): ${finalCmd.last_error}`,
+          text: `No se pudo guardar: ${finalCmd.last_error}`,
         });
       }
     } finally {
@@ -389,7 +392,7 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
       if (soundEnabled) playFeedbackTone("err");
       setFeedback({
         kind: "err",
-        text: "Snapshot DailyEligibleWorker vencido (TTL 12h). Sincronice antes de capturar.",
+        text: "La lista del día venció. Toca 'Actualizar Lista' arriba antes de capturar.",
       });
       return;
     }
@@ -708,22 +711,22 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
           <Clock className="w-5 h-5 mt-0.5 shrink-0" />
           <div className="text-xs space-y-0.5">
             <div className="font-extrabold text-sm">
-              Tablet Campo · {snapshot?.workers.length ?? 0} elegibles
+              Tablet de Campo · {snapshot?.workers.length ?? 0} personas listas hoy
               {sessionLogs.length > 0 && (
                 <span className="ml-2 px-2 py-0.5 rounded-full bg-emerald-800 text-white text-[11px]">
-                  Sesión: {sessionLogs.length} capturas · {sessionTotalCajas} cajas
+                  Hoy: {sessionLogs.length} capturas · {sessionTotalCajas} cajas
                 </span>
               )}
             </div>
             <div>
               {snapshot ? (
                 <>
-                  Fecha: <strong>{snapshot.fecha}</strong> · Vence:{" "}
+                  Día: <strong>{snapshot.fecha}</strong> · Lista vigente hasta:{" "}
                   <strong>{new Date(snapshot.expires_at).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}</strong>{" "}
-                  {snapshotExpired && <span className="font-black text-rose-700">(VENCIDO)</span>}
+                  {snapshotExpired && <span className="font-black text-rose-700">(VENCIDA — TOCA ACTUALIZAR)</span>}
                 </>
               ) : (
-                "Descargue el snapshot antes de entrar al invernadero."
+                "Toca 'Actualizar Lista' antes de entrar al invernadero."
               )}
             </div>
           </div>
@@ -754,7 +757,7 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
             className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-emerald-800 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold shadow-sm touch-manipulation"
           >
             <RefreshCw className={`w-4 h-4 ${syncingSnap ? "animate-spin" : ""}`} />
-            Sincronizar
+            Actualizar Lista
           </button>
         </div>
       </div>
@@ -935,7 +938,7 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
                   >
                     <div className="font-mono font-black text-xs">{l.codigo_lote}</div>
                     <div className="text-[11px] truncate opacity-90">{l.cultivo} · {l.variedad}</div>
-                    {blocked && <div className="text-[10px] font-black uppercase">PHI BLOQUEADO</div>}
+                    {blocked && <div className="text-[10px] font-black uppercase">NO CORTAR</div>}
                   </button>
                 );
               })}
@@ -943,7 +946,7 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
             {loteBloqueadoPhi && activeLote && (
               <div className="p-3 rounded-xl bg-rose-100 border-2 border-rose-500 text-rose-950 text-xs font-black flex items-center gap-2">
                 <AlertTriangle className="w-5 h-5 shrink-0" />
-                BLOQUEO FITOSANITARIO (PHI): {activeLote.codigo_lote} ({activeLote.estatus_fitosanitario})
+                NO SE PUEDE CORTAR EN {activeLote.codigo_lote}: aplicación reciente ({activeLote.estatus_fitosanitario})
               </div>
             )}
           </div>
@@ -1026,53 +1029,48 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
                 className="min-h-[42px] text-xs px-3 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold touch-manipulation"
                 title="Poner todos los contadores en cero"
               >
-                Limpiar a 0
-              </button>
-              <button
-                type="button"
-                onClick={handleRegistrarSobranteModulo}
-                disabled={submitting}
-                className="min-h-[42px] text-xs px-3 rounded-xl border-2 border-indigo-400 bg-indigo-50 hover:bg-indigo-100 text-indigo-950 font-extrabold touch-manipulation"
-                title="Registrar cajas armadas con clams sueltos/sobrantes de línea en la cuenta del sistema SOBRANTE_MODULO"
-              >
-                + SOBRANTE_MODULO
-              </button>
-              <button
-                type="button"
-                onClick={handleCierreTecnicoUnidad}
-                className={`min-h-[42px] text-xs px-3.5 rounded-xl border-2 font-extrabold touch-manipulation ${
-                  confirmCierre
-                    ? "bg-rose-700 text-white border-rose-900 animate-pulse"
-                    : "border-amber-500 bg-amber-50 hover:bg-amber-100 text-amber-950"
-                }`}
-              >
-                {confirmCierre ? "¿Confirmar Cierre Técnico? Toca otra vez" : "Ejecutar Cierre Técnico Unidad"}
+                Poner en 0
               </button>
             </div>
           </div>
 
-          {/* MODO FRAMBUESA: Cajas completas + Clams sueltos + Nacional + Merma */}
+          {/* MODO FRAMBUESA: Al frente solo Exportación y Clams; Nacional/Merma desplegables */}
           {activeCultivoModo === "FRAMB" && (
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-              <TouchStepper label="Cajas Exportación" value={cajasExp} onChange={setCajasExp} accent="emerald" />
-              <TouchStepper
-                label="Clams Sueltos (0-11)"
-                value={clamsSueltos}
-                onChange={setClamsSueltos}
-                accent="slate"
-                increments={[1, 3, 6]}
-              />
-              <TouchStepper label="Cajas Nacional" value={cajasNac} onChange={setCajasNac} accent="blue" increments={[1, 2, 5]} />
-              <TouchStepper label="Merma / Rezaga" value={cajasMerma} onChange={setCajasMerma} accent="rose" increments={[1, 2, 5]} />
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <TouchStepper label="Cajas Exportación" value={cajasExp} onChange={setCajasExp} accent="emerald" />
+                <TouchStepper
+                  label="Clams Sueltos (0–11)"
+                  value={clamsSueltos}
+                  onChange={setClamsSueltos}
+                  accent="slate"
+                  increments={[1, 3, 6]}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowExtrasCosecha((v) => !v)}
+                className="min-h-[42px] px-3.5 rounded-xl border-2 border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-extrabold touch-manipulation"
+              >
+                {showExtrasCosecha
+                  ? "▲ Ocultar Nacional, Merma y Folio"
+                  : `▼ ¿Hubo Nacional o Merma?${cajasNac + cajasMerma > 0 ? ` (${cajasNac} Nac · ${cajasMerma} Merma)` : " (Toca aquí)"}`}
+              </button>
+              {showExtrasCosecha && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <TouchStepper label="Cajas Nacional" value={cajasNac} onChange={setCajasNac} accent="blue" increments={[1, 2, 5]} />
+                  <TouchStepper label="Merma / Rezaga" value={cajasMerma} onChange={setCajasMerma} accent="rose" increments={[1, 2, 5]} />
+                </div>
+              )}
             </div>
           )}
 
-          {/* MODO FRESA: Presentación 1 lb (8x1) o 2 lb (4x2), Cajas + Clams sueltos + Nacional + Merma */}
+          {/* MODO FRESA: Presentación 1 lb (8x1) o 2 lb (4x2), Cajas + Clams al frente, Nacional/Merma desplegables */}
           {activeCultivoModo === "FRESA" && (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2 text-xs text-rose-950">
                 <span className="font-bold">
-                  Fresa (Jornal o Destajo) — selecciona presentación de caja:
+                  Elige el tamaño de caja de Fresa:
                 </span>
                 <div className="flex items-center gap-1.5">
                   {[
@@ -1083,7 +1081,7 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
                       key={opt.n}
                       type="button"
                       onClick={() => setClamsPorCaja(opt.n)}
-                      className={`px-3 py-1 rounded-lg font-black border ${
+                      className={`min-h-[38px] px-3 py-1 rounded-lg font-black border touch-manipulation ${
                         clamsPorCaja === opt.n
                           ? "bg-rose-700 text-white border-rose-900"
                           : "bg-white text-rose-900 border-rose-300"
@@ -1094,7 +1092,7 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
                   ))}
                 </div>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <TouchStepper
                   label={clamsPorCaja === 4 ? "Cajas 2 lb (4×2)" : "Cajas 1 lb (8×1)"}
                   value={cajasExp}
@@ -1108,9 +1106,22 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
                   accent="slate"
                   increments={clamsPorCaja === 4 ? [1, 2, 4] : [1, 4, 8]}
                 />
-                <TouchStepper label="Cajas Nacional" value={cajasNac} onChange={setCajasNac} accent="blue" increments={[1, 2, 5]} />
-                <TouchStepper label="Merma / Rezaga" value={cajasMerma} onChange={setCajasMerma} accent="rose" increments={[1, 2, 5]} />
               </div>
+              <button
+                type="button"
+                onClick={() => setShowExtrasCosecha((v) => !v)}
+                className="min-h-[42px] px-3.5 rounded-xl border-2 border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-extrabold touch-manipulation"
+              >
+                {showExtrasCosecha
+                  ? "▲ Ocultar Nacional, Merma y Folio"
+                  : `▼ ¿Hubo Nacional o Merma?${cajasNac + cajasMerma > 0 ? ` (${cajasNac} Nac · ${cajasMerma} Merma)` : " (Toca aquí)"}`}
+              </button>
+              {showExtrasCosecha && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <TouchStepper label="Cajas Nacional" value={cajasNac} onChange={setCajasNac} accent="blue" increments={[1, 2, 5]} />
+                  <TouchStepper label="Merma / Rezaga" value={cajasMerma} onChange={setCajasMerma} accent="rose" increments={[1, 2, 5]} />
+                </div>
+              )}
             </div>
           )}
 
@@ -1172,10 +1183,10 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
             </div>
           )}
 
-          <div className="grid sm:grid-cols-2 gap-3 items-center">
+          {showExtrasCosecha && (
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">
-                Folio Trazabilidad (autogenerado)
+                Folio de caja (se genera solo, no necesitas cambiarlo)
               </label>
               <input
                 type="text"
@@ -1185,49 +1196,84 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
                 className="w-full min-h-[44px] rounded-xl border-2 border-slate-300 px-3 text-sm font-mono font-bold"
               />
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100 rounded-xl px-4 py-3 text-sm border border-slate-300">
-              {activeCultivoModo === "ARAND" ? (
-                <span>
-                  Total: <strong className="text-lg">{cubetasCantidad} cubetas</strong> · Lado{" "}
-                  <strong className="text-indigo-800">{ladoModulo}</strong>
-                </span>
-              ) : activeCultivoModo === "FRESA" ? (
-                <span>
-                  Total: <strong className="text-lg">{clamsSueltos} clams</strong> (
-                  <strong>{(clamsSueltos / Math.max(1, clamsPorCaja)).toFixed(2)} cjs eq.</strong>)
-                </span>
-              ) : (
-                <span>
-                  Total: <strong className="text-lg">{totalCajas} cajas</strong>
-                  {clamsSueltos > 0 && <strong className="text-emerald-800"> + {clamsSueltos} clams</strong>} · Merma:{" "}
-                  <strong className={pctMerma > 7 ? "text-rose-700" : "text-emerald-800"}>
-                    {pctMerma.toFixed(1)}%
-                  </strong>
-                </span>
-              )}
-              {pctMerma > 7 && activeCultivoModo !== "ARAND" && (
-                <span className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-xs font-black">
-                  MERMA &gt; 7%
-                </span>
-              )}
-            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100 rounded-xl px-4 py-3 text-sm border border-slate-300">
+            {activeCultivoModo === "ARAND" ? (
+              <span>
+                Resumen: <strong className="text-lg">{cubetasCantidad} cubetas</strong> · Lado{" "}
+                <strong className="text-indigo-800">{ladoModulo}</strong>
+              </span>
+            ) : activeCultivoModo === "FRESA" ? (
+              <span>
+                Resumen: <strong className="text-lg">{cajasExp} cajas</strong>
+                {clamsSueltos > 0 && <strong className="text-emerald-800"> + {clamsSueltos} clams</strong>}
+              </span>
+            ) : (
+              <span>
+                Resumen: <strong className="text-lg">{totalCajas} cajas</strong>
+                {clamsSueltos > 0 && <strong className="text-emerald-800"> + {clamsSueltos} clams</strong>}
+                {cajasMerma > 0 && (
+                  <>
+                    {" · "}Merma:{" "}
+                    <strong className={pctMerma > 7 ? "text-rose-700" : "text-emerald-800"}>
+                      {pctMerma.toFixed(1)}%
+                    </strong>
+                  </>
+                )}
+              </span>
+            )}
+            {pctMerma > 7 && activeCultivoModo !== "ARAND" && (
+              <span className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-xs font-black">
+                MERMA ALTA (&gt; 7%)
+              </span>
+            )}
           </div>
 
           <button
             type="submit"
             disabled={submitting || loteBloqueadoPhi}
-            className="w-full min-h-[58px] bg-emerald-800 hover:bg-emerald-700 disabled:bg-slate-400 text-white rounded-2xl font-black text-base shadow-md active:scale-[0.99] transition touch-manipulation"
+            className="w-full min-h-[64px] bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-400 text-white rounded-2xl font-black text-base sm:text-lg shadow-md active:scale-[0.99] transition touch-manipulation"
           >
             {submitting
-              ? "Guardando captura..."
+              ? "Guardando..."
               : loteBloqueadoPhi
-              ? "CAPTURA BLOQUEADA POR INTERVALO PHI"
+              ? "NO SE PUEDE CORTAR EN ESTE LOTE (APLICACIÓN RECIENTE)"
               : activeCultivoModo === "ARAND"
-              ? `FIRMAR CON NIP Y GUARDAR ${cubetasCantidad} CUBETAS (${ladoModulo}) · ${activeWorker?.numero_empleado ?? "TRABAJADOR"}`
+              ? `GUARDAR ${cubetasCantidad} CUBETAS · ${activeWorker?.nombre_operativo.split(" ")[0] ?? "TRABAJADOR"} (Firma NIP)`
               : activeCultivoModo === "FRESA"
-              ? `FIRMAR CON NIP Y GUARDAR ${clamsSueltos} CLAMS · ${activeWorker?.numero_empleado ?? "TRABAJADOR"}`
-              : `FIRMAR CON NIP Y GUARDAR ${totalCajas} CAJAS${clamsSueltos > 0 ? ` + ${clamsSueltos} CLAMS` : ""} · ${activeWorker?.numero_empleado ?? "TRABAJADOR"}`}
+              ? `GUARDAR ${cajasExp} CAJAS${clamsSueltos > 0 ? ` + ${clamsSueltos} CLAMS` : ""} · ${activeWorker?.nombre_operativo.split(" ")[0] ?? "TRABAJADOR"} (Firma NIP)`
+              : `GUARDAR ${totalCajas} CAJAS${clamsSueltos > 0 ? ` + ${clamsSueltos} CLAMS` : ""} · ${activeWorker?.nombre_operativo.split(" ")[0] ?? "TRABAJADOR"} (Firma NIP)`}
           </button>
+
+          {/* Opciones de cierre separadas abajo para evitar toques accidentales */}
+          <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-slate-500">
+              Opciones de fin de turno / módulo:
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleRegistrarSobranteModulo}
+                disabled={submitting}
+                className="min-h-[42px] text-xs px-3 rounded-xl border-2 border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-950 font-extrabold touch-manipulation"
+                title="Registrar cajas armadas con sobrantes de línea"
+              >
+                + Cajas Sobrantes del Módulo
+              </button>
+              <button
+                type="button"
+                onClick={handleCierreTecnicoUnidad}
+                className={`min-h-[42px] text-xs px-3.5 rounded-xl border-2 font-extrabold touch-manipulation ${
+                  confirmCierre
+                    ? "bg-rose-700 text-white border-rose-900 animate-pulse"
+                    : "border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-950"
+                }`}
+              >
+                {confirmCierre ? "¿Seguro? Toca otra vez para cerrar el día" : "Cerrar Día del Módulo"}
+              </button>
+            </div>
+          </div>
         </form>
       )}
 
@@ -1345,7 +1391,7 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
       {subTab === "trasplante" && (
         <form onSubmit={handleDeclareTruck} className={`rounded-2xl p-4 sm:p-5 space-y-4 ${cardSurface}`}>
           <h2 className="font-black text-base text-slate-950">
-            Declarar Camión de Trasplante (Offline-First · Fase 3A)
+            Recibir Camión de Planta (Trasplante)
           </h2>
           <div className="grid md:grid-cols-2 gap-4">
             <div className="space-y-3">
@@ -1425,7 +1471,7 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
                       : "bg-amber-100 text-amber-900"
                   }`}
                 >
-                  {log.status}
+                  {log.status === "COMMITTED" ? "Enviado ✓" : "En tablet"}
                 </span>
               </div>
             ))}
