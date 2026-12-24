@@ -23,6 +23,7 @@ import type {
   OutboxCommand,
 } from "../types";
 import { CamaraFriaFlujoPanel } from "./CamaraFriaFlujoPanel";
+import { EmpaquesComercializadorasPanel } from "./EmpaquesComercializadorasPanel";
 import { FieldTabletView } from "./FieldTabletView";
 import { OutboxMonitorView } from "./OutboxMonitorView";
 import { EmpaquePesajeClamsPanel } from "./EmpaquePesajeClamsPanel";
@@ -114,7 +115,7 @@ interface KardexSaldo {
   saldo_actual: number;
 }
 
-type SubTab = "campo" | "camara_fria" | "pesaje_clams" | "embarques" | "etiqueta" | "tarimas" | "pendientes";
+type SubTab = "campo" | "camara_fria" | "empaques_compras" | "pesaje_clams" | "embarques" | "etiqueta" | "tarimas" | "pendientes";
 
 export function CosechaLogisticaView({
   session,
@@ -134,7 +135,7 @@ export function CosechaLogisticaView({
   useEffect(() => {
     if (
       requestedSubTab &&
-      (["campo", "camara_fria", "pesaje_clams", "embarques", "etiqueta", "tarimas", "pendientes"] as const).includes(
+      (["campo", "camara_fria", "empaques_compras", "pesaje_clams", "embarques", "etiqueta", "tarimas", "pendientes"] as const).includes(
         requestedSubTab as SubTab
       )
     ) {
@@ -388,6 +389,17 @@ export function CosechaLogisticaView({
           Cámara Fría (Camionetas y Stock)
         </button>
         <button
+          onClick={() => setSubTab("empaques_compras")}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "empaques_compras"
+              ? "bg-indigo-800 text-white shadow-sm"
+              : "bg-indigo-50 text-indigo-900 border border-indigo-200 hover:bg-indigo-100"
+          }`}
+        >
+          <Package className="w-4 h-4" />
+          Empaques y Compras
+        </button>
+        <button
           onClick={() => setSubTab("pesaje_clams")}
           className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
             subTab === "pesaje_clams"
@@ -485,6 +497,10 @@ export function CosechaLogisticaView({
           />
           <CamaraFriaFlujoPanel session={session} catalogs={catalogs} defaultTab="recibir" />
         </div>
+      )}
+
+      {subTab === "empaques_compras" && (
+        <EmpaquesComercializadorasPanel session={session} />
       )}
 
       {subTab === "pesaje_clams" && (

@@ -14,6 +14,7 @@ import {
 import { apiRequest } from "../api/client";
 import type { AuthSession, CachedCatalogs } from "../types";
 import { exportObjectsToCsv } from "../utils/exportCsv";
+import type { EmpaqueCatalogoItem } from "./EmpaquesComercializadorasPanel";
 
 interface Props {
   session: AuthSession;
@@ -153,12 +154,14 @@ export const CamaraFriaFlujoPanel: React.FC<Props> = ({
   const [salCantidad, setSalCantidad] = useState(20);
   const [salDestino, setSalDestino] = useState("");
   const [salChoferUnidad, setSalChoferUnidad] = useState("");
+  const [salEmpaqueId, setSalEmpaqueId] = useState("");
   const [salObs, setSalObs] = useState("");
+  const [empaquesCatalogo, setEmpaquesCatalogo] = useState<EmpaqueCatalogoItem[]>([]);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [eRes, iRes] = await Promise.all([
+      const [eRes, iRes, empRes] = await Promise.all([
         apiRequest<{
           resumen: typeof resumenEnt;
           items: EntregaRow[];
@@ -168,12 +171,16 @@ export const CamaraFriaFlujoPanel: React.FC<Props> = ({
           saldos: SaldoRow[];
           movimientos: MovimientoRow[];
         }>("/api/v1/empaque/camara-fria/inventario", { token: session.access_token }),
+        apiRequest<{ items: EmpaqueCatalogoItem[] }>("/api/v1/empaque/materiales/catalogo", {
+          token: session.access_token,
+        }).catch(() => ({ items: [] })),
       ]);
       setEntregas(eRes.items ?? []);
       if (eRes.resumen) setResumenEnt(eRes.resumen);
       setSaldos(iRes.saldos ?? []);
       setMovimientos(iRes.movimientos ?? []);
       if (iRes.resumen) setInvResumen(iRes.resumen);
+      setEmpaquesCatalogo(empRes.items ?? []);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Error cargando datos de Cámara Fría.");
     } finally {
@@ -326,6 +333,7 @@ export const CamaraFriaFlujoPanel: React.FC<Props> = ({
             cantidad: Number(salCantidad),
             destino_o_cliente: salDestino.trim(),
             chofer_o_unidad: salChoferUnidad.trim() || null,
+            empaque_id: salEmpaqueId || null,
             observaciones: salObs.trim() || null,
           },
         }
@@ -1169,17 +1177,32 @@ export const CamaraFriaFlujoPanel: React.FC<Props> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={salEmpaqueId}
+                onChange={(e) => setSalEmpaqueId(e.target.value)}
+                className="min-w-[220px] min-h-[42px] rounded-xl border border-indigo-300 bg-indigo-50/60 px-2.5 text-xs font-bold text-indigo-950"
+                title="Si eliges empaque, se descuenta automáticamente de tu bodega o saldo a consignación"
+              >
+                <option value="">Empaque usado (opcional — descuenta bodega)</option>
+                {empaquesCatalogo
+                  .filter((e) => e.cultivo_codigo === salCultivo)
+                  .map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.comercializadora} · {e.modalidad === "CONSIGNACION" ? "Consignación" : "Compra Propia"} (Stock: {e.stock_carton})
+                    </option>
+                  ))}
+              </select>
               <input
                 value={salChoferUnidad}
                 onChange={(e) => setSalChoferUnidad(e.target.value)}
                 placeholder="Chofer y placas (ej. Juan · HGO-350-A)"
-                className="flex-1 min-w-[200px] min-h-[42px] rounded-xl border border-slate-300 px-3 text-xs"
+                className="flex-1 min-w-[180px] min-h-[42px] rounded-xl border border-slate-300 px-3 text-xs"
               />
               <input
                 value={salObs}
                 onChange={(e) => setSalObs(e.target.value)}
                 placeholder="Nota opcional (ej. 2 tarimas completas)..."
-                className="flex-1 min-w-[180px] min-h-[42px] rounded-xl border border-slate-300 px-3 text-xs"
+                className="flex-1 min-w-[160px] min-h-[42px] rounded-xl border border-slate-300 px-3 text-xs"
               />
               <button
                 type="submit"

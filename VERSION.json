@@ -1,8 +1,14 @@
 {
-  "erp_version": "2.2.1",
-  "web_version": "v2.2.1",
+  "erp_version": "2.3.0",
+  "web_version": "v2.3.0",
   "release_date": "2026-12-24",
   "changelog": [
+    {
+      "version": "2.3.0",
+      "web_version": "v2.3.0",
+      "date": "2026-12-24",
+      "summary": "Modulo de Empaques Multi-Comercializadora (Compra Propia: Nacional 3 cultivos + Mastronardi vs Consignacion: Hortifrut, Crystal Farms y nuevas comercializadoras), descuento automatico al salir fruta de Camara Fria y Planeador de Compras y Pedidos a Consignacion (migracion 0037)."
+    },
     {
       "version": "2.2.1",
       "web_version": "v2.2.1",

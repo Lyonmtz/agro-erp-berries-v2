@@ -1071,6 +1071,7 @@ class RegistrarSalidaCamaraFriaIn(BaseModel):
     destino_o_cliente: str = Field(..., min_length=2, max_length=140)
     chofer_o_unidad: Optional[str] = Field(None, max_length=140)
     referencia_folio: Optional[str] = Field(None, max_length=60)
+    empaque_id: Optional[str] = None
     observaciones: Optional[str] = None
 
 
@@ -1454,6 +1455,7 @@ async def registrar_salida_camara_fria(
     cantidad_signed = -abs(data.cantidad)
     folio_ref = data.referencia_folio or f"SAL-{data.fecha.strftime('%Y%m%d')}-{uuid.uuid4().hex[:4].upper()}"
     reg_por = (actor.nombre_completo or actor.username).strip()
+    emp_uuid = _uuid(data.empaque_id, "empaque_id") if data.empaque_id else None
 
     row = (
         await db.execute(
@@ -1461,11 +1463,11 @@ async def registrar_salida_camara_fria(
                 """
                 INSERT INTO camara_fria_movimientos (
                     fecha, tipo_movimiento, cultivo_codigo, calidad, cantidad,
-                    referencia_folio, destino_o_cliente, chofer_o_unidad,
+                    referencia_folio, destino_o_cliente, chofer_o_unidad, empaque_id,
                     registrado_por_usuario_id, registrado_por_nombre, observaciones
                 ) VALUES (
                     :fecha, :tipo, :cult, :cal, :cant,
-                    :folio, :dest, :chof,
+                    :folio, :dest, :chof, CAST(:emp_id AS UUID),
                     CAST(:uid AS UUID), :rnom, :obs
                 )
                 RETURNING
@@ -1483,6 +1485,7 @@ async def registrar_salida_camara_fria(
                 "folio": folio_ref,
                 "dest": data.destino_o_cliente.strip(),
                 "chof": data.chofer_o_unidad.strip() if data.chofer_o_unidad else None,
+                "emp_id": emp_uuid,
                 "uid": actor.usuario_id,
                 "rnom": reg_por,
                 "obs": data.observaciones,
@@ -1492,6 +1495,49 @@ async def registrar_salida_camara_fria(
     created = dict(row)
     nuevo_saldo = round(saldo_actual + cantidad_signed, 2)
 
+    # Si se eligió un empaque/comercializadora, descontar automáticamente cartón y clamshells usados
+    empaque_descontado = None
+    if emp_uuid and data.calidad != "CUBETAS":
+        emp_cfg = (
+            await db.execute(
+                text(
+                    "SELECT id::text, nombre_empaque, clams_por_caja FROM empaques_catalogo_comercializadoras WHERE id = CAST(:eid AS UUID)"
+                ),
+                {"eid": emp_uuid},
+            )
+        ).mappings().first()
+        if emp_cfg:
+            cajas_usadas = int(round(data.cantidad))
+            clams_usados = cajas_usadas * int(emp_cfg["clams_por_caja"] or 12)
+            await db.execute(
+                text(
+                    """
+                    INSERT INTO empaques_movimientos_bodega (
+                        empaque_id, fecha, tipo_movimiento, cajas_carton, clamshells, tarimas,
+                        referencia_folio, registrado_por_usuario_id, registrado_por_nombre, observaciones
+                    ) VALUES (
+                        CAST(:eid AS UUID), :fecha, 'USO_EMPAQUE', :cajas, :clams, 0,
+                        :folio, CAST(:uid AS UUID), :rnom, :obs
+                    )
+                    """
+                ),
+                {
+                    "eid": emp_uuid,
+                    "fecha": data.fecha,
+                    "cajas": -cajas_usadas,
+                    "clams": -clams_usados,
+                    "folio": folio_ref,
+                    "uid": actor.usuario_id,
+                    "rnom": reg_por,
+                    "obs": f"Descuento automático por salida Cámara Fría ({data.destino_o_cliente.strip()})",
+                },
+            )
+            empaque_descontado = {
+                "nombre_empaque": emp_cfg["nombre_empaque"],
+                "cajas_descontadas": cajas_usadas,
+                "clamshells_descontados": clams_usados,
+            }
+
     await registrar_auditoria(
         db,
         actor,
@@ -1499,7 +1545,341 @@ async def registrar_salida_camara_fria(
         accion="SALIDA_CAMARA_FRIA",
         tipo_entidad="camara_fria_movimientos",
         id_entidad=created["id"],
-        datos_despues={**created, "nuevo_saldo": nuevo_saldo},
+        datos_despues={**created, "nuevo_saldo": nuevo_saldo, "empaque_descontado": empaque_descontado},
     )
     await db.commit()
-    return {**created, "saldo_anterior": saldo_actual, "nuevo_saldo": nuevo_saldo}
+    return {
+        **created,
+        "saldo_anterior": saldo_actual,
+        "nuevo_saldo": nuevo_saldo,
+        "empaque_descontado": empaque_descontado,
+    }
+
+
+# ============================================================================
+# EMPAQUES MULTI-COMERCIALIZADORA (COMPRA PROPIA VS CONSIGNACION) Y PLANEACION
+# ============================================================================
+
+
+class CrearEmpaqueCatalogoIn(BaseModel):
+    codigo: str = Field(..., min_length=3, max_length=40)
+    comercializadora: str = Field(..., min_length=2, max_length=120)
+    cultivo_codigo: str = Field(..., pattern="^(FRAMB|FRESA|ARAND)$")
+    modalidad: str = Field(..., pattern="^(COMPRA_PROPIA|CONSIGNACION)$")
+    tipo_destino: str = Field("EXPORTACION", pattern="^(EXPORTACION|NACIONAL)$")
+    nombre_empaque: str = Field(..., min_length=3, max_length=140)
+    clams_por_caja: int = Field(12, ge=1, le=48)
+    cajas_por_tarima: int = Field(240, ge=1, le=500)
+    costo_unitario_caja_mxn: float = Field(0.0, ge=0)
+    stock_minimo_cajas: int = Field(500, ge=0)
+
+
+class MovimientoEmpaqueBodegaIn(BaseModel):
+    empaque_id: str
+    fecha: date = Field(default_factory=date.today)
+    tipo_movimiento: str = Field(
+        ...,
+        pattern="^(COMPRA_INGRESO|CONSIGNACION_RECIBIDA|USO_EMPAQUE|MERMA_DANO|DEVOLUCION_CONSIGNACION|AJUSTE)$",
+    )
+    cajas_carton: int = Field(..., description="Cantidad positiva (el sistema aplica el signo segun tipo)")
+    clamshells: Optional[int] = Field(None, description="Si se omite, se calcula automaticamente como cajas * clams_por_caja")
+    tarimas: int = Field(0, ge=0)
+    referencia_folio: Optional[str] = Field(None, max_length=60)
+    observaciones: Optional[str] = None
+
+
+class ProyeccionEmpaqueItemIn(BaseModel):
+    empaque_id: str
+    cajas_proyectadas: int = Field(..., ge=0)
+
+
+class PlanearComprasEmpaqueIn(BaseModel):
+    horizonte_label: str = Field("Próxima Semana", max_length=80)
+    items: List[ProyeccionEmpaqueItemIn] = Field(..., min_length=1)
+
+
+@router.get("/materiales/catalogo")
+async def listar_empaques_comercializadoras(
+    actor: AuthenticatedActor = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT
+                    c.id::text, c.codigo, c.comercializadora, c.cultivo_codigo,
+                    c.modalidad, c.tipo_destino, c.nombre_empaque,
+                    c.clams_por_caja, c.cajas_por_tarima,
+                    c.costo_unitario_caja_mxn::float AS costo_unitario_caja_mxn,
+                    c.stock_minimo_cajas, c.activo,
+                    COALESCE(SUM(m.cajas_carton), 0)::int AS stock_carton,
+                    COALESCE(SUM(m.clamshells), 0)::int AS stock_clamshells,
+                    COALESCE(SUM(m.tarimas), 0)::int AS stock_tarimas,
+                    COALESCE(SUM(CASE WHEN m.cajas_carton > 0 THEN m.cajas_carton ELSE 0 END), 0)::int AS total_recibido_cajas,
+                    COALESCE(SUM(CASE WHEN m.cajas_carton < 0 THEN ABS(m.cajas_carton) ELSE 0 END), 0)::int AS total_usado_cajas
+                FROM empaques_catalogo_comercializadoras c
+                LEFT JOIN empaques_movimientos_bodega m ON m.empaque_id = c.id
+                WHERE c.activo = TRUE
+                GROUP BY c.id
+                ORDER BY c.modalidad ASC, c.tipo_destino ASC, c.cultivo_codigo ASC, c.comercializadora ASC
+                """
+            )
+        )
+    ]
+    for r in rows:
+        r["bajo_minimo"] = r["stock_carton"] < r["stock_minimo_cajas"]
+
+    compra_propia = [r for r in rows if r["modalidad"] == "COMPRA_PROPIA"]
+    consignacion = [r for r in rows if r["modalidad"] == "CONSIGNACION"]
+    return {
+        "resumen": {
+            "total_empaques": len(rows),
+            "compra_propia_count": len(compra_propia),
+            "consignacion_count": len(consignacion),
+            "stock_carton_compra_propia": sum(r["stock_carton"] for r in compra_propia),
+            "stock_carton_consignacion": sum(r["stock_carton"] for r in consignacion),
+            "alertas_bajo_minimo": sum(1 for r in rows if r["bajo_minimo"]),
+        },
+        "items": rows,
+    }
+
+
+@router.post("/materiales/catalogo", status_code=status.HTTP_201_CREATED)
+async def crear_empaque_comercializadora(
+    data: CrearEmpaqueCatalogoIn,
+    actor: AuthenticatedActor = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    cod = data.codigo.strip().upper()
+    dup = (
+        await db.execute(
+            text("SELECT id::text FROM empaques_catalogo_comercializadoras WHERE codigo = :cod"),
+            {"cod": cod},
+        )
+    ).first()
+    if dup:
+        raise HTTPException(status_code=409, detail=f"Ya existe un empaque con clave '{cod}'.")
+
+    costo = 0.0 if data.modalidad == "CONSIGNACION" else data.costo_unitario_caja_mxn
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO empaques_catalogo_comercializadoras (
+                    codigo, comercializadora, cultivo_codigo, modalidad, tipo_destino,
+                    nombre_empaque, clams_por_caja, cajas_por_tarima,
+                    costo_unitario_caja_mxn, stock_minimo_cajas, activo
+                ) VALUES (
+                    :cod, :com, :cult, :mod, :dest,
+                    :nom, :clams, :tar, :costo, :smin, TRUE
+                )
+                RETURNING
+                    id::text, codigo, comercializadora, cultivo_codigo, modalidad, tipo_destino,
+                    nombre_empaque, clams_por_caja, cajas_por_tarima,
+                    costo_unitario_caja_mxn::float, stock_minimo_cajas
+                """
+            ),
+            {
+                "cod": cod,
+                "com": data.comercializadora.strip(),
+                "cult": data.cultivo_codigo,
+                "mod": data.modalidad,
+                "dest": data.tipo_destino,
+                "nom": data.nombre_empaque.strip(),
+                "clams": data.clams_por_caja,
+                "tar": data.cajas_por_tarima,
+                "costo": costo,
+                "smin": data.stock_minimo_cajas,
+            },
+        )
+    ).mappings().first()
+    created = dict(row)
+    await registrar_auditoria(
+        db,
+        actor,
+        modulo="empaque_embarques",
+        accion="CREAR_EMPAQUE_COMERCIALIZADORA",
+        tipo_entidad="empaques_catalogo_comercializadoras",
+        id_entidad=created["id"],
+        datos_despues=created,
+    )
+    await db.commit()
+    return created
+
+
+@router.post("/materiales/movimientos", status_code=status.HTTP_201_CREATED)
+async def registrar_movimiento_empaque(
+    data: MovimientoEmpaqueBodegaIn,
+    actor: AuthenticatedActor = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    eid = _uuid(data.empaque_id, "empaque_id")
+    emp = (
+        await db.execute(
+            text(
+                "SELECT id::text, modalidad, nombre_empaque, clams_por_caja FROM empaques_catalogo_comercializadoras WHERE id = CAST(:eid AS UUID)"
+            ),
+            {"eid": eid},
+        )
+    ).mappings().first()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Empaque no encontrado.")
+
+    es_salida = data.tipo_movimiento in ("USO_EMPAQUE", "MERMA_DANO", "DEVOLUCION_CONSIGNACION")
+    cajas_abs = abs(data.cajas_carton)
+    clams_abs = (
+        abs(data.clamshells)
+        if data.clamshells is not None
+        else cajas_abs * int(emp["clams_por_caja"] or 12)
+    )
+    tar_abs = abs(data.tarimas)
+
+    if data.tipo_movimiento == "AJUSTE":
+        cajas_signed = data.cajas_carton
+        clams_signed = (
+            data.clamshells
+            if data.clamshells is not None
+            else data.cajas_carton * int(emp["clams_por_caja"] or 12)
+        )
+        tar_signed = data.tarimas
+    elif es_salida:
+        cajas_signed = -cajas_abs
+        clams_signed = -clams_abs
+        tar_signed = -tar_abs
+    else:
+        cajas_signed = cajas_abs
+        clams_signed = clams_abs
+        tar_signed = tar_abs
+
+    reg_por = (actor.nombre_completo or actor.username).strip()
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO empaques_movimientos_bodega (
+                    empaque_id, fecha, tipo_movimiento, cajas_carton, clamshells, tarimas,
+                    referencia_folio, registrado_por_usuario_id, registrado_por_nombre, observaciones
+                ) VALUES (
+                    CAST(:eid AS UUID), :fecha, :tipo, :cajas, :clams, :tar,
+                    :folio, CAST(:uid AS UUID), :rnom, :obs
+                )
+                RETURNING
+                    id::text, empaque_id::text, fecha::text, tipo_movimiento,
+                    cajas_carton, clamshells, tarimas, referencia_folio,
+                    registrado_por_nombre, creado_en::text
+                """
+            ),
+            {
+                "eid": eid,
+                "fecha": data.fecha,
+                "tipo": data.tipo_movimiento,
+                "cajas": cajas_signed,
+                "clams": clams_signed,
+                "tar": tar_signed,
+                "folio": data.referencia_folio,
+                "uid": actor.usuario_id,
+                "rnom": reg_por,
+                "obs": data.observaciones,
+            },
+        )
+    ).mappings().first()
+    created = dict(row)
+    await registrar_auditoria(
+        db,
+        actor,
+        modulo="empaque_embarques",
+        accion="MOVIMIENTO_BODEGA_EMPAQUE",
+        tipo_entidad="empaques_movimientos_bodega",
+        id_entidad=created["id"],
+        datos_despues=created,
+    )
+    await db.commit()
+    return created
+
+
+@router.get("/materiales/movimientos")
+async def listar_movimientos_empaque(
+    limit: int = Query(80, ge=1, le=200),
+    actor: AuthenticatedActor = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT
+                    m.id::text, m.fecha::text, m.tipo_movimiento,
+                    m.cajas_carton, m.clamshells, m.tarimas,
+                    m.referencia_folio, m.registrado_por_nombre, m.observaciones, m.creado_en::text,
+                    c.codigo AS empaque_codigo, c.comercializadora, c.nombre_empaque,
+                    c.cultivo_codigo, c.modalidad
+                FROM empaques_movimientos_bodega m
+                JOIN empaques_catalogo_comercializadoras c ON c.id = m.empaque_id
+                ORDER BY m.creado_en DESC
+                LIMIT :lim
+                """
+            ),
+            {"lim": limit},
+        )
+    ]
+    return {"count": len(rows), "items": rows}
+
+
+@router.post("/materiales/planear-compras")
+async def planear_compras_y_consignacion_empaque(
+    data: PlanearComprasEmpaqueIn,
+    actor: AuthenticatedActor = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Separa exactamente qué empaques hay que COMPRAR (Nacional, Mastronardi) vs PEDIR A CONSIGNACIÓN (Hortifrut, Crystal Farms)."""
+    cat_res = await listar_empaques_comercializadoras(actor=actor, db=db)
+    by_id = {r["id"]: r for r in cat_res["items"]}
+
+    compras_propias: List[Dict[str, Any]] = []
+    reposiciones_consignacion: List[Dict[str, Any]] = []
+    costo_total_compras = 0.0
+
+    for item in data.items:
+        if item.cajas_proyectadas <= 0:
+            continue
+        cfg = by_id.get(item.empaque_id)
+        if not cfg:
+            continue
+        stock_actual = int(cfg["stock_carton"])
+        faltante_cajas = max(0, item.cajas_proyectadas - stock_actual)
+        faltante_clams = faltante_cajas * int(cfg["clams_por_caja"] or 12)
+        cajas_tar = max(1, int(cfg["cajas_por_tarima"] or 240))
+        tarimas_req = (faltante_cajas + cajas_tar - 1) // cajas_tar if faltante_cajas > 0 else 0
+        costo_est = round(faltante_cajas * float(cfg["costo_unitario_caja_mxn"] or 0.0), 2)
+
+        row_plan = {
+            "empaque_id": cfg["id"],
+            "codigo": cfg["codigo"],
+            "comercializadora": cfg["comercializadora"],
+            "cultivo_codigo": cfg["cultivo_codigo"],
+            "tipo_destino": cfg["tipo_destino"],
+            "nombre_empaque": cfg["nombre_empaque"],
+            "modalidad": cfg["modalidad"],
+            "cajas_proyectadas": item.cajas_proyectadas,
+            "stock_actual_cajas": stock_actual,
+            "faltante_cajas_pedir": faltante_cajas,
+            "faltante_clamshells_pedir": faltante_clams,
+            "tarimas_estimadas": tarimas_req,
+            "costo_unitario_mxn": cfg["costo_unitario_caja_mxn"],
+            "costo_estimado_mxn": costo_est,
+        }
+        if cfg["modalidad"] == "COMPRA_PROPIA":
+            costo_total_compras += costo_est
+            compras_propias.append(row_plan)
+        else:
+            reposiciones_consignacion.append(row_plan)
+
+    return {
+        "horizonte": data.horizonte_label,
+        "costo_total_compras_propias_mxn": round(costo_total_compras, 2),
+        "compras_propias": compras_propias,
+        "reposiciones_consignacion": reposiciones_consignacion,
+    }
