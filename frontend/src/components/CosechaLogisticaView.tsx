@@ -10,6 +10,7 @@ import {
   Package,
   Scale,
   Smartphone,
+  Snowflake,
   Tag,
   Truck,
 } from "lucide-react";
@@ -21,6 +22,7 @@ import type {
   EligibilitySnapshot,
   OutboxCommand,
 } from "../types";
+import { CamaraFriaFlujoPanel } from "./CamaraFriaFlujoPanel";
 import { FieldTabletView } from "./FieldTabletView";
 import { OutboxMonitorView } from "./OutboxMonitorView";
 import { EmpaquePesajeClamsPanel } from "./EmpaquePesajeClamsPanel";
@@ -112,7 +114,7 @@ interface KardexSaldo {
   saldo_actual: number;
 }
 
-type SubTab = "campo" | "pesaje_clams" | "embarques" | "etiqueta" | "tarimas" | "pendientes";
+type SubTab = "campo" | "camara_fria" | "pesaje_clams" | "embarques" | "etiqueta" | "tarimas" | "pendientes";
 
 export function CosechaLogisticaView({
   session,
@@ -132,7 +134,7 @@ export function CosechaLogisticaView({
   useEffect(() => {
     if (
       requestedSubTab &&
-      (["campo", "pesaje_clams", "embarques", "etiqueta", "tarimas", "pendientes"] as const).includes(
+      (["campo", "camara_fria", "pesaje_clams", "embarques", "etiqueta", "tarimas", "pendientes"] as const).includes(
         requestedSubTab as SubTab
       )
     ) {
@@ -375,6 +377,17 @@ export function CosechaLogisticaView({
           Captura en Campo (Modo Táctil)
         </button>
         <button
+          onClick={() => setSubTab("camara_fria")}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "camara_fria"
+              ? "bg-sky-800 text-white shadow-sm"
+              : "bg-sky-50 text-sky-900 border border-sky-200 hover:bg-sky-100"
+          }`}
+        >
+          <Snowflake className="w-4 h-4" />
+          Cámara Fría (Camionetas y Stock)
+        </button>
+        <button
           onClick={() => setSubTab("pesaje_clams")}
           className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
             subTab === "pesaje_clams"
@@ -456,6 +469,21 @@ export function CosechaLogisticaView({
             onRefreshSnapshot={onRefreshSnapshot}
             onOutboxUpdated={onOutboxUpdated}
           />
+        </div>
+      )}
+
+      {subTab === "camara_fria" && (
+        <div className="space-y-4">
+          <SectionGuide
+            title="Entregas a Camioneta, Recepción y Almacén de Cámara Fría"
+            purpose="Controla cada caja desde que sale del invernadero en camioneta, se recibe en Cámara Fría, se acumula en inventario exacto y se descuenta al salir embarcada."
+            steps={[
+              "En campo: registra cuántas cajas suben a la camioneta en '1. Entregar a Camioneta'.",
+              "En Cámara Fría: recibe el viaje en '2. Recibir en Cámara Fría' (en 1 toque si llegó completo, o reporta diferencia).",
+              "En '3. Almacén Frío y Salidas' consulta el stock exacto dentro de cámara y descuenta cada salida.",
+            ]}
+          />
+          <CamaraFriaFlujoPanel session={session} catalogs={catalogs} defaultTab="recibir" />
         </div>
       )}
 

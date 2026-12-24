@@ -1,8 +1,14 @@
 {
-  "erp_version": "2.1.6",
-  "web_version": "v2.1.6",
+  "erp_version": "2.2.0",
+  "web_version": "v2.2.0",
   "release_date": "2026-12-24",
   "changelog": [
+    {
+      "version": "2.2.0",
+      "web_version": "v2.2.0",
+      "date": "2026-12-24",
+      "summary": "Nuevo flujo completo Campo -> Camioneta -> Recepcion Camara Fria -> Inventario Vivo de Almacen Frio -> Salidas exactas (migracion Alembic 0036, 5 endpoints en empaque_embarques, panel tactil en Tablet de Campo y Cosecha & Logistica)."
+    },
     {
       "version": "2.1.6",
       "web_version": "v2.1.6",

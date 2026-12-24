@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import registrar_auditoria
 from app.core.database import get_db
-from app.core.security import AuthenticatedActor, require_permission
+from app.core.security import AuthenticatedActor, get_current_user, require_permission
 from app.modules.rh_reclutamiento.doc_engine import build_pdf_bytes
 
 router = APIRouter(
@@ -1027,3 +1027,479 @@ async def cerrar_caja_pesaje(
     res = await _recalcular_caja_pesaje(db, cid)
     await db.commit()
     return res
+
+
+# ============================================================================
+# ENTREGAS A CAMIONETA -> RECEPCION CAMARA FRIA -> INVENTARIO VIVO -> SALIDAS
+# ============================================================================
+
+
+class CrearEntregaCamionetaIn(BaseModel):
+    fecha: date = Field(default_factory=date.today)
+    lote_id: Optional[int] = None
+    lote_codigo: Optional[str] = Field(None, max_length=40)
+    cultivo_codigo: str = Field(..., pattern="^(FRAMB|FRESA|ARAND)$")
+    camioneta: str = Field(..., min_length=2, max_length=80)
+    chofer_nombre: str = Field(..., min_length=2, max_length=120)
+    entregado_por_nombre: Optional[str] = Field(None, max_length=120)
+    cajas_exp_enviadas: float = Field(0, ge=0)
+    cajas_nac_enviadas: float = Field(0, ge=0)
+    cajas_merma_enviadas: float = Field(0, ge=0)
+    cubetas_enviadas: float = Field(0, ge=0)
+    observaciones_entrega: Optional[str] = None
+
+
+class RecibirCamionetaFrioIn(BaseModel):
+    cajas_exp_recibidas: float = Field(0, ge=0)
+    cajas_nac_recibidas: float = Field(0, ge=0)
+    cajas_merma_recibidas: float = Field(0, ge=0)
+    cubetas_recibidas: float = Field(0, ge=0)
+    temp_llegada_c: Optional[float] = Field(None, ge=-5, le=40)
+    recibido_por_nombre: Optional[str] = Field(None, max_length=120)
+    observaciones_recepcion: Optional[str] = None
+
+
+class RegistrarSalidaCamaraFriaIn(BaseModel):
+    fecha: date = Field(default_factory=date.today)
+    tipo_movimiento: str = Field(
+        "SALIDA_EMBARQUE",
+        pattern="^(SALIDA_EMBARQUE|SALIDA_VENTA_LOCAL|MERMA_CAMARA|AJUSTE_INVENTARIO)$",
+    )
+    cultivo_codigo: str = Field(..., pattern="^(FRAMB|FRESA|ARAND)$")
+    calidad: str = Field("EXPORTACION", pattern="^(EXPORTACION|NACIONAL|MERMA|CUBETAS)$")
+    cantidad: float = Field(..., gt=0)
+    destino_o_cliente: str = Field(..., min_length=2, max_length=140)
+    chofer_o_unidad: Optional[str] = Field(None, max_length=140)
+    referencia_folio: Optional[str] = Field(None, max_length=60)
+    observaciones: Optional[str] = None
+
+
+@router.post("/camara-fria/entregas", status_code=status.HTTP_201_CREATED)
+async def crear_entrega_camioneta(
+    data: CrearEntregaCamionetaIn,
+    actor: AuthenticatedActor = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Campo entrega cajas/cubetas a camioneta rumbo a Cámara Fría (queda EN_TRANSITO)."""
+    total_enviado = (
+        data.cajas_exp_enviadas
+        + data.cajas_nac_enviadas
+        + data.cajas_merma_enviadas
+        + data.cubetas_enviadas
+    )
+    if total_enviado <= 0:
+        raise HTTPException(
+            status_code=422,
+            detail="Captura al menos 1 caja o cubeta para entregar a la camioneta.",
+        )
+
+    lote_cod = data.lote_codigo
+    emp_id = None
+    if data.lote_id is not None:
+        lote_row = (
+            await db.execute(
+                text(
+                    "SELECT codigo_lote, empresa_id FROM lotes_produccion WHERE id = :lid"
+                ),
+                {"lid": data.lote_id},
+            )
+        ).mappings().first()
+        if lote_row:
+            lote_cod = lote_cod or lote_row["codigo_lote"]
+            emp_id = lote_row["empresa_id"]
+
+    seq_val = (await db.execute(text("SELECT nextval('seq_viaje_camioneta_folio')"))).scalar()
+    folio = f"VIAJE-{data.fecha.strftime('%Y%m%d')}-{int(seq_val):04d}"
+    entregado_por = (data.entregado_por_nombre or actor.nombre_completo or actor.username).strip()
+
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO entregas_fruta_camioneta (
+                    folio_viaje, fecha, empresa_id, lote_id, lote_codigo, cultivo_codigo,
+                    camioneta, chofer_nombre, entregado_por_nombre, entregado_por_usuario_id,
+                    cajas_exp_enviadas, cajas_nac_enviadas, cajas_merma_enviadas, cubetas_enviadas,
+                    estatus, observaciones_entrega
+                ) VALUES (
+                    :folio, :fecha, :emp_id, :lid, :lcod, :cult,
+                    :cam, :chof, :ent_nom, CAST(:uid AS UUID),
+                    :cexp, :cnac, :cmer, :cub,
+                    'EN_TRANSITO', :obs
+                )
+                RETURNING
+                    id::text, folio_viaje, fecha::text, lote_id, lote_codigo, cultivo_codigo,
+                    camioneta, chofer_nombre, entregado_por_nombre, entregado_en::text,
+                    cajas_exp_enviadas::float, cajas_nac_enviadas::float,
+                    cajas_merma_enviadas::float, cubetas_enviadas::float,
+                    estatus, observaciones_entrega
+                """
+            ),
+            {
+                "folio": folio,
+                "fecha": data.fecha,
+                "emp_id": emp_id,
+                "lid": data.lote_id,
+                "lcod": lote_cod,
+                "cult": data.cultivo_codigo,
+                "cam": data.camioneta.strip(),
+                "chof": data.chofer_nombre.strip(),
+                "ent_nom": entregado_por,
+                "uid": actor.usuario_id,
+                "cexp": data.cajas_exp_enviadas,
+                "cnac": data.cajas_nac_enviadas,
+                "cmer": data.cajas_merma_enviadas,
+                "cub": data.cubetas_enviadas,
+                "obs": data.observaciones_entrega,
+            },
+        )
+    ).mappings().first()
+    created = dict(row)
+
+    await registrar_auditoria(
+        db,
+        actor,
+        modulo="empaque_embarques",
+        accion="ENTREGAR_FRUTA_CAMIONETA",
+        tipo_entidad="entregas_fruta_camioneta",
+        id_entidad=created["id"],
+        empresa_id=emp_id,
+        datos_despues=created,
+    )
+    await db.commit()
+    return created
+
+
+@router.get("/camara-fria/entregas")
+async def listar_entregas_camioneta(
+    estatus: Optional[str] = Query(None),
+    cultivo_codigo: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=300),
+    actor: AuthenticatedActor = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    clauses = ["1=1"]
+    params: Dict[str, Any] = {"lim": limit}
+    if estatus and estatus != "TODOS":
+        clauses.append("estatus = :est")
+        params["est"] = estatus.strip().upper()
+    if cultivo_codigo and cultivo_codigo != "TODOS":
+        clauses.append("cultivo_codigo = :cult")
+        params["cult"] = cultivo_codigo.strip().upper()
+
+    rows = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                f"""
+                SELECT
+                    id::text, folio_viaje, fecha::text, lote_id, lote_codigo, cultivo_codigo,
+                    camioneta, chofer_nombre, entregado_por_nombre, entregado_en::text,
+                    cajas_exp_enviadas::float, cajas_nac_enviadas::float,
+                    cajas_merma_enviadas::float, cubetas_enviadas::float,
+                    estatus, recibido_por_nombre, recibido_en::text,
+                    cajas_exp_recibidas::float, cajas_nac_recibidas::float,
+                    cajas_merma_recibidas::float, cubetas_recibidas::float,
+                    temp_llegada_c::float, observaciones_entrega, observaciones_recepcion
+                FROM entregas_fruta_camioneta
+                WHERE {' AND '.join(clauses)}
+                ORDER BY (estatus = 'EN_TRANSITO') DESC, entregado_en DESC
+                LIMIT :lim
+                """
+            ),
+            params,
+        )
+    ]
+
+    resumen = (
+        await db.execute(
+            text(
+                """
+                SELECT
+                    COUNT(*) FILTER (WHERE estatus = 'EN_TRANSITO') AS en_transito,
+                    COUNT(*) FILTER (WHERE estatus IN ('RECIBIDO', 'RECIBIDO_CON_DIFERENCIA') AND fecha = CURRENT_DATE) AS recibidos_hoy,
+                    COUNT(*) FILTER (WHERE estatus = 'RECIBIDO_CON_DIFERENCIA' AND fecha = CURRENT_DATE) AS con_diferencia_hoy
+                FROM entregas_fruta_camioneta
+                """
+            )
+        )
+    ).mappings().first()
+
+    return {"resumen": dict(resumen) if resumen else {}, "count": len(rows), "items": rows}
+
+
+@router.post("/camara-fria/entregas/{entrega_id}/recibir")
+async def recibir_camioneta_en_camara_fria(
+    entrega_id: str,
+    data: RecibirCamionetaFrioIn,
+    actor: AuthenticatedActor = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Cámara Fría recibe el viaje, detecta diferencias y suma automáticamente al almacén frío."""
+    eid = _uuid(entrega_id, "entrega_id")
+    ent = (
+        await db.execute(
+            text("SELECT * FROM entregas_fruta_camioneta WHERE id = CAST(:eid AS UUID) FOR UPDATE"),
+            {"eid": eid},
+        )
+    ).mappings().first()
+    if not ent:
+        raise HTTPException(status_code=404, detail="Entrega de camioneta no encontrada.")
+    if ent["estatus"] != "EN_TRANSITO":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Esta entrega ya fue procesada (estatus: {ent['estatus']}).",
+        )
+
+    diff_exp = abs(float(ent["cajas_exp_enviadas"]) - data.cajas_exp_recibidas)
+    diff_nac = abs(float(ent["cajas_nac_enviadas"]) - data.cajas_nac_recibidas)
+    diff_mer = abs(float(ent["cajas_merma_enviadas"]) - data.cajas_merma_recibidas)
+    diff_cub = abs(float(ent["cubetas_enviadas"]) - data.cubetas_recibidas)
+    hay_diferencia = (diff_exp + diff_nac + diff_mer + diff_cub) > 0.001
+    nuevo_estatus = "RECIBIDO_CON_DIFERENCIA" if hay_diferencia else "RECIBIDO"
+    recibido_por = (data.recibido_por_nombre or actor.nombre_completo or actor.username).strip()
+
+    updated = (
+        await db.execute(
+            text(
+                """
+                UPDATE entregas_fruta_camioneta
+                   SET estatus = :est,
+                       recibido_por_nombre = :rec_nom,
+                       recibido_por_usuario_id = CAST(:uid AS UUID),
+                       recibido_en = NOW(),
+                       cajas_exp_recibidas = :cexp,
+                       cajas_nac_recibidas = :cnac,
+                       cajas_merma_recibidas = :cmer,
+                       cubetas_recibidas = :cub,
+                       temp_llegada_c = :temp,
+                       observaciones_recepcion = :obs
+                 WHERE id = CAST(:eid AS UUID)
+                RETURNING
+                    id::text, folio_viaje, fecha::text, cultivo_codigo, camioneta, chofer_nombre,
+                    estatus, recibido_por_nombre, recibido_en::text,
+                    cajas_exp_enviadas::float, cajas_exp_recibidas::float,
+                    cajas_nac_enviadas::float, cajas_nac_recibidas::float,
+                    cajas_merma_enviadas::float, cajas_merma_recibidas::float,
+                    cubetas_enviadas::float, cubetas_recibidas::float,
+                    temp_llegada_c::float
+                """
+            ),
+            {
+                "eid": eid,
+                "est": nuevo_estatus,
+                "rec_nom": recibido_por,
+                "uid": actor.usuario_id,
+                "cexp": data.cajas_exp_recibidas,
+                "cnac": data.cajas_nac_recibidas,
+                "cmer": data.cajas_merma_recibidas,
+                "cub": data.cubetas_recibidas,
+                "temp": data.temp_llegada_c,
+                "obs": data.observaciones_recepcion,
+            },
+        )
+    ).mappings().first()
+
+    # Sumar automáticamente al inventario vivo de Cámara Fría por calidad
+    entradas = [
+        ("EXPORTACION", data.cajas_exp_recibidas),
+        ("NACIONAL", data.cajas_nac_recibidas),
+        ("MERMA", data.cajas_merma_recibidas),
+        ("CUBETAS", data.cubetas_recibidas),
+    ]
+    for calidad, cant in entradas:
+        if cant > 0:
+            await db.execute(
+                text(
+                    """
+                    INSERT INTO camara_fria_movimientos (
+                        fecha, tipo_movimiento, cultivo_codigo, calidad, cantidad,
+                        referencia_folio, entrega_id, destino_o_cliente, chofer_o_unidad,
+                        registrado_por_usuario_id, registrado_por_nombre, observaciones
+                    ) VALUES (
+                        CURRENT_DATE, 'ENTRADA_CAMIONETA', :cult, :cal, :cant,
+                        :folio, CAST(:eid AS UUID), 'CÁMARA FRÍA', :chof,
+                        CAST(:uid AS UUID), :rec_nom, :obs
+                    )
+                    """
+                ),
+                {
+                    "cult": ent["cultivo_codigo"],
+                    "cal": calidad,
+                    "cant": cant,
+                    "folio": ent["folio_viaje"],
+                    "eid": eid,
+                    "chof": f"{ent['camioneta']} ({ent['chofer_nombre']})",
+                    "uid": actor.usuario_id,
+                    "rec_nom": recibido_por,
+                    "obs": data.observaciones_recepcion,
+                },
+            )
+
+    out = dict(updated)
+    await registrar_auditoria(
+        db,
+        actor,
+        modulo="empaque_embarques",
+        accion="RECIBIR_CAMIONETA_CAMARA_FRIA",
+        tipo_entidad="entregas_fruta_camioneta",
+        id_entidad=eid,
+        datos_despues=out,
+    )
+    await db.commit()
+    return out
+
+
+@router.get("/camara-fria/inventario")
+async def obtener_inventario_camara_fria(
+    actor: AuthenticatedActor = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Existencia exacta acumulada en Cámara Fría por cultivo y calidad + últimos movimientos."""
+    saldos = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT
+                    cultivo_codigo,
+                    calidad,
+                    COALESCE(SUM(CASE WHEN cantidad > 0 THEN cantidad ELSE 0 END), 0)::float AS entradas_total,
+                    COALESCE(SUM(CASE WHEN cantidad < 0 THEN ABS(cantidad) ELSE 0 END), 0)::float AS salidas_total,
+                    COALESCE(SUM(cantidad), 0)::float AS existencia_actual,
+                    COALESCE(SUM(CASE WHEN cantidad > 0 AND fecha = CURRENT_DATE THEN cantidad ELSE 0 END), 0)::float AS entradas_hoy,
+                    COALESCE(SUM(CASE WHEN cantidad < 0 AND fecha = CURRENT_DATE THEN ABS(cantidad) ELSE 0 END), 0)::float AS salidas_hoy
+                FROM camara_fria_movimientos
+                GROUP BY cultivo_codigo, calidad
+                ORDER BY cultivo_codigo, calidad
+                """
+            )
+        )
+    ]
+
+    movimientos = [
+        dict(r._mapping)
+        for r in await db.execute(
+            text(
+                """
+                SELECT
+                    id::text, fecha::text, tipo_movimiento, cultivo_codigo, calidad,
+                    cantidad::float, referencia_folio, destino_o_cliente, chofer_o_unidad,
+                    registrado_por_nombre, observaciones, creado_en::text
+                FROM camara_fria_movimientos
+                ORDER BY creado_en DESC
+                LIMIT 80
+                """
+            )
+        )
+    ]
+
+    total_en_camara_cajas = sum(
+        s["existencia_actual"] for s in saldos if s["calidad"] != "CUBETAS"
+    )
+    total_en_camara_cubetas = sum(
+        s["existencia_actual"] for s in saldos if s["calidad"] == "CUBETAS"
+    )
+    total_salidas_hoy_cajas = sum(
+        s["salidas_hoy"] for s in saldos if s["calidad"] != "CUBETAS"
+    )
+    total_entradas_hoy_cajas = sum(
+        s["entradas_hoy"] for s in saldos if s["calidad"] != "CUBETAS"
+    )
+
+    return {
+        "resumen": {
+            "total_en_camara_cajas": round(total_en_camara_cajas, 2),
+            "total_en_camara_cubetas": round(total_en_camara_cubetas, 2),
+            "entradas_hoy_cajas": round(total_entradas_hoy_cajas, 2),
+            "salidas_hoy_cajas": round(total_salidas_hoy_cajas, 2),
+        },
+        "saldos": saldos,
+        "movimientos": movimientos,
+    }
+
+
+@router.post("/camara-fria/salidas", status_code=status.HTTP_201_CREATED)
+async def registrar_salida_camara_fria(
+    data: RegistrarSalidaCamaraFriaIn,
+    actor: AuthenticatedActor = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Descuenta exactamente las cajas/cubetas que salen de Cámara Fría hacia embarque o venta."""
+    saldo_actual = float(
+        (
+            await db.execute(
+                text(
+                    """
+                    SELECT COALESCE(SUM(cantidad), 0)::float
+                    FROM camara_fria_movimientos
+                    WHERE cultivo_codigo = :cult AND calidad = :cal
+                    """
+                ),
+                {"cult": data.cultivo_codigo, "cal": data.calidad},
+            )
+        ).scalar()
+        or 0.0
+    )
+
+    if data.tipo_movimiento != "AJUSTE_INVENTARIO" and data.cantidad > saldo_actual + 0.001:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"No hay suficientes existencias en Cámara Fría para {data.cultivo_codigo} ({data.calidad}). "
+                f"Disponible: {saldo_actual:g}, intentas sacar: {data.cantidad:g}."
+            ),
+        )
+
+    cantidad_signed = -abs(data.cantidad)
+    folio_ref = data.referencia_folio or f"SAL-{data.fecha.strftime('%Y%m%d')}-{uuid.uuid4().hex[:4].upper()}"
+    reg_por = (actor.nombre_completo or actor.username).strip()
+
+    row = (
+        await db.execute(
+            text(
+                """
+                INSERT INTO camara_fria_movimientos (
+                    fecha, tipo_movimiento, cultivo_codigo, calidad, cantidad,
+                    referencia_folio, destino_o_cliente, chofer_o_unidad,
+                    registrado_por_usuario_id, registrado_por_nombre, observaciones
+                ) VALUES (
+                    :fecha, :tipo, :cult, :cal, :cant,
+                    :folio, :dest, :chof,
+                    CAST(:uid AS UUID), :rnom, :obs
+                )
+                RETURNING
+                    id::text, fecha::text, tipo_movimiento, cultivo_codigo, calidad,
+                    cantidad::float, referencia_folio, destino_o_cliente, chofer_o_unidad,
+                    registrado_por_nombre, creado_en::text
+                """
+            ),
+            {
+                "fecha": data.fecha,
+                "tipo": data.tipo_movimiento,
+                "cult": data.cultivo_codigo,
+                "cal": data.calidad,
+                "cant": cantidad_signed,
+                "folio": folio_ref,
+                "dest": data.destino_o_cliente.strip(),
+                "chof": data.chofer_o_unidad.strip() if data.chofer_o_unidad else None,
+                "uid": actor.usuario_id,
+                "rnom": reg_por,
+                "obs": data.observaciones,
+            },
+        )
+    ).mappings().first()
+    created = dict(row)
+    nuevo_saldo = round(saldo_actual + cantidad_signed, 2)
+
+    await registrar_auditoria(
+        db,
+        actor,
+        modulo="empaque_embarques",
+        accion="SALIDA_CAMARA_FRIA",
+        tipo_entidad="camara_fria_movimientos",
+        id_entidad=created["id"],
+        datos_despues={**created, "nuevo_saldo": nuevo_saldo},
+    )
+    await db.commit()
+    return {**created, "saldo_anterior": saldo_actual, "nuevo_saldo": nuevo_saldo}

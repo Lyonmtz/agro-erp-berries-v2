@@ -15,12 +15,14 @@ import {
   Scissors,
   Search,
   ShieldCheck,
+  Snowflake,
   Sun,
   Truck,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import { apiRequest } from "../api/client";
+import { CamaraFriaFlujoPanel } from "./CamaraFriaFlujoPanel";
 import { TabletCulturalesProgramadas } from "./TabletCulturalesProgramadas";
 import type {
   AuthSession,
@@ -40,7 +42,7 @@ interface FieldTabletViewProps {
   onOutboxUpdated: () => Promise<void>;
 }
 
-type FieldTab = "cosecha" | "culturales" | "trasplante";
+type FieldTab = "cosecha" | "camioneta" | "culturales" | "trasplante";
 
 interface SessionCaptureLog {
   id: string;
@@ -763,9 +765,10 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
       </div>
 
       {/* Selector sub-módulo Tablet (botones grandes táctiles min-h-52px) */}
-      <div className="grid grid-cols-3 gap-2 bg-slate-200/80 p-1.5 rounded-2xl">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-200/80 p-1.5 rounded-2xl">
         {[
           { id: "cosecha", label: "Cosecha", Icon: ClipboardList },
+          { id: "camioneta", label: "Camioneta / Frío", Icon: Snowflake },
           { id: "culturales", label: "Culturales", Icon: Scissors },
           { id: "trasplante", label: "Trasplante", Icon: Truck },
         ].map(({ id, label, Icon }) => (
@@ -805,7 +808,7 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
       )}
 
       {/* Selector ergonómico de Trabajador (QR + Recientes 1-tap) y Lotes en tarjetas táctiles */}
-      {subTab !== "trasplante" && (
+      {subTab !== "trasplante" && subTab !== "camioneta" && (
         <div className={`rounded-2xl p-4 grid lg:grid-cols-2 gap-4 ${cardSurface}`}>
           <div className="space-y-2.5">
             <label className="text-xs font-extrabold uppercase text-slate-700 flex items-center justify-between">
@@ -1275,6 +1278,11 @@ export const FieldTabletView: React.FC<FieldTabletViewProps> = ({
             </div>
           </div>
         </form>
+      )}
+
+      {/* SUB-TAB CAMIONETA / CÁMARA FRÍA */}
+      {subTab === "camioneta" && (
+        <CamaraFriaFlujoPanel session={session} catalogs={catalogs} compactTablet />
       )}
 
       {/* SUB-TAB CULTURALES */}
