@@ -1,8 +1,14 @@
 {
-  "erp_version": "2.5.0",
-  "web_version": "v2.5.0",
-  "release_date": "2026-12-24",
+  "erp_version": "2.5.1",
+  "web_version": "v2.5.1",
+  "release_date": "2026-12-26",
   "changelog": [
+    {
+      "version": "2.5.1",
+      "web_version": "v2.5.1",
+      "date": "2026-12-26",
+      "summary": "Claridad UX en Planeacion por Cultivo: botones 'Crear F01' renombrados a 'Pedir vacantes (F01)' y 'Ver Solicitudes de Vacantes (F01)' para personal administrativo no especialista."
+    },
     {
       "version": "2.5.0",
       "web_version": "v2.5.0",

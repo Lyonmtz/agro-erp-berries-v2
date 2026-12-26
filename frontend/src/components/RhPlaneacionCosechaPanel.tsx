@@ -347,7 +347,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
         steps={[
           "En 'Consolidado del Rancho' revisa el empalme de los 3 cultivos por semana contra tus 160 camas en Villas y tu personal activo actual.",
           "Entra a Frambuesa, Arándano o Fresa para ajustar parámetros (cajas/cosechador, pesadores, supervisoras), subir un Excel o editar cualquier semana a mano.",
-          "Usa 'Crear F01' en la semana que necesites para mandar las vacantes directo a Requisiciones de RH.",
+          "Usa 'Pedir vacantes (F01)' en la semana que necesites para mandar la solicitud de personal directo a RH.",
         ]}
       />
 
@@ -446,7 +446,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
               onClick={onGoToRequisiciones}
               className="px-3 py-1.5 rounded-xl bg-sky-50 border border-sky-300 text-sky-900 text-xs font-bold"
             >
-              Ver Requisiciones F01
+              Ver Solicitudes de Vacantes (F01)
             </button>
           )}
           <button
@@ -500,7 +500,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                       }
                       className="shrink-0 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
                     >
-                      Crear F01
+                      Pedir vacantes (F01)
                     </button>
                   </div>
                 ))}
@@ -645,7 +645,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
               </label>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-bold text-slate-600">Destino F01:</span>
+              <span className="text-[11px] font-bold text-slate-600">Destino de vacantes:</span>
               <select
                 value={f01Empresa}
                 onChange={(e) => setF01Empresa(e.target.value as "NFA" | "BIO")}
@@ -1059,7 +1059,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                             onClick={() => void handleGenerarF01(tab, s.semana_num)}
                             className="px-2 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-bold"
                           >
-                            Crear F01
+                            Pedir vacantes (F01)
                           </button>
                         </div>
                       </td>
