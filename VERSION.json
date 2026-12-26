@@ -1,8 +1,14 @@
 {
-  "erp_version": "2.7.0",
-  "web_version": "v2.7.0",
+  "erp_version": "2.7.1",
+  "web_version": "v2.7.1",
   "release_date": "2026-12-26",
   "changelog": [
+    {
+      "version": "2.7.1",
+      "web_version": "v2.7.1",
+      "date": "2026-12-26",
+      "summary": "Alineacion exacta del Planograma a los 17 invernaderos reales del rancho (migracion 0042): Modulo 10 (Bloque 2) renombrado a Modulo 1.1 (53,040 plantas, 13 tuneles, 2.77 ha) y consolidacion de Arandano en Modulo 1.2, 2.1 y 2.2."
+    },
     {
       "version": "2.7.0",
       "web_version": "v2.7.0",
