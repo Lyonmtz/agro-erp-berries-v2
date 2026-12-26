@@ -165,6 +165,10 @@ const ESTRUCTURA_LABEL: Record<string, string> = {
   CAMPO_ABIERTO: "Campo Abierto",
 };
 
+function naturalCompare(a: string, b: string): number {
+  return a.localeCompare(b, "es", { numeric: true, sensitivity: "base" });
+}
+
 export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props) {
   const [tab, setTab] = useState<string>("PLANOGRAMA");
   const [data, setData] = useState<TableroData | null>(null);
@@ -909,56 +913,84 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
             </form>
           )}
 
-          {/* Mapa visual agrupado por estructura */}
+          {/* Mapa visual agrupado por estructura y ordenado por cultivo */}
           {estructurasPresentes.map((est) => {
-            const bloques = data.planograma.filter((b) => b.tipo_estructura === est);
+            const bloquesEst = data.planograma.filter((b) => b.tipo_estructura === est);
+            const cultivosEnEst = data.cultivos.filter((c) =>
+              bloquesEst.some((b) => b.cultivo_clave === c.cultivo_clave)
+            );
             return (
-              <div key={est} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
-                <div className="flex items-center justify-between">
+              <div key={est} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
                   <h4 className="text-xs font-black text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
                     <Layers className="w-4 h-4 text-emerald-700" />
-                    {ESTRUCTURA_LABEL[est]} ({bloques.length} bloques)
+                    {ESTRUCTURA_LABEL[est]} ({bloquesEst.length} bloques)
                   </h4>
                   <span className="text-[11px] text-slate-500">
-                    Haz clic en un bloque para ver y editar su curva semanal
+                    Ordenados por cultivo · Haz clic en un bloque para abrir su matriz editable
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
-                  {bloques.map((b) => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      onClick={() => {
-                        setTab(b.cultivo_clave);
-                        setCeldaMod(b.modulo_etiqueta);
-                        setImportModDestino(b.modulo_etiqueta);
-                      }}
-                      className="text-left rounded-xl border-2 p-3 hover:shadow-md transition bg-white flex flex-col justify-between gap-1.5"
-                      style={{ borderColor: b.color_hex }}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs font-black text-slate-900 truncate">
-                          {b.modulo_etiqueta}
-                        </span>
+                {cultivosEnEst.map((cult) => {
+                  const bloquesCult = bloquesEst
+                    .filter((b) => b.cultivo_clave === cult.cultivo_clave)
+                    .sort((a, b) => naturalCompare(a.modulo_etiqueta, b.modulo_etiqueta));
+                  const totalCult = bloquesCult.reduce((acc, b) => acc + b.total_cajas, 0);
+                  return (
+                    <div key={cult.cultivo_clave} className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: b.color_hex }}
-                        />
+                          className="inline-flex items-center gap-1.5 font-black"
+                          style={{ color: cult.color_hex }}
+                        >
+                          <span
+                            className="w-3 h-3 rounded-full"
+                            style={{ backgroundColor: cult.color_hex }}
+                          />
+                          {cult.cultivo_nombre} ({bloquesCult.length} bloques)
+                        </span>
+                        <span className="text-[11px] font-bold text-slate-600">
+                          Total: {totalCult.toLocaleString("es-MX")} {cult.unidad_cosecha}
+                        </span>
                       </div>
-                      <div className="text-[11px] font-extrabold" style={{ color: b.color_hex }}>
-                        {b.cultivo_nombre}
-                        {b.variedad ? ` · ${b.variedad}` : ""}
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
+                        {bloquesCult.map((b) => (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() => {
+                              setTab(b.cultivo_clave);
+                              setCeldaMod(b.modulo_etiqueta);
+                              setImportModDestino(b.modulo_etiqueta);
+                            }}
+                            className="text-left rounded-xl border-2 p-3 hover:shadow-md transition bg-white flex flex-col justify-between gap-1.5"
+                            style={{ borderColor: b.color_hex }}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-xs font-black text-slate-900 truncate">
+                                {b.modulo_etiqueta}
+                              </span>
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: b.color_hex }}
+                              />
+                            </div>
+                            <div className="text-[11px] font-extrabold" style={{ color: b.color_hex }}>
+                              {b.cultivo_nombre}
+                              {b.variedad ? ` · ${b.variedad}` : ""}
+                            </div>
+                            <div className="text-[11px] text-slate-700 font-semibold">
+                              {b.total_cajas.toLocaleString("es-MX")} {b.unidad_cosecha}
+                            </div>
+                            <div className="text-[10px] text-slate-500 flex justify-between">
+                              <span>{b.semanas_activas} sem.</span>
+                              <span>{b.superficie_ha} ha</span>
+                            </div>
+                          </button>
+                        ))}
                       </div>
-                      <div className="text-[11px] text-slate-700 font-semibold">
-                        {b.total_cajas.toLocaleString("es-MX")} {b.unidad_cosecha}
-                      </div>
-                      <div className="text-[10px] text-slate-500 flex justify-between">
-                        <span>{b.semanas_activas} sem.</span>
-                        <span>{b.superficie_ha} ha</span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
+                    </div>
+                  );
+                })}
               </div>
             );
           })}
@@ -1437,7 +1469,9 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {activeCrop.modulos.map((m) => (
+                    {[...activeCrop.modulos]
+                      .sort((a, b) => naturalCompare(a.modulo_etiqueta, b.modulo_etiqueta))
+                      .map((m) => (
                       <tr key={m.modulo_etiqueta} className="hover:bg-emerald-50/40">
                         <td className="px-3 py-1.5 text-left font-bold text-slate-900 sticky left-0 bg-white border-r whitespace-nowrap">
                           {m.modulo_etiqueta}

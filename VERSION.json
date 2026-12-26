@@ -1,8 +1,14 @@
 {
-  "erp_version": "2.6.0",
-  "web_version": "v2.6.0",
+  "erp_version": "2.6.1",
+  "web_version": "v2.6.1",
   "release_date": "2026-12-26",
   "changelog": [
+    {
+      "version": "2.6.1",
+      "web_version": "v2.6.1",
+      "date": "2026-12-26",
+      "summary": "Planograma Visual agrupado y ordenado por cultivo con orden numerico natural de modulos (Modulo 1..11) tanto en el mapa visual como en la Matriz Editable Modulo x Semana."
+    },
     {
       "version": "2.6.0",
       "web_version": "v2.6.0",
