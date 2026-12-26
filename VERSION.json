@@ -1,8 +1,14 @@
 {
-  "erp_version": "2.5.1",
-  "web_version": "v2.5.1",
+  "erp_version": "2.6.0",
+  "web_version": "v2.6.0",
   "release_date": "2026-12-26",
   "changelog": [
+    {
+      "version": "2.6.0",
+      "web_version": "v2.6.0",
+      "date": "2026-12-26",
+      "summary": "Planograma Visual del Rancho multi-cultivo y multi-estructura (migracion 0040): catalogo abierto de cultivos (Tomate, Zarzamora, etc.), estructuras configurables (Invernadero, Macrotunel, Malla Sombra, Campo Abierto), capacidad de Villas editable por rancho/ciclo, Matriz Editable de Curvas Modulo x Semana con recalculo en cascada, importador Excel flexible (todos los modulos o solo 1 modulo) y limpieza total de nombres propios en etiquetas (Jefatura de Mano de Obra)."
+    },
     {
       "version": "2.5.1",
       "web_version": "v2.5.1",

@@ -2,13 +2,17 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   BarChart3,
+  Building2,
   CheckCircle2,
   Edit3,
+  Grid,
+  Layers,
   Package,
   Plus,
   RefreshCw,
   Save,
   Settings,
+  Sprout,
   Upload,
   UserPlus,
   Users,
@@ -22,11 +26,16 @@ interface Props {
   onGoToRequisiciones?: () => void;
 }
 
-interface CropConfig {
+interface CultivoMeta {
+  cultivo_clave: string;
+  cultivo_nombre: string;
+  color_hex: string;
+  unidad_cosecha: string;
+}
+
+interface CropConfig extends CultivoMeta {
   id: string;
   ciclo_clave: string;
-  cultivo_clave: "FRAMB" | "ARAND" | "FRESA";
-  cultivo_nombre: string;
   cajas_sem_cosechador_arranque: number;
   cajas_sem_cosechador_pico: number;
   semana_inicio_pico: number;
@@ -43,6 +52,25 @@ interface CropConfig {
     string,
     { momento: string; caracteristicas: string; local: boolean; foraneo: boolean }
   >;
+}
+
+interface PlanogramaBloque {
+  id: string;
+  rancho_clave: string;
+  ciclo_clave: string;
+  modulo_etiqueta: string;
+  tipo_estructura: "INVERNADERO" | "MACROTUNEL" | "MALLA_SOMBRA" | "CAMPO_ABIERTO";
+  cultivo_clave: string;
+  cultivo_nombre: string;
+  color_hex: string;
+  unidad_cosecha: string;
+  variedad: string | null;
+  superficie_ha: number;
+  estatus: "ACTIVO" | "PREPARACION" | "DESCANSO";
+  orden_visual: number;
+  notas: string | null;
+  total_cajas: number;
+  semanas_activas: number;
 }
 
 interface SemanaCalc {
@@ -65,6 +93,7 @@ interface SemanaCalc {
 
 interface CropBlock {
   config: CropConfig;
+  semanas_ordenadas: number[];
   modulos: Array<{
     modulo_etiqueta: string;
     cajas_por_semana: Record<string, number>;
@@ -85,13 +114,9 @@ interface CropBlock {
 interface ConsolidadoRow {
   semana_num: number;
   orden_semana: number;
-  cajas_framb: number;
-  cajas_arand: number;
-  cajas_fresa: number;
+  cajas_por_cultivo: Record<string, number>;
+  personal_por_cultivo: Record<string, number>;
   cajas_total: number;
-  personal_framb: number;
-  personal_arand: number;
-  personal_fresa: number;
   personal_total: number;
   foraneos_total: number;
   locales_total: number;
@@ -103,6 +128,15 @@ interface ConsolidadoRow {
 
 interface TableroData {
   ciclo_clave: string;
+  rancho: {
+    rancho_clave: string;
+    rancho_nombre: string;
+    ciclo_clave: string;
+    villas_capacidad_max: number;
+    notas: string | null;
+  };
+  cultivos: CultivoMeta[];
+  planograma: PlanogramaBloque[];
   resumen_rancho: {
     personal_activo_actual: number;
     pico_rancho_personal: number;
@@ -124,24 +158,55 @@ interface TableroData {
   }>;
 }
 
+const ESTRUCTURA_LABEL: Record<string, string> = {
+  INVERNADERO: "Invernaderos",
+  MACROTUNEL: "Macrotúneles",
+  MALLA_SOMBRA: "Malla Sombra",
+  CAMPO_ABIERTO: "Campo Abierto",
+};
+
 export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props) {
-  const [tab, setTab] = useState<"CONSOLIDADO" | "FRAMB" | "ARAND" | "FRESA">("CONSOLIDADO");
+  const [tab, setTab] = useState<string>("PLANOGRAMA");
   const [data, setData] = useState<TableroData | null>(null);
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  // Config editor state
+  // Planograma forms: Nuevo Bloque, Nuevo Cultivo, Config Rancho/Villas
+  const [showNewBloque, setShowNewBloque] = useState(false);
+  const [blMod, setBlMod] = useState("");
+  const [blEst, setBlEst] = useState<"INVERNADERO" | "MACROTUNEL" | "MALLA_SOMBRA" | "CAMPO_ABIERTO">("MACROTUNEL");
+  const [blCult, setBlCult] = useState("ARAND");
+  const [blVar, setBlVar] = useState("");
+  const [blHa, setBlHa] = useState(1.0);
+
+  const [showNewCultivo, setShowNewCultivo] = useState(false);
+  const [ncClave, setNcClave] = useState("");
+  const [ncNombre, setNcNombre] = useState("");
+  const [ncColor, setNcColor] = useState("#ea580c");
+  const [ncUnidad, setNcUnidad] = useState("Cajas");
+
+  const [showRanchoCfg, setShowRanchoCfg] = useState(false);
+  const [rcNombre, setRcNombre] = useState("");
+  const [rcVillas, setRcVillas] = useState(160);
+
+  // Crop config editor
   const [showConfig, setShowConfig] = useState(false);
   const [cfgForm, setCfgForm] = useState<CropConfig | null>(null);
 
-  // Add/Edit cell form
+  // Add/Edit cell form + inline matrix editing
   const [showCeldaForm, setShowCeldaForm] = useState(false);
   const [celdaMod, setCeldaMod] = useState("Módulo 1");
   const [celdaSem, setCeldaSem] = useState(10);
   const [celdaCajas, setCeldaCajas] = useState(500);
+  const [editingCell, setEditingCell] = useState<{ mod: string; sem: number; val: string } | null>(null);
 
-  // Override week modal/inline
+  // Flexible Excel import: TODOS vs MODULO
+  const [importModo, setImportModo] = useState<"TODOS" | "MODULO">("TODOS");
+  const [importModDestino, setImportModDestino] = useState("");
+  const [uploadingExcel, setUploadingExcel] = useState(false);
+
+  // Override week inline
   const [editOvSem, setEditOvSem] = useState<SemanaCalc | null>(null);
   const [ovCos, setOvCos] = useState("");
   const [ovPes, setOvPes] = useState("");
@@ -152,7 +217,6 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
   // Generar F01
   const [f01Empresa, setF01Empresa] = useState<"NFA" | "BIO">("NFA");
   const [f01Circuito, setF01Circuito] = useState<"IMSS_MERQRY" | "ESPECIAL_CONTABILIDAD">("IMSS_MERQRY");
-  const [uploadingExcel, setUploadingExcel] = useState(false);
 
   const loadTablero = useCallback(async () => {
     setLoading(true);
@@ -163,8 +227,10 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
         { token: session.access_token }
       );
       setData(res);
+      setRcNombre(res.rancho.rancho_nombre);
+      setRcVillas(res.rancho.villas_capacidad_max);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "No se pudo cargar la planeación de cosecha.");
+      setErr(e instanceof Error ? e.message : "No se pudo cargar el planograma de cosecha.");
     } finally {
       setLoading(false);
     }
@@ -175,26 +241,113 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
   }, [loadTablero]);
 
   const activeCrop: CropBlock | null =
-    data && tab !== "CONSOLIDADO" ? data.por_cultivo[tab] ?? null : null;
+    data && tab !== "CONSOLIDADO" && tab !== "PLANOGRAMA"
+      ? data.por_cultivo[tab] ?? null
+      : null;
 
   useEffect(() => {
     if (activeCrop) {
       setCfgForm({ ...activeCrop.config });
+      if (activeCrop.modulos.length > 0 && !importModDestino) {
+        setImportModDestino(activeCrop.modulos[0].modulo_etiqueta);
+      }
     } else {
       setCfgForm(null);
     }
     setShowConfig(false);
     setShowCeldaForm(false);
     setEditOvSem(null);
+    setEditingCell(null);
   }, [tab, data]);
 
-  const handleSaveConfig = async (e: React.FormEvent) => {
+  const handleCreateCultivo = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!cfgForm || tab === "CONSOLIDADO") return;
+    if (!ncClave.trim() || !ncNombre.trim()) return;
     setErr(null);
     setMsg(null);
     try {
-      await apiRequest(`/api/v1/rh/planeacion-cosecha/config/${tab}`, {
+      const created = await apiRequest<CultivoMeta>("/api/v1/rh/planeacion-cosecha/cultivos", {
+        method: "POST",
+        token: session.access_token,
+        body: {
+          ciclo_clave: "2026-2027",
+          cultivo_clave: ncClave.trim().toUpperCase(),
+          cultivo_nombre: ncNombre.trim(),
+          color_hex: ncColor,
+          unidad_cosecha: ncUnidad,
+        },
+      });
+      setMsg(`Cultivo "${created.cultivo_nombre}" agregado al catálogo y listo para asignar al Planograma.`);
+      setShowNewCultivo(false);
+      setNcClave("");
+      setNcNombre("");
+      setBlCult(created.cultivo_clave);
+      await loadTablero();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Error creando cultivo.");
+    }
+  };
+
+  const handleSaveBloque = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!blMod.trim()) return;
+    setErr(null);
+    setMsg(null);
+    try {
+      await apiRequest("/api/v1/rh/planeacion-cosecha/planograma/bloque", {
+        method: "POST",
+        token: session.access_token,
+        body: {
+          rancho_clave: "RANCHO_PRINCIPAL",
+          ciclo_clave: "2026-2027",
+          modulo_etiqueta: blMod.trim(),
+          tipo_estructura: blEst,
+          cultivo_clave: blCult,
+          variedad: blVar.trim() || null,
+          superficie_ha: Number(blHa),
+          estatus: "ACTIVO",
+        },
+      });
+      setMsg(`Bloque "${blMod.trim()}" (${ESTRUCTURA_LABEL[blEst]}) guardado en el Planograma.`);
+      setShowNewBloque(false);
+      setBlMod("");
+      setBlVar("");
+      await loadTablero();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Error guardando bloque en planograma.");
+    }
+  };
+
+  const handleSaveRanchoCfg = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr(null);
+    setMsg(null);
+    try {
+      await apiRequest("/api/v1/rh/planeacion-cosecha/rancho-config", {
+        method: "PUT",
+        token: session.access_token,
+        body: {
+          rancho_clave: "RANCHO_PRINCIPAL",
+          ciclo_clave: "2026-2027",
+          rancho_nombre: rcNombre.trim(),
+          villas_capacidad_max: Number(rcVillas),
+        },
+      });
+      setMsg(`Configuración del rancho actualizada (Villas: ${rcVillas} camas).`);
+      setShowRanchoCfg(false);
+      await loadTablero();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Error actualizando configuración del rancho.");
+    }
+  };
+
+  const handleSaveConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cfgForm || !activeCrop) return;
+    setErr(null);
+    setMsg(null);
+    try {
+      await apiRequest(`/api/v1/rh/planeacion-cosecha/config/${cfgForm.cultivo_clave}`, {
         method: "PUT",
         token: session.access_token,
         body: {
@@ -213,7 +366,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
           pct_foraneo_objetivo: Number(cfgForm.pct_foraneo_objetivo),
         },
       });
-      setMsg(`Reglas de ${cfgForm.cultivo_nombre} actualizadas y recalculadas.`);
+      setMsg(`Reglas de ${cfgForm.cultivo_nombre} actualizadas y recalculadas en cascada.`);
       setShowConfig(false);
       await loadTablero();
     } catch (e) {
@@ -221,39 +374,53 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
     }
   };
 
-  const handleSaveCelda = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (tab === "CONSOLIDADO" || !celdaMod.trim()) return;
+  const persistCelda = async (cultivo: string, mod: string, sem: number, cajas: number) => {
     setErr(null);
     setMsg(null);
     try {
-      await apiRequest(`/api/v1/rh/planeacion-cosecha/curva/${tab}/celda`, {
+      await apiRequest(`/api/v1/rh/planeacion-cosecha/curva/${cultivo}/celda`, {
         method: "POST",
         token: session.access_token,
         body: {
           ciclo_clave: "2026-2027",
-          modulo_etiqueta: celdaMod.trim(),
-          semana_num: Number(celdaSem),
-          cajas_proyectadas: Number(celdaCajas),
+          modulo_etiqueta: mod,
+          semana_num: sem,
+          cajas_proyectadas: cajas,
         },
       });
-      setMsg(`Curva actualizada: ${celdaMod.trim()} · Semana ${celdaSem} = ${celdaCajas} cajas.`);
+      setMsg(`Curva actualizada en cascada: ${mod} · Semana ${sem} = ${cajas}.`);
+      setEditingCell(null);
       await loadTablero();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Error guardando celda de curva.");
     }
   };
 
+  const handleSaveCeldaForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeCrop || !celdaMod.trim()) return;
+    await persistCelda(activeCrop.config.cultivo_clave, celdaMod.trim(), Number(celdaSem), Number(celdaCajas));
+  };
+
   const handleUploadExcel = async (file: File) => {
-    if (tab === "CONSOLIDADO") return;
+    if (!activeCrop) return;
+    if (importModo === "MODULO" && !importModDestino.trim()) {
+      setErr("Escribe el nombre del módulo que quieres actualizar antes de subir el Excel.");
+      return;
+    }
     setUploadingExcel(true);
     setErr(null);
     setMsg(null);
     try {
       const form = new FormData();
       form.append("archivo", file);
+      const qs = new URLSearchParams({
+        ciclo_clave: "2026-2027",
+        modo: importModo,
+      });
+      if (importModo === "MODULO") qs.set("modulo_destino", importModDestino.trim());
       const resp = await fetch(
-        `/api/v1/rh/planeacion-cosecha/curva/${tab}/importar-excel?ciclo_clave=2026-2027&reemplazar=true`,
+        `/api/v1/rh/planeacion-cosecha/curva/${activeCrop.config.cultivo_clave}/importar-excel?${qs.toString()}`,
         {
           method: "POST",
           headers: { Authorization: `Bearer ${session.access_token}` },
@@ -262,7 +429,9 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
       );
       const body = await resp.json();
       if (!resp.ok) throw new Error(body.detail || "No se pudo importar el Excel.");
-      setMsg(`Excel importado en ${tab}: ${body.celdas_importadas} celdas de módulos cargadas.`);
+      setMsg(
+        `Excel importado (${importModo === "MODULO" ? `solo ${importModDestino}` : "todos los módulos"}): ${body.celdas_importadas} celdas actualizadas en cascada.`
+      );
       await loadTablero();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Error importando Excel.");
@@ -281,24 +450,27 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
   };
 
   const handleSaveOverride = async (clear: boolean) => {
-    if (!editOvSem || tab === "CONSOLIDADO") return;
+    if (!editOvSem || !activeCrop) return;
     setErr(null);
     setMsg(null);
     try {
-      await apiRequest(`/api/v1/rh/planeacion-cosecha/override/${tab}/${editOvSem.semana_num}`, {
-        method: "PUT",
-        token: session.access_token,
-        body: clear
-          ? { ciclo_clave: "2026-2027" }
-          : {
-              ciclo_clave: "2026-2027",
-              cosechadores_override: ovCos !== "" ? Number(ovCos) : null,
-              pesadores_override: ovPes !== "" ? Number(ovPes) : null,
-              supervisoras_override: ovSup !== "" ? Number(ovSup) : null,
-              staff_override: ovStaff !== "" ? Number(ovStaff) : null,
-              nota: ovNota.trim() || "Ajuste manual por semana",
-            },
-      });
+      await apiRequest(
+        `/api/v1/rh/planeacion-cosecha/override/${activeCrop.config.cultivo_clave}/${editOvSem.semana_num}`,
+        {
+          method: "PUT",
+          token: session.access_token,
+          body: clear
+            ? { ciclo_clave: "2026-2027" }
+            : {
+                ciclo_clave: "2026-2027",
+                cosechadores_override: ovCos !== "" ? Number(ovCos) : null,
+                pesadores_override: ovPes !== "" ? Number(ovPes) : null,
+                supervisoras_override: ovSup !== "" ? Number(ovSup) : null,
+                staff_override: ovStaff !== "" ? Number(ovStaff) : null,
+                nota: ovNota.trim() || "Ajuste manual por semana",
+              },
+        }
+      );
       setMsg(
         clear
           ? `Semana ${editOvSem.semana_num} restaurada a cálculo automático.`
@@ -311,7 +483,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
     }
   };
 
-  const handleGenerarF01 = async (cultivo: "FRAMB" | "ARAND" | "FRESA", semana: number) => {
+  const handleGenerarF01 = async (cultivo: string, semana: number) => {
     setErr(null);
     setMsg(null);
     try {
@@ -330,24 +502,30 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
         }
       );
       setMsg(
-        `Se crearon ${res.total} Requisiciones de Personal (F01) para Semana ${semana} (${f01Empresa} · ${
+        `Se crearon ${res.total} Solicitudes de Vacantes (F01) para Semana ${semana} (${f01Empresa} · ${
           f01Circuito === "ESPECIAL_CONTABILIDAD" ? "Efectivo Especial" : "Nómina IMSS"
         }).`
       );
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Error generando requisiciones F01.");
+      setErr(e instanceof Error ? e.message : "Error generando solicitudes F01.");
     }
   };
+
+  const estructurasPresentes = data
+    ? (["INVERNADERO", "MACROTUNEL", "MALLA_SOMBRA", "CAMPO_ABIERTO"] as const).filter((est) =>
+        data.planograma.some((b) => b.tipo_estructura === est)
+      )
+    : [];
 
   return (
     <div className="space-y-4">
       <SectionGuide
-        title="Planeación Semanal de Cosecha, Personal y Villas (3 Cultivos)"
-        purpose="Convierte tu proyección semanal de cajas por módulo (Frambuesa, Arándano y Fresa) en personal exacto requerido por puesto, alerta sobre el tope de 160 camas en Villas, genera Requisiciones F01 con anticipación y valida cobertura de Empaque."
+        title="Planograma Visual del Rancho y Planeación en Cascada (Multi-Cultivo)"
+        purpose="Define visualmente qué cultivo y estructura hay en cada módulo (Invernaderos, Macrotúneles, Malla Sombra o Campo Abierto), edita sus curvas módulo por módulo sin depender de Excel y recalcula automáticamente Personal, Villas, Vacantes (F01) y Empaque."
         steps={[
-          "En 'Consolidado del Rancho' revisa el empalme de los 3 cultivos por semana contra tus 160 camas en Villas y tu personal activo actual.",
-          "Entra a Frambuesa, Arándano o Fresa para ajustar parámetros (cajas/cosechador, pesadores, supervisoras), subir un Excel o editar cualquier semana a mano.",
-          "Usa 'Pedir vacantes (F01)' en la semana que necesites para mandar la solicitud de personal directo a RH.",
+          "En 'Planograma Visual' da de alta módulos, macrotúneles o nuevos cultivos (ej. Tomate, Zarzamora) y ajusta la capacidad de Villas del rancho.",
+          "Haz clic en cualquier bloque del mapa o entra a su cultivo para editar celdas directo en la Matriz Módulo × Semana o subir Excel (todos los módulos o solo 1).",
+          "En 'Consolidado del Rancho' revisa el cruce total contra Villas y usa 'Pedir vacantes (F01)' con anticipación.",
         ]}
       />
 
@@ -355,13 +533,15 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
       {data && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm">
-            <div className="text-[11px] font-bold text-slate-500">Pico Total del Rancho (3 Cultivos)</div>
+            <div className="text-[11px] font-bold text-slate-500">
+              Pico Total ({data.rancho.rancho_nombre})
+            </div>
             <div className="text-2xl font-black text-slate-900">
               {data.resumen_rancho.pico_rancho_personal.toLocaleString("es-MX")} personas
             </div>
             <div className="text-[11px] text-emerald-700 font-semibold">
               Semana pico: {data.resumen_rancho.pico_rancho_semana ?? "—"} ·{" "}
-              {data.resumen_rancho.pico_rancho_cajas.toLocaleString("es-MX")} cajas/sem
+              {data.resumen_rancho.pico_rancho_cajas.toLocaleString("es-MX")} uds/sem
             </div>
           </div>
           <div className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm">
@@ -390,52 +570,77 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                 : "bg-emerald-50 border-emerald-300"
             }`}
           >
-            <div className="text-[11px] font-bold text-slate-700">Capacidad de Villas (Foráneos)</div>
+            <div className="text-[11px] font-bold text-slate-700">Capacidad de Villas (Configurable)</div>
             <div className="text-2xl font-black text-slate-900">
               {data.resumen_rancho.villas_capacidad_max} camas
             </div>
             <div className="text-[11px] font-bold">
               {data.resumen_rancho.semanas_villas_excedidas > 0 ? (
                 <span className="text-rose-800">
-                  ⚠ {data.resumen_rancho.semanas_villas_excedidas} sem. rebasan 160 foráneos (subir % Local)
+                  ⚠ {data.resumen_rancho.semanas_villas_excedidas} sem. rebasan tope (subir % Local)
                 </span>
               ) : (
-                <span className="text-emerald-800">✓ Ninguna semana rebasa 160 camas</span>
+                <span className="text-emerald-800">
+                  ✓ Ninguna semana rebasa {data.resumen_rancho.villas_capacidad_max} camas
+                </span>
               )}
             </div>
           </div>
           <div className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm">
-            <div className="text-[11px] font-bold text-slate-500">Alertas de Contratación Anticipada</div>
+            <div className="text-[11px] font-bold text-slate-500">Planograma y Cultivos Activos</div>
             <div className="text-2xl font-black text-slate-900">
-              {data.alertas_contratacion.length} saltos fuertes
+              {data.planograma.length} bloques · {data.cultivos.length} cultivos
             </div>
             <div className="text-[11px] text-slate-500">
-              Regla: contratar 1–2 semanas antes
+              {data.alertas_contratacion.length} saltos fuertes de contratación
             </div>
           </div>
         </div>
       )}
 
-      {/* Pestañas: Consolidado + 3 Cultivos */}
+      {/* Barra de pestañas dinámicas */}
       <div className="bg-white rounded-2xl p-2 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
-          {[
-            { id: "CONSOLIDADO" as const, label: "Consolidado del Rancho (3 Cultivos)" },
-            { id: "FRAMB" as const, label: "Frambuesa" },
-            { id: "ARAND" as const, label: "Arándano" },
-            { id: "FRESA" as const, label: "Fresa" },
-          ].map((t) => (
+          <button
+            type="button"
+            onClick={() => setTab("PLANOGRAMA")}
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
+              tab === "PLANOGRAMA"
+                ? "bg-emerald-800 text-white shadow-sm"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            <Grid className="w-3.5 h-3.5" />
+            Planograma Visual
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("CONSOLIDADO")}
+            className={`px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
+              tab === "CONSOLIDADO"
+                ? "bg-emerald-800 text-white shadow-sm"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            Consolidado del Rancho
+          </button>
+          {(data?.cultivos ?? []).map((c) => (
             <button
-              key={t.id}
+              key={c.cultivo_clave}
               type="button"
-              onClick={() => setTab(t.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition ${
-                tab === t.id
-                  ? "bg-emerald-800 text-white shadow-sm"
+              onClick={() => setTab(c.cultivo_clave)}
+              className={`px-3 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
+                tab === c.cultivo_clave
+                  ? "bg-slate-900 text-white shadow-sm"
                   : "bg-slate-100 text-slate-700 hover:bg-slate-200"
               }`}
             >
-              {t.label}
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: c.color_hex }}
+              />
+              {c.cultivo_nombre}
             </button>
           ))}
         </div>
@@ -474,7 +679,295 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
         </div>
       )}
 
-      {/* TAB CONSOLIDADO */}
+      {/* ================================================================== */}
+      {/* TAB 1: PLANOGRAMA VISUAL DEL RANCHO                                */}
+      {/* ================================================================== */}
+      {tab === "PLANOGRAMA" && data && (
+        <div className="space-y-4">
+          {/* Acciones del Planograma */}
+          <div className="bg-white rounded-2xl p-3 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNewBloque((v) => !v);
+                  setShowNewCultivo(false);
+                  setShowRanchoCfg(false);
+                }}
+                className="px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold inline-flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                + Nuevo Módulo / Macrotúnel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNewCultivo((v) => !v);
+                  setShowNewBloque(false);
+                  setShowRanchoCfg(false);
+                }}
+                className="px-3 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-extrabold inline-flex items-center gap-1.5"
+              >
+                <Sprout className="w-4 h-4" />
+                + Nuevo Cultivo (ej. Tomate, Zarzamora)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowRanchoCfg((v) => !v);
+                  setShowNewBloque(false);
+                  setShowNewCultivo(false);
+                }}
+                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold inline-flex items-center gap-1.5"
+              >
+                <Building2 className="w-4 h-4" />
+                Configurar Rancho y Villas
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              {data.cultivos.map((c) => (
+                <span
+                  key={c.cultivo_clave}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 font-bold text-slate-700"
+                >
+                  <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: c.color_hex }} />
+                  {c.cultivo_nombre}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* Form: Nuevo Bloque / Macrotunel */}
+          {showNewBloque && (
+            <form
+              onSubmit={handleSaveBloque}
+              className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-4 space-y-3 text-xs"
+            >
+              <h4 className="font-black text-emerald-950">
+                Agregar o Reasignar Bloque en el Planograma ({data.ciclo_clave})
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                <input
+                  required
+                  value={blMod}
+                  onChange={(e) => setBlMod(e.target.value)}
+                  placeholder="Nombre (ej. Macrotúnel 1, Módulo 12) *"
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold"
+                />
+                <select
+                  value={blEst}
+                  onChange={(e) =>
+                    setBlEst(
+                      e.target.value as "INVERNADERO" | "MACROTUNEL" | "MALLA_SOMBRA" | "CAMPO_ABIERTO"
+                    )
+                  }
+                  className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 font-bold"
+                >
+                  <option value="INVERNADERO">Invernadero</option>
+                  <option value="MACROTUNEL">Macrotúnel</option>
+                  <option value="MALLA_SOMBRA">Malla Sombra</option>
+                  <option value="CAMPO_ABIERTO">Campo Abierto</option>
+                </select>
+                <select
+                  value={blCult}
+                  onChange={(e) => setBlCult(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 font-bold"
+                >
+                  {data.cultivos.map((c) => (
+                    <option key={c.cultivo_clave} value={c.cultivo_clave}>
+                      {c.cultivo_nombre}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  value={blVar}
+                  onChange={(e) => setBlVar(e.target.value)}
+                  placeholder="Variedad (ej. Adelita, Biloxi, Saladette)"
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2"
+                />
+                <input
+                  type="number"
+                  step="0.1"
+                  min={0.1}
+                  value={blHa}
+                  onChange={(e) => setBlHa(Number(e.target.value))}
+                  placeholder="Hectáreas"
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNewBloque(false)}
+                  className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 font-bold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black"
+                >
+                  Guardar en Planograma
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Form: Nuevo Cultivo */}
+          {showNewCultivo && (
+            <form
+              onSubmit={handleCreateCultivo}
+              className="bg-indigo-50 border-2 border-indigo-300 rounded-2xl p-4 space-y-3 text-xs"
+            >
+              <h4 className="font-black text-indigo-950">
+                Dar de Alta Nuevo Cultivo (disponible al instante en Planograma y Planeación)
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                <input
+                  required
+                  value={ncClave}
+                  onChange={(e) => setNcClave(e.target.value.toUpperCase())}
+                  placeholder="Clave corta (ej. TOMATE, ZARZA) *"
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono font-bold"
+                />
+                <input
+                  required
+                  value={ncNombre}
+                  onChange={(e) => setNcNombre(e.target.value)}
+                  placeholder="Nombre visible (ej. Tomate Saladette) *"
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold"
+                />
+                <select
+                  value={ncUnidad}
+                  onChange={(e) => setNcUnidad(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 font-bold"
+                >
+                  <option value="Cajas">Cajas</option>
+                  <option value="Cubetas">Cubetas</option>
+                  <option value="Kg">Kilogramos (Kg)</option>
+                </select>
+                <label className="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-bold">
+                  <span>Color mapa:</span>
+                  <input
+                    type="color"
+                    value={ncColor}
+                    onChange={(e) => setNcColor(e.target.value)}
+                    className="w-8 h-6 border-0 bg-transparent cursor-pointer"
+                  />
+                </label>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNewCultivo(false)}
+                  className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 font-bold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-black"
+                >
+                  Crear Cultivo
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Form: Config Rancho y Villas */}
+          {showRanchoCfg && (
+            <form
+              onSubmit={handleSaveRanchoCfg}
+              className="bg-slate-50 border-2 border-slate-300 rounded-2xl p-4 flex flex-wrap items-end gap-3 text-xs"
+            >
+              <label className="flex-1 min-w-[200px] space-y-1">
+                <span className="font-bold text-slate-700">Nombre del Rancho / Sitio</span>
+                <input
+                  required
+                  value={rcNombre}
+                  onChange={(e) => setRcNombre(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold"
+                />
+              </label>
+              <label className="w-48 space-y-1">
+                <span className="font-bold text-slate-700">Capacidad Villas (camas)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={5000}
+                  value={rcVillas}
+                  onChange={(e) => setRcVillas(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold"
+                />
+              </label>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black"
+              >
+                Guardar Rancho
+              </button>
+            </form>
+          )}
+
+          {/* Mapa visual agrupado por estructura */}
+          {estructurasPresentes.map((est) => {
+            const bloques = data.planograma.filter((b) => b.tipo_estructura === est);
+            return (
+              <div key={est} className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-black text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
+                    <Layers className="w-4 h-4 text-emerald-700" />
+                    {ESTRUCTURA_LABEL[est]} ({bloques.length} bloques)
+                  </h4>
+                  <span className="text-[11px] text-slate-500">
+                    Haz clic en un bloque para ver y editar su curva semanal
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
+                  {bloques.map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => {
+                        setTab(b.cultivo_clave);
+                        setCeldaMod(b.modulo_etiqueta);
+                        setImportModDestino(b.modulo_etiqueta);
+                      }}
+                      className="text-left rounded-xl border-2 p-3 hover:shadow-md transition bg-white flex flex-col justify-between gap-1.5"
+                      style={{ borderColor: b.color_hex }}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-black text-slate-900 truncate">
+                          {b.modulo_etiqueta}
+                        </span>
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: b.color_hex }}
+                        />
+                      </div>
+                      <div className="text-[11px] font-extrabold" style={{ color: b.color_hex }}>
+                        {b.cultivo_nombre}
+                        {b.variedad ? ` · ${b.variedad}` : ""}
+                      </div>
+                      <div className="text-[11px] text-slate-700 font-semibold">
+                        {b.total_cajas.toLocaleString("es-MX")} {b.unidad_cosecha}
+                      </div>
+                      <div className="text-[10px] text-slate-500 flex justify-between">
+                        <span>{b.semanas_activas} sem.</span>
+                        <span>{b.superficie_ha} ha</span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ================================================================== */}
+      {/* TAB 2: CONSOLIDADO DEL RANCHO (DINÁMICO TODOS LOS CULTIVOS)        */}
+      {/* ================================================================== */}
       {tab === "CONSOLIDADO" && data && (
         <div className="space-y-4">
           {data.alertas_contratacion.length > 0 && (
@@ -492,12 +985,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                     <span className="text-slate-800 font-semibold">{a.mensaje}</span>
                     <button
                       type="button"
-                      onClick={() =>
-                        void handleGenerarF01(
-                          a.cultivo_clave as "FRAMB" | "ARAND" | "FRESA",
-                          a.semana_objetivo
-                        )
-                      }
+                      onClick={() => void handleGenerarF01(a.cultivo_clave, a.semana_objetivo)}
                       className="shrink-0 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
                     >
                       Pedir vacantes (F01)
@@ -511,37 +999,35 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
           <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
             <div className="px-4 py-2.5 bg-slate-50 border-b text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
               <BarChart3 className="w-4 h-4 text-emerald-700" />
-              Consolidado Semanal: Cajas + Personal + Tope Villas (160)
+              Consolidado Semanal: Todos los Cultivos Activos + Villas ({data.rancho.villas_capacidad_max})
             </div>
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-100 text-[11px] font-bold text-slate-700">
                 <tr>
                   <th className="px-3 py-2">Sem</th>
-                  <th className="px-3 py-2 text-right">Cajas Framb.</th>
-                  <th className="px-3 py-2 text-right">Cajas Aránd.</th>
-                  <th className="px-3 py-2 text-right">Cajas Fresa</th>
-                  <th className="px-3 py-2 text-right">Total Cajas</th>
-                  <th className="px-3 py-2 text-right">Pers. Framb.</th>
-                  <th className="px-3 py-2 text-right">Pers. Aránd.</th>
-                  <th className="px-3 py-2 text-right">Pers. Fresa</th>
+                  {data.cultivos.map((c) => (
+                    <th key={`c-${c.cultivo_clave}`} className="px-3 py-2 text-right">
+                      {c.cultivo_nombre} (uds)
+                    </th>
+                  ))}
+                  <th className="px-3 py-2 text-right">Total Uds</th>
                   <th className="px-3 py-2 text-right">Total Pers.</th>
                   <th className="px-3 py-2 text-right">Local / Foráneo</th>
-                  <th className="px-3 py-2">Villas (160)</th>
+                  <th className="px-3 py-2">Villas ({data.rancho.villas_capacidad_max})</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
                 {data.consolidado.map((r) => (
                   <tr key={r.semana_num} className="hover:bg-slate-50">
                     <td className="px-3 py-2 font-mono font-black text-slate-900">S{r.semana_num}</td>
-                    <td className="px-3 py-2 text-right">{r.cajas_framb.toLocaleString("es-MX")}</td>
-                    <td className="px-3 py-2 text-right">{r.cajas_arand.toLocaleString("es-MX")}</td>
-                    <td className="px-3 py-2 text-right">{r.cajas_fresa.toLocaleString("es-MX")}</td>
+                    {data.cultivos.map((c) => (
+                      <td key={`v-${c.cultivo_clave}`} className="px-3 py-2 text-right">
+                        {(r.cajas_por_cultivo[c.cultivo_clave] ?? 0).toLocaleString("es-MX")}
+                      </td>
+                    ))}
                     <td className="px-3 py-2 text-right font-bold text-emerald-900">
                       {r.cajas_total.toLocaleString("es-MX")}
                     </td>
-                    <td className="px-3 py-2 text-right">{r.personal_framb}</td>
-                    <td className="px-3 py-2 text-right">{r.personal_arand}</td>
-                    <td className="px-3 py-2 text-right">{r.personal_fresa}</td>
                     <td className="px-3 py-2 text-right font-black text-slate-900">{r.personal_total}</td>
                     <td className="px-3 py-2 text-right text-[11px]">
                       {r.locales_total} L / <strong>{r.foraneos_total} F</strong>
@@ -556,7 +1042,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                             : "bg-emerald-100 text-emerald-900"
                         }`}
                       >
-                        {r.foraneos_total}/160 ({r.villas_estado})
+                        {r.foraneos_total}/{r.villas_capacidad} ({r.villas_estado})
                       </span>
                     </td>
                   </tr>
@@ -567,17 +1053,21 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
         </div>
       )}
 
-      {/* TAB CULTIVO INDIVIDUAL */}
-      {tab !== "CONSOLIDADO" && activeCrop && (
+      {/* ================================================================== */}
+      {/* TAB 3+: CULTIVO INDIVIDUAL (MATRIZ MODULO x SEMANA + PERSONAL)     */}
+      {/* ================================================================== */}
+      {activeCrop && (
         <div className="space-y-4">
-          {/* KPIs del cultivo + botones de accion */}
+          {/* KPIs del cultivo */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="bg-white rounded-2xl p-3 border border-slate-200">
-              <div className="text-[11px] font-bold text-slate-500">Cajas Proyectadas ({activeCrop.config.cultivo_nombre})</div>
+              <div className="text-[11px] font-bold text-slate-500">
+                {activeCrop.config.unidad_cosecha} Proyectadas ({activeCrop.config.cultivo_nombre})
+              </div>
               <div className="text-2xl font-black text-slate-900">
                 {activeCrop.totales.cajas_totales.toLocaleString("es-MX")}
               </div>
-              <div className="text-[11px] text-slate-500">{activeCrop.modulos.length} módulos activos</div>
+              <div className="text-[11px] text-slate-500">{activeCrop.modulos.length} módulos / bloques</div>
             </div>
             <div className="bg-white rounded-2xl p-3 border border-slate-200">
               <div className="text-[11px] font-bold text-slate-500">Semana Pico</div>
@@ -585,7 +1075,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                 {activeCrop.totales.pico_semana ? `Semana ${activeCrop.totales.pico_semana}` : "Sin curva"}
               </div>
               <div className="text-[11px] text-slate-500">
-                {activeCrop.totales.pico_cajas.toLocaleString("es-MX")} cajas/semana
+                {activeCrop.totales.pico_cajas.toLocaleString("es-MX")} {activeCrop.config.unidad_cosecha}/sem
               </div>
             </div>
             <div className="bg-white rounded-2xl p-3 border border-slate-200">
@@ -610,16 +1100,16 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
             </div>
           </div>
 
-          {/* Barra de acciones del cultivo */}
+          {/* Barra de herramientas + Importador Flexible (Todos o Solo 1 Modulo) */}
           <div className="bg-white rounded-2xl p-3 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setShowConfig((v) => !v)}
                 className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold inline-flex items-center gap-1.5"
               >
                 <Settings className="w-4 h-4" />
-                {showConfig ? "Cerrar Reglas" : "Configurar Reglas del Cultivo"}
+                {showConfig ? "Cerrar Reglas" : "Configurar Reglas"}
               </button>
               <button
                 type="button"
@@ -627,23 +1117,44 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                 className="px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold inline-flex items-center gap-1.5"
               >
                 <Plus className="w-4 h-4" />
-                Capturar / Editar Módulo-Semana
+                + Agregar Módulo / Semana
               </button>
-              <label className="px-3 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer">
-                <Upload className="w-4 h-4" />
-                {uploadingExcel ? "Importando..." : "Subir Excel (.xlsx)"}
-                <input
-                  type="file"
-                  accept=".xlsx"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void handleUploadExcel(f);
-                    e.target.value = "";
-                  }}
-                />
-              </label>
+
+              {/* Importador Excel flexible */}
+              <div className="flex flex-wrap items-center gap-1.5 bg-sky-50 border border-sky-200 rounded-xl px-2.5 py-1">
+                <select
+                  value={importModo}
+                  onChange={(e) => setImportModo(e.target.value as "TODOS" | "MODULO")}
+                  className="rounded-lg border border-sky-300 bg-white px-2 py-1 font-bold text-[11px]"
+                >
+                  <option value="TODOS">Excel: Todos los módulos</option>
+                  <option value="MODULO">Excel: Solo 1 módulo</option>
+                </select>
+                {importModo === "MODULO" && (
+                  <input
+                    value={importModDestino}
+                    onChange={(e) => setImportModDestino(e.target.value)}
+                    placeholder="Nombre del módulo"
+                    className="w-36 rounded-lg border border-sky-300 bg-white px-2 py-1 font-bold text-[11px]"
+                  />
+                )}
+                <label className="px-2.5 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 text-white font-bold inline-flex items-center gap-1 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  {uploadingExcel ? "Importando..." : "Subir .xlsx"}
+                  <input
+                    type="file"
+                    accept=".xlsx"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleUploadExcel(f);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              </div>
             </div>
+
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] font-bold text-slate-600">Destino de vacantes:</span>
               <select
@@ -678,7 +1189,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
               </h4>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
                 <label className="space-y-1">
-                  <span className="font-bold text-[11px] text-slate-600">Cajas/sem cos. (arranque)</span>
+                  <span className="font-bold text-[11px] text-slate-600">Uds/sem cos. (arranque)</span>
                   <input
                     type="number"
                     step="0.1"
@@ -690,7 +1201,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="font-bold text-[11px] text-slate-600">Cajas/sem cos. (pico)</span>
+                  <span className="font-bold text-[11px] text-slate-600">Uds/sem cos. (pico)</span>
                   <input
                     type="number"
                     step="0.1"
@@ -728,7 +1239,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="font-bold text-[11px] text-slate-600">Cajas/sem pesador</span>
+                  <span className="font-bold text-[11px] text-slate-600">Uds/sem pesador</span>
                   <input
                     type="number"
                     step="1"
@@ -843,7 +1354,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                   className="px-4 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black inline-flex items-center gap-1.5"
                 >
                   <Save className="w-4 h-4" />
-                  Guardar y Recalcular
+                  Guardar y Recalcular en Cascada
                 </button>
               </div>
             </form>
@@ -852,16 +1363,16 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
           {/* Captura rapida de celda modulo-semana */}
           {showCeldaForm && (
             <form
-              onSubmit={handleSaveCelda}
+              onSubmit={handleSaveCeldaForm}
               className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-3.5 flex flex-wrap items-end gap-2 text-xs"
             >
               <label className="space-y-1">
-                <span className="font-bold text-[11px] text-emerald-950">Módulo / Bloque</span>
+                <span className="font-bold text-[11px] text-emerald-950">Módulo / Macrotúnel</span>
                 <input
                   required
                   value={celdaMod}
                   onChange={(e) => setCeldaMod(e.target.value)}
-                  placeholder="Ej. Módulo 1"
+                  placeholder="Ej. Módulo 1 / Macrotúnel 1"
                   className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-bold"
                 />
               </label>
@@ -877,23 +1388,145 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-bold text-[11px] text-emerald-950">Cajas proyectadas (0 = borrar)</span>
+                <span className="font-bold text-[11px] text-emerald-950">
+                  {activeCrop.config.unidad_cosecha} (0 = borrar)
+                </span>
                 <input
                   type="number"
                   min={0}
                   step="0.1"
                   value={celdaCajas}
                   onChange={(e) => setCeldaCajas(Number(e.target.value))}
-                  className="w-36 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-bold"
+                  className="w-32 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-bold"
                 />
               </label>
               <button
                 type="submit"
                 className="px-4 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black"
               >
-                Guardar Celda
+                Guardar y Recalcular
               </button>
             </form>
+          )}
+
+          {/* MATRIZ EDITABLE DE CURVAS POR MODULO x SEMANA (sin depender de Excel) */}
+          {activeCrop.modulos.length > 0 && activeCrop.semanas_ordenadas.length > 0 && (
+            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+              <div className="px-4 py-2.5 bg-slate-50 border-b flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-extrabold text-slate-800 inline-flex items-center gap-1.5">
+                  <Grid className="w-4 h-4 text-emerald-700" />
+                  Matriz Editable de Curvas por Módulo × Semana ({activeCrop.config.unidad_cosecha})
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Haz clic en cualquier número para editarlo; al guardar se recalcula todo en cascada.
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-[11px] text-right border-collapse">
+                  <thead className="bg-slate-100 text-slate-700 font-bold">
+                    <tr>
+                      <th className="px-3 py-2 text-left sticky left-0 bg-slate-100 z-10 border-r">
+                        Módulo / Bloque
+                      </th>
+                      {activeCrop.semanas_ordenadas.map((s) => (
+                        <th key={s} className="px-2 py-2 font-mono">
+                          S{s}
+                        </th>
+                      ))}
+                      <th className="px-3 py-2 bg-slate-200 text-slate-900">TOTAL</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {activeCrop.modulos.map((m) => (
+                      <tr key={m.modulo_etiqueta} className="hover:bg-emerald-50/40">
+                        <td className="px-3 py-1.5 text-left font-bold text-slate-900 sticky left-0 bg-white border-r whitespace-nowrap">
+                          {m.modulo_etiqueta}
+                        </td>
+                        {activeCrop.semanas_ordenadas.map((s) => {
+                          const val = m.cajas_por_semana[String(s)] ?? 0;
+                          const isEditing =
+                            editingCell?.mod === m.modulo_etiqueta && editingCell?.sem === s;
+                          return (
+                            <td key={s} className="px-1.5 py-1 border-r border-slate-100">
+                              {isEditing ? (
+                                <input
+                                  autoFocus
+                                  type="number"
+                                  step="0.1"
+                                  min={0}
+                                  value={editingCell.val}
+                                  onChange={(e) =>
+                                    setEditingCell({ ...editingCell, val: e.target.value })
+                                  }
+                                  onBlur={() =>
+                                    void persistCelda(
+                                      activeCrop.config.cultivo_clave,
+                                      m.modulo_etiqueta,
+                                      s,
+                                      Number(editingCell.val || 0)
+                                    )
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                      void persistCelda(
+                                        activeCrop.config.cultivo_clave,
+                                        m.modulo_etiqueta,
+                                        s,
+                                        Number(editingCell.val || 0)
+                                      );
+                                    } else if (e.key === "Escape") {
+                                      setEditingCell(null);
+                                    }
+                                  }}
+                                  className="w-16 rounded border-2 border-emerald-600 bg-white px-1 py-0.5 text-right font-mono font-bold text-slate-900"
+                                />
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingCell({
+                                      mod: m.modulo_etiqueta,
+                                      sem: s,
+                                      val: String(val),
+                                    })
+                                  }
+                                  className={`w-full px-1 py-0.5 rounded hover:bg-emerald-100 font-mono ${
+                                    val > 0 ? "text-slate-900 font-semibold" : "text-slate-300"
+                                  }`}
+                                >
+                                  {val > 0 ? val.toLocaleString("es-MX") : "·"}
+                                </button>
+                              )}
+                            </td>
+                          );
+                        })}
+                        <td className="px-3 py-1.5 font-mono font-black bg-slate-50 text-emerald-950">
+                          {m.total_cajas.toLocaleString("es-MX")}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="bg-emerald-50 font-black text-emerald-950 border-t-2 border-emerald-200">
+                    <tr>
+                      <td className="px-3 py-2 text-left sticky left-0 bg-emerald-50 border-r">
+                        TOTAL SEMANAL
+                      </td>
+                      {activeCrop.semanas_ordenadas.map((s) => {
+                        const sRow = activeCrop.semanas.find((x) => x.semana_num === s);
+                        return (
+                          <td key={s} className="px-2 py-2 font-mono">
+                            {(sRow?.cajas ?? 0).toLocaleString("es-MX")}
+                          </td>
+                        );
+                      })}
+                      <td className="px-3 py-2 font-mono bg-emerald-100">
+                        {activeCrop.totales.cajas_totales.toLocaleString("es-MX")}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
           )}
 
           {/* Editor de ajuste manual (override) de semana */}
@@ -981,16 +1614,16 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
             </div>
           )}
 
-          {/* Tabla semanal del cultivo */}
+          {/* Tabla semanal de personal calculado en cascada */}
           <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
             {activeCrop.semanas.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-500 space-y-2">
                 <div className="font-bold text-slate-700">
-                  Aún no hay curva de cajas cargada para {activeCrop.config.cultivo_nombre}.
+                  Aún no hay curva cargada para {activeCrop.config.cultivo_nombre}.
                 </div>
                 <div>
-                  Usa el botón azul <strong>Subir Excel (.xlsx)</strong> o el botón verde{" "}
-                  <strong>Capturar / Editar Módulo-Semana</strong> para cargar su proyección y calcular personal automáticamente.
+                  Usa <strong>Subir .xlsx</strong> (todos los módulos o solo 1 módulo) o{" "}
+                  <strong>+ Agregar Módulo / Semana</strong> para iniciar su planeación en cascada.
                 </div>
               </div>
             ) : (
@@ -998,7 +1631,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                 <thead className="bg-slate-100 text-[11px] font-bold text-slate-700">
                   <tr>
                     <th className="px-3 py-2">Sem</th>
-                    <th className="px-3 py-2 text-right">Cajas</th>
+                    <th className="px-3 py-2 text-right">{activeCrop.config.unidad_cosecha}</th>
                     <th className="px-3 py-2 text-right">Cosech.</th>
                     <th className="px-3 py-2 text-right">Pesad.</th>
                     <th className="px-3 py-2 text-right">Superv.</th>
@@ -1056,7 +1689,9 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                           </button>
                           <button
                             type="button"
-                            onClick={() => void handleGenerarF01(tab, s.semana_num)}
+                            onClick={() =>
+                              void handleGenerarF01(activeCrop.config.cultivo_clave, s.semana_num)
+                            }
                             className="px-2 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-bold"
                           >
                             Pedir vacantes (F01)
@@ -1070,7 +1705,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
             )}
           </div>
 
-          {/* Observaciones y perfiles de puestos (guia de contratacion) */}
+          {/* Guía de contratación por puesto */}
           {activeCrop.config.notas_puestos_json &&
             Object.keys(activeCrop.config.notas_puestos_json).length > 0 && (
               <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
@@ -1080,7 +1715,10 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
                   {Object.entries(activeCrop.config.notas_puestos_json).map(([puesto, info]) => (
-                    <div key={puesto} className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1">
+                    <div
+                      key={puesto}
+                      className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1"
+                    >
                       <div className="flex items-center justify-between">
                         <strong className="text-slate-900">{puesto}</strong>
                         <span className="text-[10px] font-bold text-emerald-800">

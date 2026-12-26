@@ -185,7 +185,7 @@ const RH_GROUPS: Array<{
     id: "cosecha2027",
     label: "2. Cosecha 2027 y Villas",
     subTabs: [
-      { id: "planeacion", label: "Planeación por Cultivo (3 Berries)" },
+      { id: "planeacion", label: "Planograma y Planeación por Cultivo" },
       { id: "vip2027", label: "Banco VIP 2027 & Villas (160)" },
       { id: "ranking2026", label: "Ranking Cosechadores 2026" },
     ],

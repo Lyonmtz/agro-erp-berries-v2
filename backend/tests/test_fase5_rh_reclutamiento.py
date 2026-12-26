@@ -170,6 +170,39 @@ async def test_fase5_seeds_puestos_baterias_y_plantillas_downloads(
     assert r_f01.status_code == 201, r_f01.text
     assert r_f01.json()["total"] == 3
 
+    # 6) Planograma multi-cultivo y multi-estructura v2.6.0 (ej. Tomate + Macrotunel)
+    r_cult = await async_client.post(
+        "/api/v1/rh/planeacion-cosecha/cultivos",
+        headers=headers,
+        json={
+            "ciclo_clave": "2026-2027",
+            "cultivo_clave": "TOMATE",
+            "cultivo_nombre": "Tomate Saladette",
+            "color_hex": "#ea580c",
+            "unidad_cosecha": "Cajas",
+        },
+    )
+    assert r_cult.status_code == 201, r_cult.text
+    r_bl = await async_client.post(
+        "/api/v1/rh/planeacion-cosecha/planograma/bloque",
+        headers=headers,
+        json={
+            "rancho_clave": "RANCHO_PRINCIPAL",
+            "ciclo_clave": "2026-2027",
+            "modulo_etiqueta": "Macrotúnel 1",
+            "tipo_estructura": "MACROTUNEL",
+            "cultivo_clave": "TOMATE",
+            "variedad": "Saladette",
+            "superficie_ha": 1.5,
+            "estatus": "ACTIVO",
+        },
+    )
+    assert r_bl.status_code == 201, r_bl.text
+    r_plan2 = await async_client.get("/api/v1/rh/planeacion-cosecha/tablero", headers=headers)
+    assert r_plan2.status_code == 200, r_plan2.text
+    assert "TOMATE" in r_plan2.json()["por_cultivo"]
+    assert any(b["modulo_etiqueta"] == "Macrotúnel 1" and b["tipo_estructura"] == "MACROTUNEL" for b in r_plan2.json()["planograma"])
+
 
 @pytest.mark.asyncio
 async def test_fase5_flujo_publico_qr_origen_y_metricas_canales(

@@ -276,7 +276,7 @@ export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilt
         purpose="Control técnico de módulos, curvas de cosecha 2026–2027, labores culturales en parejas, fertirrigación Priva y sanidad PHI."
         steps={[
           "Revisa el Mapa de Módulos y sincroniza reales desde Campo/Empaque en 'Curvas y Simulador MO'.",
-          "En 'Labores Culturales', el Grower genera encargos, Jefatura (Ydania) arma parejas y Campo captura avance.",
+          "En 'Labores Culturales', el Grower genera encargos, Jefatura de Mano de Obra arma parejas y Campo captura avance.",
           "Registra lecturas Priva (pH/CE) y monitoreo de plagas; si marcas bloqueo PHI se detiene el corte en Tablet.",
         ]}
         tip="Rangos de referencia: Frambuesa/Fresa pH 5.6–6.0 · Arándano pH 5.2–5.6."

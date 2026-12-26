@@ -147,7 +147,7 @@ export function CulturalesJefaturaPanel({ session }: { session: AuthSession }) {
   const [gRitmo, setGRitmo] = useState("5");
   const [gNotas, setGNotas] = useState("");
 
-  // Form Reparto Jefatura (Ydania)
+  // Form Reparto Jefatura de Mano de Obra
   const [selectedEncargoId, setSelectedEncargoId] = useState<string>("");
   const [repLado, setRepLado] = useState<"NORTE" | "SUR" | "COMPLETO">("NORTE");
   const [repTramo, setRepTramo] = useState("Líneas 1 a 20");
@@ -292,7 +292,7 @@ export function CulturalesJefaturaPanel({ session }: { session: AuthSession }) {
           {[
             { id: "tablero", label: "1. Tablero Cultural y Reporte por Persona" },
             { id: "grower", label: "2. Plan del Grower (Solicitar Labores)" },
-            { id: "jefatura", label: "3. Reparto de Jefatura (Ydania · Parejas)" },
+            { id: "jefatura", label: "3. Reparto de Jefatura de Mano de Obra (Parejas)" },
           ].map((t) => (
             <button
               key={t.id}
@@ -590,12 +590,12 @@ export function CulturalesJefaturaPanel({ session }: { session: AuthSession }) {
         </div>
       )}
 
-      {/* SUB-TAB 3: REPARTO DE JEFATURA (YDANIA) */}
+      {/* SUB-TAB 3: REPARTO DE JEFATURA DE MANO DE OBRA */}
       {subTab === "jefatura" && (
         <form onSubmit={handleRepartir} className="bg-white rounded-2xl border-2 border-indigo-200 p-4 space-y-3 text-xs">
           <h4 className="font-extrabold text-indigo-950 flex items-center gap-1.5 text-sm">
             <Users className="w-4 h-4 text-indigo-700" />
-            Reparto de Mano de Obra — Jefatura (Ydania) · Individual o Pareja
+            Reparto de Mano de Obra — Jefatura de Mano de Obra · Individual o Pareja
           </h4>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <label className="sm:col-span-2 space-y-1">
