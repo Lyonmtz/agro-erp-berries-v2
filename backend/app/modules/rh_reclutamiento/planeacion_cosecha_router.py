@@ -2,11 +2,13 @@ from datetime import date
 import io
 import json
 import math
+import os
 import re
 import uuid
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi.responses import FileResponse
 from openpyxl import load_workbook
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -70,6 +72,10 @@ class ActualizarRanchoConfigIn(BaseModel):
     notas: Optional[str] = None
 
 
+class GuardarPoligonoIn(BaseModel):
+    poligono_json: List[List[float]] = Field(..., min_length=3, max_length=30)
+
+
 class GuardarBloquePlanogramaIn(BaseModel):
     rancho_clave: str = "RANCHO_PRINCIPAL"
     ciclo_clave: str = "2026-2027"
@@ -131,12 +137,15 @@ async def _construir_tablero(
     ciclo_clave: str,
     rancho_clave: str = "RANCHO_PRINCIPAL",
 ) -> Dict[str, Any]:
-    # Config del rancho / ciclo (tope Villas configurable)
+    # Config del rancho / ciclo (tope Villas configurable + imagen del plano)
     rancho_row = (
         await db.execute(
             text(
                 """
-                SELECT rancho_clave, rancho_nombre, ciclo_clave, villas_capacidad_max, notas
+                SELECT
+                    rancho_clave, rancho_nombre, ciclo_clave, villas_capacidad_max,
+                    COALESCE(plano_imagen_url, '/planos/plano-rancho-principal.png') AS plano_imagen_url,
+                    notas
                 FROM planograma_ranchos_ciclos
                 WHERE rancho_clave = :rc AND ciclo_clave = :ciclo
                 """
@@ -152,6 +161,7 @@ async def _construir_tablero(
             "rancho_nombre": "Rancho Principal (Tuxcueca)",
             "ciclo_clave": ciclo_clave,
             "villas_capacidad_max": 160,
+            "plano_imagen_url": "/planos/plano-rancho-principal.png",
             "notas": None,
         }
     )
@@ -195,6 +205,7 @@ async def _construir_tablero(
                     tipo_estructura, cultivo_clave, variedad,
                     superficie_ha::float, COALESCE(plantas_totales, 0)::int AS plantas_totales,
                     COALESCE(tuneles, 0)::int AS tuneles,
+                    poligono_json,
                     estatus, orden_visual, notas
                 FROM planograma_bloques_rancho
                 WHERE rancho_clave = :rc AND ciclo_clave = :ciclo
@@ -713,6 +724,82 @@ async def guardar_bloque_planograma(
     )
     await db.commit()
     return created
+
+
+@router.put("/planograma/bloque/{bloque_id}/poligono")
+async def guardar_poligono_bloque(
+    bloque_id: str,
+    data: GuardarPoligonoIn,
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    pts = [[round(max(0.0, min(100.0, float(p[0]))), 2), round(max(0.0, min(100.0, float(p[1]))), 2)] for p in data.poligono_json if len(p) >= 2]
+    if len(pts) < 3:
+        raise HTTPException(status_code=400, detail="Un polígono requiere al menos 3 puntos.")
+    row = (
+        await db.execute(
+            text(
+                """
+                UPDATE planograma_bloques_rancho
+                   SET poligono_json = CAST(:poly AS JSONB),
+                       actualizado_en = NOW()
+                 WHERE id = CAST(:bid AS UUID)
+                RETURNING id::text, modulo_etiqueta, cultivo_clave, poligono_json
+                """
+            ),
+            {"bid": bloque_id, "poly": json.dumps(pts)},
+        )
+    ).mappings().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Bloque del planograma no encontrado.")
+    await db.commit()
+    return dict(row)
+
+
+@router.post("/rancho-plano")
+async def subir_imagen_plano_rancho(
+    rancho_clave: str = Query("RANCHO_PRINCIPAL"),
+    ciclo_clave: str = Query("2026-2027"),
+    archivo: UploadFile = File(...),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.gestionar", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    raw = await archivo.read()
+    if not raw or len(raw) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Imagen vacía o mayor a 15MB.")
+    ext = ".png"
+    fname_orig = (archivo.filename or "").lower()
+    if fname_orig.endswith(".jpg") or fname_orig.endswith(".jpeg"):
+        ext = ".jpg"
+    elif fname_orig.endswith(".webp"):
+        ext = ".webp"
+    os.makedirs("/app/uploads/planos", exist_ok=True)
+    safe_name = f"{re.sub(r'[^A-Za-z0-9_-]', '', rancho_clave)}_{uuid.uuid4().hex[:8]}{ext}"
+    full_path = os.path.join("/app/uploads/planos", safe_name)
+    with open(full_path, "wb") as fh:
+        fh.write(raw)
+    url = f"/api/v1/rh/planeacion-cosecha/rancho-plano/{safe_name}"
+    await db.execute(
+        text(
+            """
+            UPDATE planograma_ranchos_ciclos
+               SET plano_imagen_url = :url, actualizado_en = NOW()
+             WHERE rancho_clave = :rc AND ciclo_clave = :ciclo
+            """
+        ),
+        {"url": url, "rc": rancho_clave, "ciclo": ciclo_clave},
+    )
+    await db.commit()
+    return {"ok": True, "plano_imagen_url": url}
+
+
+@router.get("/rancho-plano/{filename}")
+async def obtener_imagen_plano_rancho(filename: str):
+    safe = os.path.basename(filename)
+    full_path = os.path.join("/app/uploads/planos", safe)
+    if not os.path.isfile(full_path):
+        raise HTTPException(status_code=404, detail="Imagen de plano no encontrada.")
+    return FileResponse(full_path)
 
 
 @router.put("/config/{cultivo_clave}")

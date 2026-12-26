@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import type { AuthSession } from "../types";
+import { RanchoPlanoPoligonosMap } from "./RanchoPlanoPoligonosMap";
 import { SectionGuide } from "./ui/UxHelpers";
 
 interface Props {
@@ -78,6 +79,7 @@ interface PlanogramaBloque {
   mini_curva: Array<{ semana_num: number; cajas: number }>;
   cajas_por_planta: number;
   densidad_plantas_ha: number;
+  poligono_json?: number[][] | null;
 }
 
 interface SemanaCalc {
@@ -140,6 +142,7 @@ interface TableroData {
     rancho_nombre: string;
     ciclo_clave: string;
     villas_capacidad_max: number;
+    plano_imagen_url?: string | null;
     notas: string | null;
   };
   cultivos: CultivoMeta[];
@@ -186,7 +189,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
   const [err, setErr] = useState<string | null>(null);
 
   // Planograma forms: Nuevo Bloque, Nuevo Cultivo, Config Rancho/Villas + modo visual
-  const [planoModo, setPlanoModo] = useState<"COSECHA" | "PLANTAS">("COSECHA");
+  const [planoModo, setPlanoModo] = useState<"MAPA" | "COSECHA" | "PLANTAS">("MAPA");
   const [showNewBloque, setShowNewBloque] = useState(false);
   const [blMod, setBlMod] = useState("");
   const [blEst, setBlEst] = useState<"INVERNADERO" | "MACROTUNEL" | "MALLA_SOMBRA" | "CAMPO_ABIERTO">("MACROTUNEL");
@@ -708,6 +711,17 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
               <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
                 <button
                   type="button"
+                  onClick={() => setPlanoModo("MAPA")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition ${
+                    planoModo === "MAPA"
+                      ? "bg-emerald-800 text-white shadow-xs"
+                      : "text-slate-700 hover:bg-white"
+                  }`}
+                >
+                  Plano con Polígonos
+                </button>
+                <button
+                  type="button"
                   onClick={() => setPlanoModo("COSECHA")}
                   className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition ${
                     planoModo === "COSECHA"
@@ -715,7 +729,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                       : "text-slate-700 hover:bg-white"
                   }`}
                 >
-                  Plano de Cosecha (Curvas)
+                  Tarjetas Cosecha
                 </button>
                 <button
                   type="button"
@@ -726,7 +740,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                       : "text-slate-700 hover:bg-white"
                   }`}
                 >
-                  Plano de Plantas / Invernadero
+                  Tarjetas Plantas
                 </button>
               </div>
               <button
@@ -970,8 +984,35 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
             </form>
           )}
 
-          {/* Mapa visual agrupado por estructura y ordenado por cultivo */}
-          {estructurasPresentes.map((est) => {
+          {/* Vista 1: Plano Arquitectonico Interactivo con Poligonos por Cultivo */}
+          {planoModo === "MAPA" && (
+            <RanchoPlanoPoligonosMap
+              session={session}
+              planoImagenUrl={data.rancho.plano_imagen_url || "/planos/plano-rancho-principal.png"}
+              bloques={data.planograma}
+              onSelectBloque={(b) => {
+                setTab(b.cultivo_clave);
+                setCeldaMod(b.modulo_etiqueta);
+                setImportModDestino(b.modulo_etiqueta);
+              }}
+              onEditBloque={(b) => {
+                setBlMod(b.modulo_etiqueta);
+                setBlEst(b.tipo_estructura as "INVERNADERO" | "MACROTUNEL" | "MALLA_SOMBRA" | "CAMPO_ABIERTO");
+                setBlCult(b.cultivo_clave);
+                setBlVar(b.variedad || "");
+                setBlHa(b.superficie_ha || 1);
+                setBlPlantas(b.plantas_totales || 0);
+                setBlTuneles(b.tuneles || 0);
+                setShowNewBloque(true);
+                setShowNewCultivo(false);
+                setShowRanchoCfg(false);
+              }}
+              onRefresh={loadTablero}
+            />
+          )}
+
+          {/* Mapa visual en tarjetas agrupado por estructura y ordenado por cultivo */}
+          {planoModo !== "MAPA" && estructurasPresentes.map((est) => {
             const bloquesEst = data.planograma.filter((b) => b.tipo_estructura === est);
             const cultivosEnEst = data.cultivos.filter((c) =>
               bloquesEst.some((b) => b.cultivo_clave === c.cultivo_clave)
