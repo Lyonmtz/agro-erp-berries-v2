@@ -1,8 +1,14 @@
 {
-  "erp_version": "2.6.1",
-  "web_version": "v2.6.1",
+  "erp_version": "2.7.0",
+  "web_version": "v2.7.0",
   "release_date": "2026-12-26",
   "changelog": [
+    {
+      "version": "2.7.0",
+      "web_version": "v2.7.0",
+      "date": "2026-12-26",
+      "summary": "Planograma Visual con doble vista interactiva (migracion 0041): Plano de Cosecha con mini-grafica de curva semanal por invernadero y Plano de Plantas por Invernadero (plantas reales sincronizadas desde config_modulos_cultivo, tuneles, hectareas, rendimiento por planta + Fresa M21 y M22 con 216,000 plantas)."
+    },
     {
       "version": "2.6.1",
       "web_version": "v2.6.1",

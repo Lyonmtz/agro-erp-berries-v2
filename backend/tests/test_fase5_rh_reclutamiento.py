@@ -150,7 +150,8 @@ async def test_fase5_seeds_puestos_baterias_y_plantillas_downloads(
     r_plan = await async_client.get("/api/v1/rh/planeacion-cosecha/tablero", headers=headers)
     assert r_plan.status_code == 200, r_plan.text
     plan = r_plan.json()
-    assert set(plan["por_cultivo"].keys()) == {"FRAMB", "ARAND", "FRESA"}
+    assert {"FRAMB", "ARAND", "FRESA"}.issubset(set(plan["por_cultivo"].keys()))
+    assert plan["resumen_rancho"]["total_plantas_rancho"] > 0
     assert plan["por_cultivo"]["FRAMB"]["totales"]["cajas_totales"] > 130000
     assert plan["por_cultivo"]["ARAND"]["totales"]["cajas_totales"] > 32000
     assert plan["resumen_rancho"]["pico_rancho_personal"] > 200

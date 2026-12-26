@@ -66,11 +66,18 @@ interface PlanogramaBloque {
   unidad_cosecha: string;
   variedad: string | null;
   superficie_ha: number;
+  plantas_totales: number;
+  tuneles: number;
   estatus: "ACTIVO" | "PREPARACION" | "DESCANSO";
   orden_visual: number;
   notas: string | null;
   total_cajas: number;
   semanas_activas: number;
+  pico_cajas_bloque: number;
+  pico_semana_bloque: number | null;
+  mini_curva: Array<{ semana_num: number; cajas: number }>;
+  cajas_por_planta: number;
+  densidad_plantas_ha: number;
 }
 
 interface SemanaCalc {
@@ -144,6 +151,8 @@ interface TableroData {
     pico_rancho_cajas: number;
     villas_capacidad_max: number;
     semanas_villas_excedidas: number;
+    total_plantas_rancho: number;
+    total_hectareas_rancho: number;
   };
   por_cultivo: Record<string, CropBlock>;
   consolidado: ConsolidadoRow[];
@@ -176,13 +185,16 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  // Planograma forms: Nuevo Bloque, Nuevo Cultivo, Config Rancho/Villas
+  // Planograma forms: Nuevo Bloque, Nuevo Cultivo, Config Rancho/Villas + modo visual
+  const [planoModo, setPlanoModo] = useState<"COSECHA" | "PLANTAS">("COSECHA");
   const [showNewBloque, setShowNewBloque] = useState(false);
   const [blMod, setBlMod] = useState("");
   const [blEst, setBlEst] = useState<"INVERNADERO" | "MACROTUNEL" | "MALLA_SOMBRA" | "CAMPO_ABIERTO">("MACROTUNEL");
   const [blCult, setBlCult] = useState("ARAND");
   const [blVar, setBlVar] = useState("");
   const [blHa, setBlHa] = useState(1.0);
+  const [blPlantas, setBlPlantas] = useState(14000);
+  const [blTuneles, setBlTuneles] = useState(10);
 
   const [showNewCultivo, setShowNewCultivo] = useState(false);
   const [ncClave, setNcClave] = useState("");
@@ -309,6 +321,8 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
           cultivo_clave: blCult,
           variedad: blVar.trim() || null,
           superficie_ha: Number(blHa),
+          plantas_totales: Number(blPlantas),
+          tuneles: Number(blTuneles),
           estatus: "ACTIVO",
         },
       });
@@ -591,12 +605,12 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
             </div>
           </div>
           <div className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm">
-            <div className="text-[11px] font-bold text-slate-500">Planograma y Cultivos Activos</div>
+            <div className="text-[11px] font-bold text-slate-500">Plantas y Bloques del Rancho</div>
             <div className="text-2xl font-black text-slate-900">
-              {data.planograma.length} bloques · {data.cultivos.length} cultivos
+              {(data.resumen_rancho.total_plantas_rancho ?? 0).toLocaleString("es-MX")} plantas
             </div>
             <div className="text-[11px] text-slate-500">
-              {data.alertas_contratacion.length} saltos fuertes de contratación
+              {data.planograma.length} bloques · {data.resumen_rancho.total_hectareas_rancho ?? 0} ha · {data.cultivos.length} cultivos
             </div>
           </div>
         </div>
@@ -688,9 +702,33 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
       {/* ================================================================== */}
       {tab === "PLANOGRAMA" && data && (
         <div className="space-y-4">
-          {/* Acciones del Planograma */}
+          {/* Acciones del Planograma + Selector Visual Cosecha vs Plantas */}
           <div className="bg-white rounded-2xl p-3 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setPlanoModo("COSECHA")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition ${
+                    planoModo === "COSECHA"
+                      ? "bg-emerald-800 text-white shadow-xs"
+                      : "text-slate-700 hover:bg-white"
+                  }`}
+                >
+                  Plano de Cosecha (Curvas)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlanoModo("PLANTAS")}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition ${
+                    planoModo === "PLANTAS"
+                      ? "bg-emerald-800 text-white shadow-xs"
+                      : "text-slate-700 hover:bg-white"
+                  }`}
+                >
+                  Plano de Plantas / Invernadero
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => {
@@ -713,7 +751,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                 className="px-3 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-extrabold inline-flex items-center gap-1.5"
               >
                 <Sprout className="w-4 h-4" />
-                + Nuevo Cultivo (ej. Tomate, Zarzamora)
+                + Nuevo Cultivo (Tomate, Zarza...)
               </button>
               <button
                 type="button"
@@ -725,7 +763,7 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                 className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold inline-flex items-center gap-1.5"
               >
                 <Building2 className="w-4 h-4" />
-                Configurar Rancho y Villas
+                Rancho y Villas
               </button>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -741,21 +779,21 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
             </div>
           </div>
 
-          {/* Form: Nuevo Bloque / Macrotunel */}
+          {/* Form: Nuevo / Editar Bloque / Macrotunel */}
           {showNewBloque && (
             <form
               onSubmit={handleSaveBloque}
               className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-4 space-y-3 text-xs"
             >
               <h4 className="font-black text-emerald-950">
-                Agregar o Reasignar Bloque en el Planograma ({data.ciclo_clave})
+                Agregar o Editar Bloque en el Planograma ({data.ciclo_clave})
               </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2">
                 <input
                   required
                   value={blMod}
                   onChange={(e) => setBlMod(e.target.value)}
-                  placeholder="Nombre (ej. Macrotúnel 1, Módulo 12) *"
+                  placeholder="Nombre (ej. Macrotúnel 1) *"
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold"
                 />
                 <select
@@ -786,16 +824,35 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                 <input
                   value={blVar}
                   onChange={(e) => setBlVar(e.target.value)}
-                  placeholder="Variedad (ej. Adelita, Biloxi, Saladette)"
+                  placeholder="Variedad (ej. Azra Blue)"
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2"
                 />
                 <input
                   type="number"
-                  step="0.1"
-                  min={0.1}
+                  min={0}
+                  value={blPlantas}
+                  onChange={(e) => setBlPlantas(Number(e.target.value))}
+                  placeholder="Plantas totales"
+                  title="Plantas totales en este bloque"
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  value={blTuneles}
+                  onChange={(e) => setBlTuneles(Number(e.target.value))}
+                  placeholder="Túneles"
+                  title="Número de túneles"
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold"
+                />
+                <input
+                  type="number"
+                  step="0.01"
+                  min={0.05}
                   value={blHa}
                   onChange={(e) => setBlHa(Number(e.target.value))}
                   placeholder="Hectáreas"
+                  title="Superficie en hectáreas"
                   className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold"
                 />
               </div>
@@ -935,6 +992,8 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                     .filter((b) => b.cultivo_clave === cult.cultivo_clave)
                     .sort((a, b) => naturalCompare(a.modulo_etiqueta, b.modulo_etiqueta));
                   const totalCult = bloquesCult.reduce((acc, b) => acc + b.total_cajas, 0);
+                  const totalPlantasCult = bloquesCult.reduce((acc, b) => acc + (b.plantas_totales || 0), 0);
+                  const maxPlantasCult = Math.max(1, ...bloquesCult.map((b) => b.plantas_totales || 0));
                   return (
                     <div key={cult.cultivo_clave} className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -949,44 +1008,130 @@ export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props
                           {cult.cultivo_nombre} ({bloquesCult.length} bloques)
                         </span>
                         <span className="text-[11px] font-bold text-slate-600">
-                          Total: {totalCult.toLocaleString("es-MX")} {cult.unidad_cosecha}
+                          {totalPlantasCult.toLocaleString("es-MX")} plantas · {totalCult.toLocaleString("es-MX")} {cult.unidad_cosecha}
                         </span>
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
-                        {bloquesCult.map((b) => (
-                          <button
-                            key={b.id}
-                            type="button"
-                            onClick={() => {
-                              setTab(b.cultivo_clave);
-                              setCeldaMod(b.modulo_etiqueta);
-                              setImportModDestino(b.modulo_etiqueta);
-                            }}
-                            className="text-left rounded-xl border-2 p-3 hover:shadow-md transition bg-white flex flex-col justify-between gap-1.5"
-                            style={{ borderColor: b.color_hex }}
-                          >
-                            <div className="flex items-center justify-between gap-1">
-                              <span className="text-xs font-black text-slate-900 truncate">
-                                {b.modulo_etiqueta}
-                              </span>
-                              <span
-                                className="w-2.5 h-2.5 rounded-full shrink-0"
-                                style={{ backgroundColor: b.color_hex }}
-                              />
+                        {bloquesCult.map((b) => {
+                          const maxCurva = Math.max(1, ...(b.mini_curva ?? []).map((x) => x.cajas));
+                          const pctPlantas = Math.round(((b.plantas_totales || 0) / maxPlantasCult) * 100);
+                          return (
+                            <div
+                              key={b.id}
+                              className="rounded-xl border-2 p-3 hover:shadow-md transition bg-white flex flex-col justify-between gap-1.5"
+                              style={{ borderColor: b.color_hex }}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTab(b.cultivo_clave);
+                                    setCeldaMod(b.modulo_etiqueta);
+                                    setImportModDestino(b.modulo_etiqueta);
+                                  }}
+                                  className="text-left text-xs font-black text-slate-900 truncate hover:underline"
+                                >
+                                  {b.modulo_etiqueta}
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Editar plantas, túneles o variedad"
+                                  onClick={() => {
+                                    setBlMod(b.modulo_etiqueta);
+                                    setBlEst(b.tipo_estructura);
+                                    setBlCult(b.cultivo_clave);
+                                    setBlVar(b.variedad || "");
+                                    setBlHa(b.superficie_ha || 1);
+                                    setBlPlantas(b.plantas_totales || 0);
+                                    setBlTuneles(b.tuneles || 0);
+                                    setShowNewBloque(true);
+                                    setShowNewCultivo(false);
+                                    setShowRanchoCfg(false);
+                                  }}
+                                  className="p-1 rounded hover:bg-slate-100 text-slate-400 hover:text-slate-700"
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                </button>
+                              </div>
+
+                              <div className="text-[10px] font-extrabold truncate" style={{ color: b.color_hex }}>
+                                {b.cultivo_nombre}
+                                {b.variedad ? ` · ${b.variedad}` : ""}
+                              </div>
+
+                              {planoModo === "COSECHA" ? (
+                                <>
+                                  {/* Mini-curva visual de cosecha semanal */}
+                                  <div
+                                    onClick={() => {
+                                      setTab(b.cultivo_clave);
+                                      setCeldaMod(b.modulo_etiqueta);
+                                      setImportModDestino(b.modulo_etiqueta);
+                                    }}
+                                    className="h-9 flex items-end gap-[2px] pt-1 cursor-pointer"
+                                    title="Clic para abrir la matriz editable"
+                                  >
+                                    {(b.mini_curva ?? []).length === 0 ? (
+                                      <span className="text-[10px] text-slate-400 italic self-center">
+                                        Sin curva cargada
+                                      </span>
+                                    ) : (
+                                      b.mini_curva.map((pt) => {
+                                        const hPct = Math.max(12, Math.round((pt.cajas / maxCurva) * 100));
+                                        const isPico = pt.semana_num === b.pico_semana_bloque;
+                                        return (
+                                          <div
+                                            key={pt.semana_num}
+                                            title={`S${pt.semana_num}: ${pt.cajas.toLocaleString("es-MX")} ${b.unidad_cosecha}`}
+                                            className="flex-1 rounded-t-xs transition-all"
+                                            style={{
+                                              height: `${hPct}%`,
+                                              backgroundColor: b.color_hex,
+                                              opacity: isPico ? 1 : 0.45,
+                                            }}
+                                          />
+                                        );
+                                      })
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] text-slate-900 font-black">
+                                    {b.total_cajas.toLocaleString("es-MX")} {b.unidad_cosecha}
+                                  </div>
+                                  <div className="text-[10px] text-slate-500 flex justify-between">
+                                    <span>{b.pico_semana_bloque ? `Pico S${b.pico_semana_bloque}` : "Sin pico"}</span>
+                                    <span>{(b.plantas_totales || 0).toLocaleString("es-MX")} plt</span>
+                                  </div>
+                                </>
+                              ) : (
+                                <>
+                                  {/* Vista visual de Plantas por Invernadero */}
+                                  <div className="text-sm font-black text-slate-900">
+                                    {(b.plantas_totales || 0).toLocaleString("es-MX")}{" "}
+                                    <span className="text-[10px] font-bold text-slate-500">plantas</span>
+                                  </div>
+                                  <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full"
+                                      style={{
+                                        width: `${Math.max(6, pctPlantas)}%`,
+                                        backgroundColor: b.color_hex,
+                                      }}
+                                    />
+                                  </div>
+                                  <div className="text-[10px] text-slate-700 font-semibold flex justify-between">
+                                    <span>{b.tuneles || 0} túneles</span>
+                                    <span>{b.superficie_ha} ha</span>
+                                  </div>
+                                  <div className="text-[10px] text-emerald-800 font-bold">
+                                    {b.cajas_por_planta > 0
+                                      ? `${b.cajas_por_planta} ${b.unidad_cosecha.toLowerCase()}/planta`
+                                      : "Sin curva de cosecha"}
+                                  </div>
+                                </>
+                              )}
                             </div>
-                            <div className="text-[11px] font-extrabold" style={{ color: b.color_hex }}>
-                              {b.cultivo_nombre}
-                              {b.variedad ? ` · ${b.variedad}` : ""}
-                            </div>
-                            <div className="text-[11px] text-slate-700 font-semibold">
-                              {b.total_cajas.toLocaleString("es-MX")} {b.unidad_cosecha}
-                            </div>
-                            <div className="text-[10px] text-slate-500 flex justify-between">
-                              <span>{b.semanas_activas} sem.</span>
-                              <span>{b.superficie_ha} ha</span>
-                            </div>
-                          </button>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   );

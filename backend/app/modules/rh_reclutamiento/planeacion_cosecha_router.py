@@ -78,6 +78,8 @@ class GuardarBloquePlanogramaIn(BaseModel):
     cultivo_clave: str = Field(..., min_length=2, max_length=16)
     variedad: Optional[str] = Field(None, max_length=60)
     superficie_ha: float = Field(1.0, gt=0, le=500)
+    plantas_totales: int = Field(0, ge=0, le=5000000)
+    tuneles: int = Field(0, ge=0, le=500)
     estatus: str = Field("ACTIVO", pattern="^(ACTIVO|PREPARACION|DESCANSO)$")
     notas: Optional[str] = None
 
@@ -191,7 +193,9 @@ async def _construir_tablero(
                 SELECT
                     id::text, rancho_clave, ciclo_clave, modulo_etiqueta,
                     tipo_estructura, cultivo_clave, variedad,
-                    superficie_ha::float, estatus, orden_visual, notas
+                    superficie_ha::float, COALESCE(plantas_totales, 0)::int AS plantas_totales,
+                    COALESCE(tuneles, 0)::int AS tuneles,
+                    estatus, orden_visual, notas
                 FROM planograma_bloques_rancho
                 WHERE rancho_clave = :rc AND ciclo_clave = :ciclo
                 ORDER BY orden_visual, modulo_etiqueta
@@ -292,9 +296,18 @@ async def _construir_tablero(
             cajas_por_sem[s] = round(cajas_por_sem.get(s, 0.0) + val, 2)
 
         for m in modulos_set:
+            serie_m = [
+                {"semana_num": s, "cajas": round(float(matriz_modulos[m].get(s, 0.0)), 2)}
+                for s in semanas_set
+                if matriz_modulos[m].get(s, 0.0) > 0
+            ]
+            pico_item = max(serie_m, key=lambda x: x["cajas"]) if serie_m else None
             totales_por_bloque[(ck, m)] = {
                 "total_cajas": round(sum(matriz_modulos[m].values()), 2),
-                "semanas_activas": sum(1 for v in matriz_modulos[m].values() if v > 0),
+                "semanas_activas": len(serie_m),
+                "pico_cajas_bloque": pico_item["cajas"] if pico_item else 0.0,
+                "pico_semana_bloque": pico_item["semana_num"] if pico_item else None,
+                "mini_curva": serie_m,
             }
 
         semanas_calc: List[Dict[str, Any]] = []
@@ -404,12 +417,23 @@ async def _construir_tablero(
             },
         }
 
-    # Enriquecer bloques del Planograma con info del cultivo y cajas proyectadas
+    # Enriquecer bloques del Planograma con info del cultivo, plantas, rendimiento y mini-curva visual
     planograma_bloques = []
+    total_plantas_rancho = 0
+    total_hectareas_rancho = 0.0
     for b in bloques_rows:
         ck = b["cultivo_clave"]
         cfg_b = configs_by_crop.get(ck)
-        stats = totales_por_bloque.get((ck, b["modulo_etiqueta"]), {"total_cajas": 0.0, "semanas_activas": 0})
+        stats = totales_por_bloque.get(
+            (ck, b["modulo_etiqueta"]),
+            {"total_cajas": 0.0, "semanas_activas": 0, "pico_cajas_bloque": 0.0, "pico_semana_bloque": None, "mini_curva": []},
+        )
+        plt = int(b.get("plantas_totales") or 0)
+        ha = float(b.get("superficie_ha") or 0.0)
+        total_plantas_rancho += plt
+        total_hectareas_rancho += ha
+        cajas_planta = round(stats["total_cajas"] / plt, 3) if plt > 0 else 0.0
+        densidad_ha = round(plt / ha, 0) if ha > 0 and plt > 0 else 0
         planograma_bloques.append(
             {
                 **b,
@@ -418,6 +442,11 @@ async def _construir_tablero(
                 "unidad_cosecha": cfg_b["unidad_cosecha"] if cfg_b else "Cajas",
                 "total_cajas": stats["total_cajas"],
                 "semanas_activas": stats["semanas_activas"],
+                "pico_cajas_bloque": stats["pico_cajas_bloque"],
+                "pico_semana_bloque": stats["pico_semana_bloque"],
+                "mini_curva": stats["mini_curva"],
+                "cajas_por_planta": cajas_planta,
+                "densidad_plantas_ha": int(densidad_ha),
             }
         )
 
@@ -494,6 +523,8 @@ async def _construir_tablero(
             "pico_rancho_cajas": pico_rancho_cajas,
             "villas_capacidad_max": villas_max,
             "semanas_villas_excedidas": semanas_villas_excedidas,
+            "total_plantas_rancho": total_plantas_rancho,
+            "total_hectareas_rancho": round(total_hectareas_rancho, 2),
         },
         "por_cultivo": por_cultivo,
         "consolidado": consolidado,
@@ -645,16 +676,19 @@ async def guardar_bloque_planograma(
                 """
                 INSERT INTO planograma_bloques_rancho (
                     rancho_clave, ciclo_clave, modulo_etiqueta, tipo_estructura,
-                    cultivo_clave, variedad, superficie_ha, estatus, notas
-                ) VALUES (:rc, :ciclo, :mod, :est, :ck, :var, :ha, :st, :notas)
+                    cultivo_clave, variedad, superficie_ha, plantas_totales, tuneles, estatus, notas
+                ) VALUES (:rc, :ciclo, :mod, :est, :ck, :var, :ha, :plt, :tun, :st, :notas)
                 ON CONFLICT (rancho_clave, ciclo_clave, modulo_etiqueta, cultivo_clave) DO UPDATE SET
                     tipo_estructura = EXCLUDED.tipo_estructura,
                     variedad = EXCLUDED.variedad,
                     superficie_ha = EXCLUDED.superficie_ha,
+                    plantas_totales = EXCLUDED.plantas_totales,
+                    tuneles = EXCLUDED.tuneles,
                     estatus = EXCLUDED.estatus,
                     notas = EXCLUDED.notas,
                     actualizado_en = NOW()
-                RETURNING id::text, modulo_etiqueta, tipo_estructura, cultivo_clave, variedad, superficie_ha::float, estatus
+                RETURNING id::text, modulo_etiqueta, tipo_estructura, cultivo_clave, variedad,
+                          superficie_ha::float, plantas_totales, tuneles, estatus
                 """
             ),
             {
@@ -665,6 +699,8 @@ async def guardar_bloque_planograma(
                 "ck": ck,
                 "var": data.variedad.strip() if data.variedad else None,
                 "ha": data.superficie_ha,
+                "plt": data.plantas_totales,
+                "tun": data.tuneles,
                 "st": data.estatus,
                 "notas": data.notas,
             },
