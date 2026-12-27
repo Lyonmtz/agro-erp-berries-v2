@@ -185,7 +185,7 @@ const RH_GROUPS: Array<{
     id: "cosecha2027",
     label: "2. Cosecha 2027 y Villas",
     subTabs: [
-      { id: "planeacion", label: "Planograma y Planeación por Cultivo" },
+      { id: "planeacion", label: "Demanda de Personal (desde Producción)" },
       { id: "vip2027", label: "Banco VIP 2027 & Villas (160)" },
       { id: "ranking2026", label: "Ranking Cosechadores 2026" },
     ],
@@ -1145,6 +1145,7 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
       ) : subView === "planeacion" ? (
         <RhPlaneacionCosechaPanel
           session={session}
+          initialTab="CONSOLIDADO"
           onGoToRequisiciones={() => setSubView("seguimiento")}
         />
       ) : subView === "ranking2026" ? (

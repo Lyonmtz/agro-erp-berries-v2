@@ -25,6 +25,7 @@ import { SectionGuide } from "./ui/UxHelpers";
 interface Props {
   session: AuthSession;
   onGoToRequisiciones?: () => void;
+  initialTab?: string;
 }
 
 interface CultivoMeta {
@@ -181,8 +182,12 @@ function naturalCompare(a: string, b: string): number {
   return a.localeCompare(b, "es", { numeric: true, sensitivity: "base" });
 }
 
-export function RhPlaneacionCosechaPanel({ session, onGoToRequisiciones }: Props) {
-  const [tab, setTab] = useState<string>("PLANOGRAMA");
+export function RhPlaneacionCosechaPanel({
+  session,
+  onGoToRequisiciones,
+  initialTab = "PLANOGRAMA",
+}: Props) {
+  const [tab, setTab] = useState<string>(initialTab);
   const [data, setData] = useState<TableroData | null>(null);
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);

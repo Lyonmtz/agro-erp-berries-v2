@@ -16,6 +16,7 @@ import type { AuthSession } from "../types";
 import { exportObjectsToCsv } from "../utils/exportCsv";
 import { CulturalesJefaturaPanel } from "./CulturalesJefaturaPanel";
 import { CurvasSimuladorMoPanel } from "./CurvasSimuladorMoPanel";
+import { RhPlaneacionCosechaPanel } from "./RhPlaneacionCosechaPanel";
 import { SectionGuide } from "./ui/UxHelpers";
 
 interface Props {
@@ -121,15 +122,15 @@ const AGRONOMIC_GUIDES = [
   },
 ];
 
-type SubTab = "modulos" | "curvas_mo" | "culturales_pro" | "fertirrigacion" | "sanidad";
+type SubTab = "planograma" | "modulos" | "curvas_mo" | "culturales_pro" | "fertirrigacion" | "sanidad";
 
 export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilter, requestedSubTab, navNonce }: Props) {
-  const [subTab, setSubTab] = useState<SubTab>("modulos");
+  const [subTab, setSubTab] = useState<SubTab>("planograma");
 
   useEffect(() => {
     if (
       requestedSubTab &&
-      (["modulos", "curvas_mo", "culturales_pro", "fertirrigacion", "sanidad"] as const).includes(
+      (["planograma", "modulos", "curvas_mo", "culturales_pro", "fertirrigacion", "sanidad"] as const).includes(
         requestedSubTab as SubTab
       )
     ) {
@@ -284,6 +285,17 @@ export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilt
       {/* Sub-navegación Producción e Invernaderos */}
       <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-sm">
         <button
+          onClick={() => setSubTab("planograma")}
+          className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+            subTab === "planograma"
+              ? "bg-emerald-900 text-white shadow-sm"
+              : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <Layers className="w-4 h-4" />
+          Planograma y Curvas del Rancho
+        </button>
+        <button
           onClick={() => setSubTab("modulos")}
           className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
             subTab === "modulos"
@@ -351,6 +363,10 @@ export function ProduccionInvernaderosView({ session, empresaFilter, cultivoFilt
           <ShieldAlert className="w-4 h-4 shrink-0" />
           {err}
         </div>
+      )}
+
+      {subTab === "planograma" && (
+        <RhPlaneacionCosechaPanel session={session} initialTab="PLANOGRAMA" />
       )}
 
       {subTab === "curvas_mo" && (

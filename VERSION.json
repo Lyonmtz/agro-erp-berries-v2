@@ -1,8 +1,14 @@
 {
-  "erp_version": "2.8.0",
-  "web_version": "v2.8.0",
+  "erp_version": "2.8.1",
+  "web_version": "v2.8.1",
   "release_date": "2026-12-26",
   "changelog": [
+    {
+      "version": "2.8.1",
+      "web_version": "v2.8.1",
+      "date": "2026-12-26",
+      "summary": "Alineacion de responsabilidades: Planograma Visual y Curvas del Rancho ahora viven como pestana principal en Produccion e Invernaderos (donde Produccion define cultivos, plantas y curvas), mientras RH consume el resultado directo en 'Demanda de Personal (desde Produccion)' para Villas 160 y Vacantes F01."
+    },
     {
       "version": "2.8.0",
       "web_version": "v2.8.0",
