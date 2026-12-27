@@ -1,8 +1,14 @@
 {
-  "erp_version": "2.9.0",
-  "web_version": "v2.9.0",
+  "erp_version": "2.9.1",
+  "web_version": "v2.9.1",
   "release_date": "2026-12-26",
   "changelog": [
+    {
+      "version": "2.9.1",
+      "web_version": "v2.9.1",
+      "date": "2026-12-26",
+      "summary": "Validacion visual bloque-por-bloque de CURP RENAPO (contador X/18 + 6 pastillas por segmento + errores en espanol claro) y filtro en vivo de CURP duplicada y Homonimos (nombre/apellido o telefono) antes de guardar en Registro Manual RH y Portal Publico QR."
+    },
     {
       "version": "2.9.0",
       "web_version": "v2.9.0",

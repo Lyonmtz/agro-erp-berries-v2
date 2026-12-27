@@ -260,3 +260,119 @@ async def registrar_contacto_candidato(
     )
     await db.commit()
     return {**created, "estado_actualizado": nuevo_estado}
+
+
+@router.get("/verificar-duplicado")
+async def verificar_duplicado_y_homonimos(
+    curp: Optional[str] = Query(None),
+    nombre: Optional[str] = Query(None),
+    apellido_paterno: Optional[str] = Query(None),
+    telefono: Optional[str] = Query(None),
+    actor: AuthenticatedActor = Depends(require_permission("rh.fase5.leer", min_level=2)),
+    db: AsyncSession = Depends(get_db),
+):
+    curp_norm = (curp or "").strip().upper()
+    nom_norm = (nombre or "").strip().upper()
+    ap_norm = (apellido_paterno or "").strip().upper()
+    tel_digits = "".join(ch for ch in (telefono or "") if ch.isdigit())
+
+    duplicado_curp: Optional[Dict[str, Any]] = None
+    if len(curp_norm) == 18:
+        # 1. Buscar primero en solicitudes_empleo
+        s_row = (
+            await db.execute(
+                text(
+                    """
+                    SELECT id::text AS solicitud_id, folio, nombre_completo, estado, es_reingreso, canal_origen
+                    FROM solicitudes_empleo
+                    WHERE UPPER(COALESCE(curp, '')) = :curp
+                    ORDER BY creado_en DESC
+                    LIMIT 1
+                    """
+                ),
+                {"curp": curp_norm},
+            )
+        ).mappings().first()
+        # 2. Buscar en personas / relaciones_laborales
+        p_row = (
+            await db.execute(
+                text(
+                    """
+                    SELECT
+                        p.id::text AS persona_id,
+                        CONCAT_WS(' ', p.nombre, p.apellido_paterno, p.apellido_materno) AS nombre_completo,
+                        rl.numero_empleado, rl.estatus AS estatus_laboral
+                    FROM personas p
+                    LEFT JOIN relaciones_laborales rl ON rl.persona_id = p.id
+                    WHERE UPPER(COALESCE(p.curp, '')) = :curp
+                    ORDER BY (rl.estatus = 'ACTIVO') DESC, rl.creado_en DESC NULLS LAST
+                    LIMIT 1
+                    """
+                ),
+                {"curp": curp_norm},
+            )
+        ).mappings().first()
+        if s_row or p_row:
+            duplicado_curp = {
+                "solicitud_id": s_row["solicitud_id"] if s_row else None,
+                "folio": s_row["folio"] if s_row else None,
+                "estado_solicitud": s_row["estado"] if s_row else None,
+                "persona_id": p_row["persona_id"] if p_row else None,
+                "numero_empleado": p_row["numero_empleado"] if p_row else None,
+                "estatus_laboral": p_row["estatus_laboral"] if p_row else None,
+                "nombre_completo": (
+                    p_row["nombre_completo"] if p_row else s_row["nombre_completo"]
+                ),
+            }
+
+    # 3. Filtro de Homonimos (mismo nombre + apellido paterno o telefono repetido)
+    homonimos = []
+    seen_keys = set()
+    if len(nom_norm) >= 2 and len(ap_norm) >= 2:
+        patron = f"%{nom_norm}%{ap_norm}%"
+        h_rows = await db.execute(
+            text(
+                """
+                SELECT id::text AS solicitud_id, folio, nombre_completo, curp, estado, telefono
+                FROM solicitudes_empleo
+                WHERE UPPER(nombre_completo) LIKE :pat
+                  AND (:curp = '' OR UPPER(COALESCE(curp, '')) <> :curp)
+                ORDER BY creado_en DESC
+                LIMIT 5
+                """
+            ),
+            {"pat": patron, "curp": curp_norm},
+        )
+        for r in h_rows:
+            m = dict(r._mapping)
+            k = (m["nombre_completo"], m["curp"])
+            if k not in seen_keys:
+                seen_keys.add(k)
+                homonimos.append({**m, "motivo": "Nombre y apellido similares (posible homónimo o error de dedo en CURP)"})
+
+    if len(tel_digits) >= 10:
+        t_rows = await db.execute(
+            text(
+                """
+                SELECT id::text AS solicitud_id, folio, nombre_completo, curp, estado, telefono
+                FROM solicitudes_empleo
+                WHERE REGEXP_REPLACE(COALESCE(telefono, ''), '[^0-9]', '', 'g') LIKE :tpat
+                  AND (:curp = '' OR UPPER(COALESCE(curp, '')) <> :curp)
+                ORDER BY creado_en DESC
+                LIMIT 3
+                """
+            ),
+            {"tpat": f"%{tel_digits[-10:]}", "curp": curp_norm},
+        )
+        for r in t_rows:
+            m = dict(r._mapping)
+            k = (m["nombre_completo"], m["curp"])
+            if k not in seen_keys:
+                seen_keys.add(k)
+                homonimos.append({**m, "motivo": "Teléfono ya registrado en otro candidato"})
+
+    return {
+        "curp_duplicada": duplicado_curp is not None,
+        "duplicado_curp": duplicado_curp,
+        "homonimos": homonimos[:6],
+    }

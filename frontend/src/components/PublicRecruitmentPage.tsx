@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { apiRequest } from "../api/client";
 import { BrandMark } from "./ui/BrandMark";
+import { CurpVisualGuide } from "./ui/CurpVisualGuide";
 
 interface PublicVacante {
   id: number;
@@ -590,10 +591,11 @@ export function PublicRecruitmentPage() {
                   minLength={18}
                   maxLength={18}
                   value={curp}
-                  onChange={(e) => setCurp(e.target.value.replace(/\s+/g, "").toUpperCase())}
+                  onChange={(e) => setCurp(e.target.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase())}
                   placeholder="Ej. PELJ950510HHGRZN01"
                   className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm uppercase font-mono"
                 />
+                <CurpVisualGuide value={curp} />
                 <p className="text-[10px] text-slate-500 mt-0.5">
                   Si ya tienes solicitud activa actualizaremos tus datos; si eres de otro periodo se creará un nuevo registro de reingreso.
                 </p>

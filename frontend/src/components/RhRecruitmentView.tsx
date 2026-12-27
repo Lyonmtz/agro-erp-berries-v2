@@ -45,7 +45,9 @@ import { RhPlaneacionCosechaPanel } from "./RhPlaneacionCosechaPanel";
 import { RhRankingCosechadores2026Panel } from "./RhRankingCosechadores2026Panel";
 import { RhSeguimientoOperativoPanel } from "./RhSeguimientoOperativoPanel";
 import { RhVacacionesSaldosPanel } from "./RhVacacionesSaldosPanel";
+import { CurpVisualGuide } from "./ui/CurpVisualGuide";
 import { SectionGuide } from "./ui/UxHelpers";
+import { validarCurpVisual } from "../utils/curpValidator";
 
 interface Props {
   session: AuthSession;
@@ -338,6 +340,26 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
   const [manArea, setManArea] = useState<"COSECHA" | "PRODUCCION" | "MANTENIMIENTO" | "ADMINISTRATIVO">("COSECHA");
   const [manPuestoId, setManPuestoId] = useState<number | "">("");
   const [savingManual, setSavingManual] = useState(false);
+  const [dupCheck, setDupCheck] = useState<{
+    curp_duplicada: boolean;
+    duplicado_curp: {
+      solicitud_id: string | null;
+      folio: string | null;
+      estado_solicitud: string | null;
+      numero_empleado: string | null;
+      estatus_laboral: string | null;
+      nombre_completo: string;
+    } | null;
+    homonimos: Array<{
+      solicitud_id: string;
+      folio: string;
+      nombre_completo: string;
+      curp: string | null;
+      estado: string;
+      motivo: string;
+    }>;
+  } | null>(null);
+  const [confirmHomonimo, setConfirmHomonimo] = useState(false);
   const [buzonStatus, setBuzonStatus] = useState<BuzonStatus | null>(null);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -397,6 +419,40 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
     }, 280);
     return () => clearTimeout(t);
   }, [searchQ]);
+
+  // Verificación en vivo de CURP duplicada y posibles homónimos al capturar manualmente
+  useEffect(() => {
+    if (!showManualForm) {
+      setDupCheck(null);
+      setConfirmHomonimo(false);
+      return;
+    }
+    const cClean = manCurp.trim().toUpperCase();
+    const nClean = manNombre.trim();
+    const aClean = manApPat.trim();
+    const tClean = manTel.trim();
+    if (cClean.length < 18 && !(nClean.length >= 2 && aClean.length >= 2) && tClean.replace(/\D/g, "").length < 10) {
+      setDupCheck(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      const qs = new URLSearchParams();
+      if (cClean.length === 18) qs.set("curp", cClean);
+      if (nClean.length >= 2) qs.set("nombre", nClean);
+      if (aClean.length >= 2) qs.set("apellido_paterno", aClean);
+      if (tClean.replace(/\D/g, "").length >= 10) qs.set("telefono", tClean);
+      void apiRequest<NonNullable<typeof dupCheck>>(
+        `/api/v1/rh/ats/verificar-duplicado?${qs.toString()}`,
+        { token: session.access_token }
+      )
+        .then((res) => {
+          setDupCheck(res);
+          setConfirmHomonimo(false);
+        })
+        .catch(() => {});
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [showManualForm, manCurp, manNombre, manApPat, manTel, session.access_token]);
 
   const loadBuzonStatus = useCallback(async () => {
     try {
@@ -1290,9 +1346,15 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
                   required
                   maxLength={18}
                   value={manCurp}
-                  onChange={(e) => setManCurp(e.target.value.toUpperCase())}
+                  onChange={(e) => setManCurp(e.target.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase())}
                   placeholder="CURP (18 caracteres) *"
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono uppercase font-bold"
+                  className={`rounded-xl border bg-white px-3 py-2 font-mono uppercase font-bold ${
+                    manCurp.length > 0 && !validarCurpVisual(manCurp).valido
+                      ? "border-rose-400 ring-1 ring-rose-300"
+                      : manCurp.length === 18
+                      ? "border-emerald-500 ring-1 ring-emerald-300"
+                      : "border-slate-300"
+                  }`}
                 />
                 <input
                   required
@@ -1339,6 +1401,88 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
                     ))}
                 </select>
               </div>
+              {/* Guía visual en vivo de los 6 bloques RENAPO de la CURP */}
+              <div className="bg-white rounded-xl border border-sky-200 px-3 py-2">
+                <div className="text-[10px] font-extrabold text-slate-600 uppercase">
+                  Validación visual de CURP (bloque por bloque)
+                </div>
+                <CurpVisualGuide value={manCurp} />
+              </div>
+
+              {/* Alerta roja: CURP duplicada */}
+              {dupCheck?.curp_duplicada && dupCheck.duplicado_curp && (
+                <div className="p-3 rounded-xl bg-rose-50 border-2 border-rose-400 text-rose-950 flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="font-black">
+                      ⚠ Esta CURP ya existe en el sistema: {dupCheck.duplicado_curp.nombre_completo}
+                    </div>
+                    <div className="text-[11px]">
+                      {dupCheck.duplicado_curp.numero_empleado
+                        ? `Empleado ${dupCheck.duplicado_curp.numero_empleado} (${dupCheck.duplicado_curp.estatus_laboral || "Histórico"})`
+                        : `Solicitud ${dupCheck.duplicado_curp.folio} (${dupCheck.duplicado_curp.estado_solicitud})`}
+                      {" — "}No es necesario duplicarlo; abre su ficha para continuar su proceso o reingreso.
+                    </div>
+                  </div>
+                  {dupCheck.duplicado_curp.solicitud_id && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const sid = dupCheck.duplicado_curp!.solicitud_id!;
+                        setShowManualForm(false);
+                        setSelectedId(sid);
+                        void loadDetalle(sid);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-black text-xs"
+                    >
+                      Abrir ficha existente →
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Alerta amarilla: Filtro de Homónimos */}
+              {dupCheck && dupCheck.homonimos.length > 0 && (
+                <div className="p-3 rounded-xl bg-amber-50 border-2 border-amber-400 text-amber-950 space-y-2">
+                  <div className="font-black">
+                    ⚠ Filtro de Homónimos ({dupCheck.homonimos.length} coincidencia(s) por nombre o teléfono)
+                  </div>
+                  <div className="space-y-1">
+                    {dupCheck.homonimos.map((h) => (
+                      <div
+                        key={h.solicitud_id}
+                        className="bg-white rounded-lg px-2.5 py-1.5 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                      >
+                        <div>
+                          <strong>{h.nombre_completo}</strong> ({h.folio} · {h.estado}) ·{" "}
+                          <span className="font-mono">{h.curp || "sin CURP"}</span> —{" "}
+                          <span className="text-amber-900">{h.motivo}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowManualForm(false);
+                            setSelectedId(h.solicitud_id);
+                            void loadDetalle(h.solicitud_id);
+                          }}
+                          className="px-2 py-0.5 rounded bg-amber-700 text-white font-bold text-[10px]"
+                        >
+                          Ver ficha
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <label className="flex items-center gap-2 font-bold text-[11px] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={confirmHomonimo}
+                      onChange={(e) => setConfirmHomonimo(e.target.checked)}
+                      className="w-4 h-4 accent-amber-700"
+                    />
+                    Confirmé que NO es la misma persona (es un homónimo distinto o su CURP es correcta)
+                  </label>
+                </div>
+              )}
+
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
@@ -1349,8 +1493,12 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
                 </button>
                 <button
                   type="submit"
-                  disabled={savingManual}
-                  className="px-4 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white font-black"
+                  disabled={
+                    savingManual ||
+                    !validarCurpVisual(manCurp).valido ||
+                    Boolean(dupCheck && dupCheck.homonimos.length > 0 && !confirmHomonimo)
+                  }
+                  className="px-4 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 disabled:bg-slate-300 disabled:text-slate-500 text-white font-black"
                 >
                   {savingManual ? "Registrando..." : "Guardar Candidato y Abrir Ficha"}
                 </button>

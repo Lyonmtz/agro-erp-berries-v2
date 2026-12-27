@@ -209,6 +209,13 @@ async def test_fase5_seeds_puestos_baterias_y_plantillas_downloads(
     assert r_ats.status_code == 200, r_ats.text
     ats_data = r_ats.json()
     assert "vacantes" in ats_data and "bandeja" in ats_data and "actividad" in ats_data
+    r_dup = await async_client.get(
+        "/api/v1/rh/ats/verificar-duplicado",
+        params={"curp": "PELJ950510HHGRZN01", "nombre": "JUAN", "apellido_paterno": "PEREZ"},
+        headers=headers,
+    )
+    assert r_dup.status_code == 200, r_dup.text
+    assert "curp_duplicada" in r_dup.json() and "homonimos" in r_dup.json()
 
 
 @pytest.mark.asyncio
