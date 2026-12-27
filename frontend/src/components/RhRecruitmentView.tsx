@@ -39,6 +39,7 @@ import { RhImportadoresPanel } from "./RhImportadoresPanel";
 import { RhPerfilesPuestoPanel } from "./RhPerfilesPuestoPanel";
 import { RhPsicometriaPanel } from "./RhPsicometriaPanel";
 import { RhQrLinkGenerator } from "./RhQrLinkGenerator";
+import { RhAtsBitacoraCandidato, RhAtsResumenBar } from "./RhAtsPanel";
 import { RhBancoVipVillas2027Panel } from "./RhBancoVipVillas2027Panel";
 import { RhPlaneacionCosechaPanel } from "./RhPlaneacionCosechaPanel";
 import { RhRankingCosechadores2026Panel } from "./RhRankingCosechadores2026Panel";
@@ -340,6 +341,7 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
   const [buzonStatus, setBuzonStatus] = useState<BuzonStatus | null>(null);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [atsRefreshKey, setAtsRefreshKey] = useState(0);
   const [detalle, setDetalle] = useState<SolicitudDetalle | null>(null);
   const [scores, setScores] = useState<Record<string, string>>({});
   const [scoreObs, setScoreObs] = useState<Record<string, string>>({});
@@ -1358,6 +1360,16 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
 
           {showQrGen && <RhQrLinkGenerator />}
 
+          {/* CRM de Reclutamiento (ATS): Avance contra vacantes + Actividad + Agenda */}
+          <RhAtsResumenBar
+            session={session}
+            refreshKey={atsRefreshKey}
+            onSelectCandidato={(cid) => {
+              setSelectedId(cid);
+              void loadDetalle(cid);
+            }}
+          />
+
           {/* Embudo clicable por estado */}
           <div className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1804,6 +1816,17 @@ export function RhRecruitmentView({ session, requestedSubTab, navNonce }: Props)
                       })}
                     </div>
                   )}
+
+                  {/* Bitácora rápida de llamadas / WhatsApp (ATS) */}
+                  <RhAtsBitacoraCandidato
+                    session={session}
+                    solicitudId={detalle.solicitud.id}
+                    onContactoGuardado={() => {
+                      setAtsRefreshKey((k) => k + 1);
+                      void loadDetalle(detalle.solicitud.id);
+                      void loadPipeline();
+                    }}
+                  />
 
                   {/* Perfil Completo de Evaluación del Prospecto */}
                   <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] grid grid-cols-2 sm:grid-cols-3 gap-2">

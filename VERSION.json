@@ -1,8 +1,14 @@
 {
-  "erp_version": "2.8.1",
-  "web_version": "v2.8.1",
+  "erp_version": "2.9.0",
+  "web_version": "v2.9.0",
   "release_date": "2026-12-26",
   "changelog": [
+    {
+      "version": "2.9.0",
+      "web_version": "v2.9.0",
+      "date": "2026-12-26",
+      "summary": "CRM de Reclutamiento (ATS) facil de usar (migracion 0044): tablero ejecutivo de avance contra vacantes F01, bandeja sin contactar/llamar hoy/citados, ritmo diario por reclutador, agenda desplegable de citas y bitacora rapida de 5 segundos (Telefono/WhatsApp/Presencial) dentro de cada candidato con avance automatico a En seleccion."
+    },
     {
       "version": "2.8.1",
       "web_version": "v2.8.1",

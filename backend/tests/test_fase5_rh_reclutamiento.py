@@ -204,6 +204,12 @@ async def test_fase5_seeds_puestos_baterias_y_plantillas_downloads(
     assert "TOMATE" in r_plan2.json()["por_cultivo"]
     assert any(b["modulo_etiqueta"] == "Macrotúnel 1" and b["tipo_estructura"] == "MACROTUNEL" for b in r_plan2.json()["planograma"])
 
+    # 7) ATS / CRM de Reclutamiento v2.9.0 (resumen de avance y actividad)
+    r_ats = await async_client.get("/api/v1/rh/ats/resumen", headers=headers)
+    assert r_ats.status_code == 200, r_ats.text
+    ats_data = r_ats.json()
+    assert "vacantes" in ats_data and "bandeja" in ats_data and "actividad" in ats_data
+
 
 @pytest.mark.asyncio
 async def test_fase5_flujo_publico_qr_origen_y_metricas_canales(
