@@ -1,0 +1,1592 @@
+{
+  "version": "2026-12-31",
+  "fuente": "Fotos rancho diciembre 2026 (156 fotos unicas optimizadas Full HD)",
+  "total": 156,
+  "destacadas": {
+    "aerea_rancho_nfa": "/galeria-rancho/rancho_141.jpg",
+    "aerea_rancho_bio": "/galeria-rancho/rancho_144.jpg",
+    "avenida_invernaderos": "/galeria-rancho/rancho_041.jpg",
+    "invernadero_frambuesa": "/galeria-rancho/rancho_042.jpg",
+    "invernadero_arandano": "/galeria-rancho/rancho_101.jpg",
+    "invernadero_fresa": "/galeria-rancho/rancho_089.jpg",
+    "arandano_clamshells": "/galeria-rancho/rancho_106.jpg",
+    "arandano_planta": "/galeria-rancho/rancho_109.jpg",
+    "arandano_etiqueta_nfa": "/galeria-rancho/rancho_013.jpg",
+    "fresa_planta": "/galeria-rancho/rancho_086.jpg",
+    "fresa_manos_cosecha": "/galeria-rancho/rancho_092.jpg",
+    "fresa_etiqueta_nfa": "/galeria-rancho/rancho_007.jpg",
+    "empaque_campo_equipo": "/galeria-rancho/rancho_074.jpg",
+    "cosechadora_carrito": "/galeria-rancho/rancho_078.jpg",
+    "cosechadora_surco": "/galeria-rancho/rancho_091.jpg",
+    "camara_fria_tarimas": "/galeria-rancho/rancho_035.jpg",
+    "embarque_montacargas": "/galeria-rancho/rancho_016.jpg",
+    "embarque_trailer": "/galeria-rancho/rancho_019.jpg",
+    "fertirriego_bio": "/galeria-rancho/rancho_128.jpg",
+    "paneles_solares": "/galeria-rancho/rancho_143.jpg",
+    "premio_best_quality": "/galeria-rancho/rancho_155.jpg",
+    "oficina_bio": "/galeria-rancho/rancho_151.jpg",
+    "los_frailes_actopan": "/galeria-rancho/rancho_133.jpg"
+  },
+  "fotos": [
+    {
+      "id": "001",
+      "file": "rancho_001.jpg",
+      "url": "/galeria-rancho/rancho_001.jpg",
+      "source": "_MG_0062 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 290.8
+    },
+    {
+      "id": "002",
+      "file": "rancho_002.jpg",
+      "url": "/galeria-rancho/rancho_002.jpg",
+      "source": "_MG_0070 (1).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 277.8
+    },
+    {
+      "id": "003",
+      "file": "rancho_003.jpg",
+      "url": "/galeria-rancho/rancho_003.jpg",
+      "source": "_MG_0072 (1).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 325.9
+    },
+    {
+      "id": "004",
+      "file": "rancho_004.jpg",
+      "url": "/galeria-rancho/rancho_004.jpg",
+      "source": "_MG_0073 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 315.3
+    },
+    {
+      "id": "005",
+      "file": "rancho_005.jpg",
+      "url": "/galeria-rancho/rancho_005.jpg",
+      "source": "_MG_0075 (2) (1).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 188.1
+    },
+    {
+      "id": "006",
+      "file": "rancho_006.jpg",
+      "url": "/galeria-rancho/rancho_006.jpg",
+      "source": "_MG_0076 (3).jpg",
+      "width": 1056,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 126.6
+    },
+    {
+      "id": "007",
+      "file": "rancho_007.jpg",
+      "url": "/galeria-rancho/rancho_007.jpg",
+      "source": "_MG_0078 (2) (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 139.5
+    },
+    {
+      "id": "008",
+      "file": "rancho_008.jpg",
+      "url": "/galeria-rancho/rancho_008.jpg",
+      "source": "_MG_0081 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 213.0
+    },
+    {
+      "id": "009",
+      "file": "rancho_009.jpg",
+      "url": "/galeria-rancho/rancho_009.jpg",
+      "source": "_MG_0083 (3).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 172.1
+    },
+    {
+      "id": "010",
+      "file": "rancho_010.jpg",
+      "url": "/galeria-rancho/rancho_010.jpg",
+      "source": "_MG_0088 (2) (1).jpg",
+      "width": 1600,
+      "height": 1056,
+      "orientation": "landscape",
+      "size_kb": 184.1
+    },
+    {
+      "id": "011",
+      "file": "rancho_011.jpg",
+      "url": "/galeria-rancho/rancho_011.jpg",
+      "source": "_MG_0091 (2).jpg",
+      "width": 1600,
+      "height": 1200,
+      "orientation": "landscape",
+      "size_kb": 210.3
+    },
+    {
+      "id": "012",
+      "file": "rancho_012.jpg",
+      "url": "/galeria-rancho/rancho_012.jpg",
+      "source": "_MG_0092 (2).jpg",
+      "width": 1200,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 211.7
+    },
+    {
+      "id": "013",
+      "file": "rancho_013.jpg",
+      "url": "/galeria-rancho/rancho_013.jpg",
+      "source": "_MG_0098 (1).jpg",
+      "width": 1600,
+      "height": 1200,
+      "orientation": "landscape",
+      "size_kb": 170.4
+    },
+    {
+      "id": "014",
+      "file": "rancho_014.jpg",
+      "url": "/galeria-rancho/rancho_014.jpg",
+      "source": "_MG_0099 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 220.7
+    },
+    {
+      "id": "015",
+      "file": "rancho_015.jpg",
+      "url": "/galeria-rancho/rancho_015.jpg",
+      "source": "_MG_0102 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 159.4
+    },
+    {
+      "id": "016",
+      "file": "rancho_016.jpg",
+      "url": "/galeria-rancho/rancho_016.jpg",
+      "source": "_MG_0104 (2).jpg",
+      "width": 1600,
+      "height": 1044,
+      "orientation": "landscape",
+      "size_kb": 254.4
+    },
+    {
+      "id": "017",
+      "file": "rancho_017.jpg",
+      "url": "/galeria-rancho/rancho_017.jpg",
+      "source": "_MG_0111 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 221.3
+    },
+    {
+      "id": "018",
+      "file": "rancho_018.jpg",
+      "url": "/galeria-rancho/rancho_018.jpg",
+      "source": "_MG_0115 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 221.4
+    },
+    {
+      "id": "019",
+      "file": "rancho_019.jpg",
+      "url": "/galeria-rancho/rancho_019.jpg",
+      "source": "_MG_0120 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 264.6
+    },
+    {
+      "id": "020",
+      "file": "rancho_020.jpg",
+      "url": "/galeria-rancho/rancho_020.jpg",
+      "source": "_MG_0122 (1).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 234.8
+    },
+    {
+      "id": "021",
+      "file": "rancho_021.jpg",
+      "url": "/galeria-rancho/rancho_021.jpg",
+      "source": "_MG_0125 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 410.7
+    },
+    {
+      "id": "022",
+      "file": "rancho_022.jpg",
+      "url": "/galeria-rancho/rancho_022.jpg",
+      "source": "_MG_0127 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 245.0
+    },
+    {
+      "id": "023",
+      "file": "rancho_023.jpg",
+      "url": "/galeria-rancho/rancho_023.jpg",
+      "source": "_MG_0129 (1).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 149.6
+    },
+    {
+      "id": "024",
+      "file": "rancho_024.jpg",
+      "url": "/galeria-rancho/rancho_024.jpg",
+      "source": "_MG_0131 (2).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 123.0
+    },
+    {
+      "id": "025",
+      "file": "rancho_025.jpg",
+      "url": "/galeria-rancho/rancho_025.jpg",
+      "source": "_MG_0134 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 141.6
+    },
+    {
+      "id": "026",
+      "file": "rancho_026.jpg",
+      "url": "/galeria-rancho/rancho_026.jpg",
+      "source": "_MG_0137 (1).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 141.7
+    },
+    {
+      "id": "027",
+      "file": "rancho_027.jpg",
+      "url": "/galeria-rancho/rancho_027.jpg",
+      "source": "_MG_0139 (1) (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 223.9
+    },
+    {
+      "id": "028",
+      "file": "rancho_028.jpg",
+      "url": "/galeria-rancho/rancho_028.jpg",
+      "source": "_MG_0142 (2).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 150.7
+    },
+    {
+      "id": "029",
+      "file": "rancho_029.jpg",
+      "url": "/galeria-rancho/rancho_029.jpg",
+      "source": "_MG_0144 (2).jpg",
+      "width": 1200,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 155.4
+    },
+    {
+      "id": "030",
+      "file": "rancho_030.jpg",
+      "url": "/galeria-rancho/rancho_030.jpg",
+      "source": "_MG_0147 (1).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 181.1
+    },
+    {
+      "id": "031",
+      "file": "rancho_031.jpg",
+      "url": "/galeria-rancho/rancho_031.jpg",
+      "source": "_MG_0153 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 187.8
+    },
+    {
+      "id": "032",
+      "file": "rancho_032.jpg",
+      "url": "/galeria-rancho/rancho_032.jpg",
+      "source": "_MG_0156 (1) (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 165.1
+    },
+    {
+      "id": "033",
+      "file": "rancho_033.jpg",
+      "url": "/galeria-rancho/rancho_033.jpg",
+      "source": "_MG_0157 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 117.4
+    },
+    {
+      "id": "034",
+      "file": "rancho_034.jpg",
+      "url": "/galeria-rancho/rancho_034.jpg",
+      "source": "_MG_0165 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 169.3
+    },
+    {
+      "id": "035",
+      "file": "rancho_035.jpg",
+      "url": "/galeria-rancho/rancho_035.jpg",
+      "source": "_MG_0169 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 166.2
+    },
+    {
+      "id": "036",
+      "file": "rancho_036.jpg",
+      "url": "/galeria-rancho/rancho_036.jpg",
+      "source": "_MG_0174 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 158.2
+    },
+    {
+      "id": "037",
+      "file": "rancho_037.jpg",
+      "url": "/galeria-rancho/rancho_037.jpg",
+      "source": "_MG_0179 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 161.8
+    },
+    {
+      "id": "038",
+      "file": "rancho_038.jpg",
+      "url": "/galeria-rancho/rancho_038.jpg",
+      "source": "_MG_0184 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 137.8
+    },
+    {
+      "id": "039",
+      "file": "rancho_039.jpg",
+      "url": "/galeria-rancho/rancho_039.jpg",
+      "source": "_MG_0190 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 116.0
+    },
+    {
+      "id": "040",
+      "file": "rancho_040.jpg",
+      "url": "/galeria-rancho/rancho_040.jpg",
+      "source": "_MG_0192 (1).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 67.7
+    },
+    {
+      "id": "041",
+      "file": "rancho_041.jpg",
+      "url": "/galeria-rancho/rancho_041.jpg",
+      "source": "_MG_0198 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 330.3
+    },
+    {
+      "id": "042",
+      "file": "rancho_042.jpg",
+      "url": "/galeria-rancho/rancho_042.jpg",
+      "source": "_MG_0222 (1).jpg",
+      "width": 1600,
+      "height": 1200,
+      "orientation": "landscape",
+      "size_kb": 438.5
+    },
+    {
+      "id": "043",
+      "file": "rancho_043.jpg",
+      "url": "/galeria-rancho/rancho_043.jpg",
+      "source": "_MG_0226 (1).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 412.7
+    },
+    {
+      "id": "044",
+      "file": "rancho_044.jpg",
+      "url": "/galeria-rancho/rancho_044.jpg",
+      "source": "_MG_0229 (1).jpg",
+      "width": 1600,
+      "height": 1042,
+      "orientation": "landscape",
+      "size_kb": 239.8
+    },
+    {
+      "id": "045",
+      "file": "rancho_045.jpg",
+      "url": "/galeria-rancho/rancho_045.jpg",
+      "source": "_MG_0233 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 352.7
+    },
+    {
+      "id": "046",
+      "file": "rancho_046.jpg",
+      "url": "/galeria-rancho/rancho_046.jpg",
+      "source": "_MG_0235 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 277.8
+    },
+    {
+      "id": "047",
+      "file": "rancho_047.jpg",
+      "url": "/galeria-rancho/rancho_047.jpg",
+      "source": "_MG_0245 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 429.1
+    },
+    {
+      "id": "048",
+      "file": "rancho_048.jpg",
+      "url": "/galeria-rancho/rancho_048.jpg",
+      "source": "_MG_0248 (1).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 262.3
+    },
+    {
+      "id": "049",
+      "file": "rancho_049.jpg",
+      "url": "/galeria-rancho/rancho_049.jpg",
+      "source": "_MG_0249 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 136.3
+    },
+    {
+      "id": "050",
+      "file": "rancho_050.jpg",
+      "url": "/galeria-rancho/rancho_050.jpg",
+      "source": "_MG_0251 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 181.8
+    },
+    {
+      "id": "051",
+      "file": "rancho_051.jpg",
+      "url": "/galeria-rancho/rancho_051.jpg",
+      "source": "_MG_0252 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 194.6
+    },
+    {
+      "id": "052",
+      "file": "rancho_052.jpg",
+      "url": "/galeria-rancho/rancho_052.jpg",
+      "source": "_MG_0254 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 189.8
+    },
+    {
+      "id": "053",
+      "file": "rancho_053.jpg",
+      "url": "/galeria-rancho/rancho_053.jpg",
+      "source": "_MG_0258 (1).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 138.0
+    },
+    {
+      "id": "054",
+      "file": "rancho_054.jpg",
+      "url": "/galeria-rancho/rancho_054.jpg",
+      "source": "_MG_0260 (1).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 111.9
+    },
+    {
+      "id": "055",
+      "file": "rancho_055.jpg",
+      "url": "/galeria-rancho/rancho_055.jpg",
+      "source": "_MG_0263 (1).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 131.4
+    },
+    {
+      "id": "056",
+      "file": "rancho_056.jpg",
+      "url": "/galeria-rancho/rancho_056.jpg",
+      "source": "_MG_0265 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 119.0
+    },
+    {
+      "id": "057",
+      "file": "rancho_057.jpg",
+      "url": "/galeria-rancho/rancho_057.jpg",
+      "source": "_MG_0269 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 155.4
+    },
+    {
+      "id": "058",
+      "file": "rancho_058.jpg",
+      "url": "/galeria-rancho/rancho_058.jpg",
+      "source": "_MG_0270 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 132.1
+    },
+    {
+      "id": "059",
+      "file": "rancho_059.jpg",
+      "url": "/galeria-rancho/rancho_059.jpg",
+      "source": "_MG_0273 (1).jpg",
+      "width": 1600,
+      "height": 1200,
+      "orientation": "landscape",
+      "size_kb": 165.0
+    },
+    {
+      "id": "060",
+      "file": "rancho_060.jpg",
+      "url": "/galeria-rancho/rancho_060.jpg",
+      "source": "_MG_0275 (1).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 145.7
+    },
+    {
+      "id": "061",
+      "file": "rancho_061.jpg",
+      "url": "/galeria-rancho/rancho_061.jpg",
+      "source": "_MG_0277 (1).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 117.7
+    },
+    {
+      "id": "062",
+      "file": "rancho_062.jpg",
+      "url": "/galeria-rancho/rancho_062.jpg",
+      "source": "_MG_0279 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 131.6
+    },
+    {
+      "id": "063",
+      "file": "rancho_063.jpg",
+      "url": "/galeria-rancho/rancho_063.jpg",
+      "source": "_MG_0284 (1).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 143.3
+    },
+    {
+      "id": "064",
+      "file": "rancho_064.jpg",
+      "url": "/galeria-rancho/rancho_064.jpg",
+      "source": "_MG_0286 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 250.7
+    },
+    {
+      "id": "065",
+      "file": "rancho_065.jpg",
+      "url": "/galeria-rancho/rancho_065.jpg",
+      "source": "_MG_0288 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 182.3
+    },
+    {
+      "id": "066",
+      "file": "rancho_066.jpg",
+      "url": "/galeria-rancho/rancho_066.jpg",
+      "source": "_MG_0290 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 197.2
+    },
+    {
+      "id": "067",
+      "file": "rancho_067.jpg",
+      "url": "/galeria-rancho/rancho_067.jpg",
+      "source": "_MG_0295 (1).jpg",
+      "width": 1049,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 252.2
+    },
+    {
+      "id": "068",
+      "file": "rancho_068.jpg",
+      "url": "/galeria-rancho/rancho_068.jpg",
+      "source": "_MG_0298.jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 208.1
+    },
+    {
+      "id": "069",
+      "file": "rancho_069.jpg",
+      "url": "/galeria-rancho/rancho_069.jpg",
+      "source": "_MG_0304.jpg",
+      "width": 1600,
+      "height": 1095,
+      "orientation": "landscape",
+      "size_kb": 276.3
+    },
+    {
+      "id": "070",
+      "file": "rancho_070.jpg",
+      "url": "/galeria-rancho/rancho_070.jpg",
+      "source": "_MG_0306.jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 255.6
+    },
+    {
+      "id": "071",
+      "file": "rancho_071.jpg",
+      "url": "/galeria-rancho/rancho_071.jpg",
+      "source": "_MG_0311.jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 315.8
+    },
+    {
+      "id": "072",
+      "file": "rancho_072.jpg",
+      "url": "/galeria-rancho/rancho_072.jpg",
+      "source": "_MG_0314.jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 273.7
+    },
+    {
+      "id": "073",
+      "file": "rancho_073.jpg",
+      "url": "/galeria-rancho/rancho_073.jpg",
+      "source": "_MG_0317 (1).jpg",
+      "width": 1600,
+      "height": 1081,
+      "orientation": "landscape",
+      "size_kb": 374.3
+    },
+    {
+      "id": "074",
+      "file": "rancho_074.jpg",
+      "url": "/galeria-rancho/rancho_074.jpg",
+      "source": "_MG_0332.jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 241.1
+    },
+    {
+      "id": "075",
+      "file": "rancho_075.jpg",
+      "url": "/galeria-rancho/rancho_075.jpg",
+      "source": "_MG_0336.jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 264.7
+    },
+    {
+      "id": "076",
+      "file": "rancho_076.jpg",
+      "url": "/galeria-rancho/rancho_076.jpg",
+      "source": "_MG_0339.jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 259.5
+    },
+    {
+      "id": "077",
+      "file": "rancho_077.jpg",
+      "url": "/galeria-rancho/rancho_077.jpg",
+      "source": "_MG_0342.jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 294.5
+    },
+    {
+      "id": "078",
+      "file": "rancho_078.jpg",
+      "url": "/galeria-rancho/rancho_078.jpg",
+      "source": "_MG_0348.jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 241.0
+    },
+    {
+      "id": "079",
+      "file": "rancho_079.jpg",
+      "url": "/galeria-rancho/rancho_079.jpg",
+      "source": "_MG_0358 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 340.9
+    },
+    {
+      "id": "080",
+      "file": "rancho_080.jpg",
+      "url": "/galeria-rancho/rancho_080.jpg",
+      "source": "_MG_0359 (1).jpg",
+      "width": 1132,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 124.3
+    },
+    {
+      "id": "081",
+      "file": "rancho_081.jpg",
+      "url": "/galeria-rancho/rancho_081.jpg",
+      "source": "_MG_0360 (1).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 172.9
+    },
+    {
+      "id": "082",
+      "file": "rancho_082.jpg",
+      "url": "/galeria-rancho/rancho_082.jpg",
+      "source": "_MG_0364 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 139.4
+    },
+    {
+      "id": "083",
+      "file": "rancho_083.jpg",
+      "url": "/galeria-rancho/rancho_083.jpg",
+      "source": "_MG_0369 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 109.1
+    },
+    {
+      "id": "084",
+      "file": "rancho_084.jpg",
+      "url": "/galeria-rancho/rancho_084.jpg",
+      "source": "_MG_0375 (1).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 135.0
+    },
+    {
+      "id": "085",
+      "file": "rancho_085.jpg",
+      "url": "/galeria-rancho/rancho_085.jpg",
+      "source": "_MG_0380 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 139.8
+    },
+    {
+      "id": "086",
+      "file": "rancho_086.jpg",
+      "url": "/galeria-rancho/rancho_086.jpg",
+      "source": "_MG_0387 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 149.2
+    },
+    {
+      "id": "087",
+      "file": "rancho_087.jpg",
+      "url": "/galeria-rancho/rancho_087.jpg",
+      "source": "_MG_0392 (2).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 201.3
+    },
+    {
+      "id": "088",
+      "file": "rancho_088.jpg",
+      "url": "/galeria-rancho/rancho_088.jpg",
+      "source": "_MG_0395 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 202.9
+    },
+    {
+      "id": "089",
+      "file": "rancho_089.jpg",
+      "url": "/galeria-rancho/rancho_089.jpg",
+      "source": "_MG_0400 (2).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 250.9
+    },
+    {
+      "id": "090",
+      "file": "rancho_090.jpg",
+      "url": "/galeria-rancho/rancho_090.jpg",
+      "source": "_MG_0406 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 398.2
+    },
+    {
+      "id": "091",
+      "file": "rancho_091.jpg",
+      "url": "/galeria-rancho/rancho_091.jpg",
+      "source": "_MG_0412 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 368.2
+    },
+    {
+      "id": "092",
+      "file": "rancho_092.jpg",
+      "url": "/galeria-rancho/rancho_092.jpg",
+      "source": "_MG_0414 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 184.4
+    },
+    {
+      "id": "093",
+      "file": "rancho_093.jpg",
+      "url": "/galeria-rancho/rancho_093.jpg",
+      "source": "_MG_0418 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 177.9
+    },
+    {
+      "id": "094",
+      "file": "rancho_094.jpg",
+      "url": "/galeria-rancho/rancho_094.jpg",
+      "source": "_MG_0431 (2).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 154.3
+    },
+    {
+      "id": "095",
+      "file": "rancho_095.jpg",
+      "url": "/galeria-rancho/rancho_095.jpg",
+      "source": "_MG_0436 (2).jpg",
+      "width": 1131,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 175.3
+    },
+    {
+      "id": "096",
+      "file": "rancho_096.jpg",
+      "url": "/galeria-rancho/rancho_096.jpg",
+      "source": "_MG_0438 (2).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 167.4
+    },
+    {
+      "id": "097",
+      "file": "rancho_097.jpg",
+      "url": "/galeria-rancho/rancho_097.jpg",
+      "source": "_MG_0442 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 365.8
+    },
+    {
+      "id": "098",
+      "file": "rancho_098.jpg",
+      "url": "/galeria-rancho/rancho_098.jpg",
+      "source": "_MG_0452 (2).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 417.1
+    },
+    {
+      "id": "099",
+      "file": "rancho_099.jpg",
+      "url": "/galeria-rancho/rancho_099.jpg",
+      "source": "_MG_0453 (2).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 194.8
+    },
+    {
+      "id": "100",
+      "file": "rancho_100.jpg",
+      "url": "/galeria-rancho/rancho_100.jpg",
+      "source": "_MG_0455 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 213.8
+    },
+    {
+      "id": "101",
+      "file": "rancho_101.jpg",
+      "url": "/galeria-rancho/rancho_101.jpg",
+      "source": "_MG_0471 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 431.8
+    },
+    {
+      "id": "102",
+      "file": "rancho_102.jpg",
+      "url": "/galeria-rancho/rancho_102.jpg",
+      "source": "_MG_0484 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 487.5
+    },
+    {
+      "id": "103",
+      "file": "rancho_103.jpg",
+      "url": "/galeria-rancho/rancho_103.jpg",
+      "source": "_MG_0495 (2).jpg",
+      "width": 1600,
+      "height": 1063,
+      "orientation": "landscape",
+      "size_kb": 205.5
+    },
+    {
+      "id": "104",
+      "file": "rancho_104.jpg",
+      "url": "/galeria-rancho/rancho_104.jpg",
+      "source": "_MG_0500 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 200.5
+    },
+    {
+      "id": "105",
+      "file": "rancho_105.jpg",
+      "url": "/galeria-rancho/rancho_105.jpg",
+      "source": "_MG_0504 (2) (2).jpg",
+      "width": 1600,
+      "height": 954,
+      "orientation": "landscape",
+      "size_kb": 199.2
+    },
+    {
+      "id": "106",
+      "file": "rancho_106.jpg",
+      "url": "/galeria-rancho/rancho_106.jpg",
+      "source": "_MG_0508 (1) (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 206.1
+    },
+    {
+      "id": "107",
+      "file": "rancho_107.jpg",
+      "url": "/galeria-rancho/rancho_107.jpg",
+      "source": "_MG_0511 (2).jpg",
+      "width": 1600,
+      "height": 1082,
+      "orientation": "landscape",
+      "size_kb": 180.8
+    },
+    {
+      "id": "108",
+      "file": "rancho_108.jpg",
+      "url": "/galeria-rancho/rancho_108.jpg",
+      "source": "_MG_0514 (2).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 182.0
+    },
+    {
+      "id": "109",
+      "file": "rancho_109.jpg",
+      "url": "/galeria-rancho/rancho_109.jpg",
+      "source": "_MG_0518 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 150.7
+    },
+    {
+      "id": "110",
+      "file": "rancho_110.jpg",
+      "url": "/galeria-rancho/rancho_110.jpg",
+      "source": "_MG_0520 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 158.0
+    },
+    {
+      "id": "111",
+      "file": "rancho_111.jpg",
+      "url": "/galeria-rancho/rancho_111.jpg",
+      "source": "_MG_0522 (2).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 148.4
+    },
+    {
+      "id": "112",
+      "file": "rancho_112.jpg",
+      "url": "/galeria-rancho/rancho_112.jpg",
+      "source": "_MG_0523 (2).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 152.3
+    },
+    {
+      "id": "113",
+      "file": "rancho_113.jpg",
+      "url": "/galeria-rancho/rancho_113.jpg",
+      "source": "_MG_0527 (1).jpg",
+      "width": 1066,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 231.1
+    },
+    {
+      "id": "114",
+      "file": "rancho_114.jpg",
+      "url": "/galeria-rancho/rancho_114.jpg",
+      "source": "_MG_0528 (1) (1).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 161.2
+    },
+    {
+      "id": "115",
+      "file": "rancho_115.jpg",
+      "url": "/galeria-rancho/rancho_115.jpg",
+      "source": "_MG_0532 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 150.5
+    },
+    {
+      "id": "116",
+      "file": "rancho_116.jpg",
+      "url": "/galeria-rancho/rancho_116.jpg",
+      "source": "_MG_0539 (1).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 197.5
+    },
+    {
+      "id": "117",
+      "file": "rancho_117.jpg",
+      "url": "/galeria-rancho/rancho_117.jpg",
+      "source": "_MG_0564 (1) (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 139.7
+    },
+    {
+      "id": "118",
+      "file": "rancho_118.jpg",
+      "url": "/galeria-rancho/rancho_118.jpg",
+      "source": "_MG_0571 (2).jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 176.9
+    },
+    {
+      "id": "119",
+      "file": "rancho_119.jpg",
+      "url": "/galeria-rancho/rancho_119.jpg",
+      "source": "_MG_0572 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 180.5
+    },
+    {
+      "id": "120",
+      "file": "rancho_120.jpg",
+      "url": "/galeria-rancho/rancho_120.jpg",
+      "source": "_MG_0581 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 185.7
+    },
+    {
+      "id": "121",
+      "file": "rancho_121.jpg",
+      "url": "/galeria-rancho/rancho_121.jpg",
+      "source": "_MG_0583 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 183.0
+    },
+    {
+      "id": "122",
+      "file": "rancho_122.jpg",
+      "url": "/galeria-rancho/rancho_122.jpg",
+      "source": "_MG_0594 (2).jpg",
+      "width": 1600,
+      "height": 1112,
+      "orientation": "landscape",
+      "size_kb": 209.2
+    },
+    {
+      "id": "123",
+      "file": "rancho_123.jpg",
+      "url": "/galeria-rancho/rancho_123.jpg",
+      "source": "_MG_0602 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 312.5
+    },
+    {
+      "id": "124",
+      "file": "rancho_124.jpg",
+      "url": "/galeria-rancho/rancho_124.jpg",
+      "source": "_MG_0608 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 139.3
+    },
+    {
+      "id": "125",
+      "file": "rancho_125.jpg",
+      "url": "/galeria-rancho/rancho_125.jpg",
+      "source": "_MG_0618 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 132.3
+    },
+    {
+      "id": "126",
+      "file": "rancho_126.jpg",
+      "url": "/galeria-rancho/rancho_126.jpg",
+      "source": "_MG_0620 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 185.7
+    },
+    {
+      "id": "127",
+      "file": "rancho_127.jpg",
+      "url": "/galeria-rancho/rancho_127.jpg",
+      "source": "_MG_0628 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 207.4
+    },
+    {
+      "id": "128",
+      "file": "rancho_128.jpg",
+      "url": "/galeria-rancho/rancho_128.jpg",
+      "source": "_MG_0634 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 179.7
+    },
+    {
+      "id": "129",
+      "file": "rancho_129.jpg",
+      "url": "/galeria-rancho/rancho_129.jpg",
+      "source": "_MG_0639 (2).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 245.0
+    },
+    {
+      "id": "130",
+      "file": "rancho_130.jpg",
+      "url": "/galeria-rancho/rancho_130.jpg",
+      "source": "_MG_0645 (2).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 434.1
+    },
+    {
+      "id": "131",
+      "file": "rancho_131.jpg",
+      "url": "/galeria-rancho/rancho_131.jpg",
+      "source": "_MG_0648 (2).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 313.2
+    },
+    {
+      "id": "132",
+      "file": "rancho_132.jpg",
+      "url": "/galeria-rancho/rancho_132.jpg",
+      "source": "_MG_0660 (2).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 132.4
+    },
+    {
+      "id": "133",
+      "file": "rancho_133.jpg",
+      "url": "/galeria-rancho/rancho_133.jpg",
+      "source": "_MG_0675 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 75.0
+    },
+    {
+      "id": "134",
+      "file": "rancho_134.jpg",
+      "url": "/galeria-rancho/rancho_134.jpg",
+      "source": "_MG_0687 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 266.4
+    },
+    {
+      "id": "135",
+      "file": "rancho_135.jpg",
+      "url": "/galeria-rancho/rancho_135.jpg",
+      "source": "_MG_0693 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 197.6
+    },
+    {
+      "id": "136",
+      "file": "rancho_136.jpg",
+      "url": "/galeria-rancho/rancho_136.jpg",
+      "source": "_MG_0703 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 198.3
+    },
+    {
+      "id": "137",
+      "file": "rancho_137.jpg",
+      "url": "/galeria-rancho/rancho_137.jpg",
+      "source": "_MG_0706 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 221.3
+    },
+    {
+      "id": "138",
+      "file": "rancho_138.jpg",
+      "url": "/galeria-rancho/rancho_138.jpg",
+      "source": "_MG_0708 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 280.7
+    },
+    {
+      "id": "139",
+      "file": "rancho_139.jpg",
+      "url": "/galeria-rancho/rancho_139.jpg",
+      "source": "_MG_0711 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 332.4
+    },
+    {
+      "id": "140",
+      "file": "rancho_140.jpg",
+      "url": "/galeria-rancho/rancho_140.jpg",
+      "source": "_MG_0714 (1).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 363.4
+    },
+    {
+      "id": "141",
+      "file": "rancho_141.jpg",
+      "url": "/galeria-rancho/rancho_141.jpg",
+      "source": "_MG_0717 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 263.4
+    },
+    {
+      "id": "142",
+      "file": "rancho_142.jpg",
+      "url": "/galeria-rancho/rancho_142.jpg",
+      "source": "_MG_0722 (1).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 273.7
+    },
+    {
+      "id": "143",
+      "file": "rancho_143.jpg",
+      "url": "/galeria-rancho/rancho_143.jpg",
+      "source": "_MG_0725 (1).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 348.8
+    },
+    {
+      "id": "144",
+      "file": "rancho_144.jpg",
+      "url": "/galeria-rancho/rancho_144.jpg",
+      "source": "_MG_0742 (1).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 292.5
+    },
+    {
+      "id": "145",
+      "file": "rancho_145.jpg",
+      "url": "/galeria-rancho/rancho_145.jpg",
+      "source": "_MG_0761.jpg",
+      "width": 1067,
+      "height": 1600,
+      "orientation": "portrait",
+      "size_kb": 207.0
+    },
+    {
+      "id": "146",
+      "file": "rancho_146.jpg",
+      "url": "/galeria-rancho/rancho_146.jpg",
+      "source": "_MG_0769.jpg",
+      "width": 1600,
+      "height": 800,
+      "orientation": "landscape",
+      "size_kb": 80.3
+    },
+    {
+      "id": "147",
+      "file": "rancho_147.jpg",
+      "url": "/galeria-rancho/rancho_147.jpg",
+      "source": "_MG_0785 (2).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 127.4
+    },
+    {
+      "id": "148",
+      "file": "rancho_148.jpg",
+      "url": "/galeria-rancho/rancho_148.jpg",
+      "source": "_MG_0793 (3).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 121.7
+    },
+    {
+      "id": "149",
+      "file": "rancho_149.jpg",
+      "url": "/galeria-rancho/rancho_149.jpg",
+      "source": "_MG_0801 (3).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 123.4
+    },
+    {
+      "id": "150",
+      "file": "rancho_150.jpg",
+      "url": "/galeria-rancho/rancho_150.jpg",
+      "source": "_MG_0814 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 254.4
+    },
+    {
+      "id": "151",
+      "file": "rancho_151.jpg",
+      "url": "/galeria-rancho/rancho_151.jpg",
+      "source": "_MG_0825 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 117.3
+    },
+    {
+      "id": "152",
+      "file": "rancho_152.jpg",
+      "url": "/galeria-rancho/rancho_152.jpg",
+      "source": "_MG_0832 (2).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 222.8
+    },
+    {
+      "id": "153",
+      "file": "rancho_153.jpg",
+      "url": "/galeria-rancho/rancho_153.jpg",
+      "source": "_MG_0834 (3).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 90.9
+    },
+    {
+      "id": "154",
+      "file": "rancho_154.jpg",
+      "url": "/galeria-rancho/rancho_154.jpg",
+      "source": "_MG_0835 (2).jpg",
+      "width": 1600,
+      "height": 1066,
+      "orientation": "landscape",
+      "size_kb": 106.2
+    },
+    {
+      "id": "155",
+      "file": "rancho_155.jpg",
+      "url": "/galeria-rancho/rancho_155.jpg",
+      "source": "_MG_0854 (3).jpg",
+      "width": 1600,
+      "height": 1071,
+      "orientation": "landscape",
+      "size_kb": 131.7
+    },
+    {
+      "id": "156",
+      "file": "rancho_156.jpg",
+      "url": "/galeria-rancho/rancho_156.jpg",
+      "source": "_MG_0858 (3).jpg",
+      "width": 1600,
+      "height": 1067,
+      "orientation": "landscape",
+      "size_kb": 132.5
+    }
+  ]
+}

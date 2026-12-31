@@ -294,8 +294,14 @@ export function PublicRecruitmentPage() {
         </div>
       </nav>
 
-      {/* Hero Institucional */}
-      <section className="bg-gradient-to-br from-emerald-950 via-emerald-900 to-emerald-800 text-white py-10 px-4">
+      {/* Hero Institucional con fotografía real del Rancho El Tablón */}
+      <section
+        className="text-white py-10 px-4 bg-cover bg-center"
+        style={{
+          backgroundImage:
+            "linear-gradient(125deg, rgba(2,44,34,0.90), rgba(6,78,59,0.84), rgba(6,95,70,0.78)), url('/galeria-rancho/rancho_141.jpg')",
+        }}
+      >
         <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
           <div className="lg:col-span-7 space-y-3">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-[11px] font-bold text-emerald-100">
@@ -356,6 +362,33 @@ export function PublicRecruitmentPage() {
               </div>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Galería real del Rancho El Tablón */}
+      <section className="max-w-5xl mx-auto px-4 pt-6">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {[
+            { src: "/galeria-rancho/rancho_041.jpg", label: "Invernaderos Protegidos" },
+            { src: "/galeria-rancho/rancho_074.jpg", label: "Equipo en Cosecha y Empaque" },
+            { src: "/galeria-rancho/rancho_106.jpg", label: "Fruta de Exportación" },
+            { src: "/galeria-rancho/rancho_155.jpg", label: "Premio Best Quality Berries" },
+          ].map((foto) => (
+            <div
+              key={foto.src}
+              className="relative rounded-2xl overflow-hidden shadow-sm border border-slate-200 bg-slate-900 h-28 sm:h-32 group"
+            >
+              <img
+                src={foto.src}
+                alt={foto.label}
+                loading="lazy"
+                className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+              />
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent px-2.5 py-1.5">
+                <div className="text-[11px] font-bold text-white leading-tight">{foto.label}</div>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 

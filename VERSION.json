@@ -1,8 +1,14 @@
 {
-  "erp_version": "2.9.1",
-  "web_version": "v2.9.1",
-  "release_date": "2026-12-26",
+  "erp_version": "2.9.2",
+  "web_version": "v2.9.2",
+  "release_date": "2026-12-31",
   "changelog": [
+    {
+      "version": "2.9.2",
+      "web_version": "v2.9.2",
+      "date": "2026-12-31",
+      "summary": "Banco fotografico oficial del Rancho El Tablon (156 fotos reales optimizadas Full HD en frontend/public/galeria-rancho/ con catalogo curado) aplicado a las landings nfamexico.com y bosmexico.com, pantalla de acceso Login, Portal Publico QR de Reclutamiento y videos oficiales."
+    },
     {
       "version": "2.9.1",
       "web_version": "v2.9.1",

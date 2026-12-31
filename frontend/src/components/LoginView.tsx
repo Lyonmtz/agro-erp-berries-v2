@@ -45,11 +45,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ health, online, onAuthenti
 
   return (
     <div
-      className={`min-h-screen flex flex-col ${
-        isProduction
-          ? "bg-gradient-to-br from-emerald-950 via-emerald-900 to-slate-950"
-          : "bg-gradient-to-br from-slate-950 via-emerald-950 to-slate-900"
-      }`}
+      className="min-h-screen flex flex-col relative bg-cover bg-center"
+      style={{
+        backgroundImage: isProduction
+          ? "linear-gradient(135deg, rgba(2,44,34,0.88), rgba(6,78,59,0.82), rgba(2,6,23,0.92)), url('/galeria-rancho/rancho_141.jpg')"
+          : "linear-gradient(135deg, rgba(2,6,23,0.88), rgba(6,78,59,0.82), rgba(15,23,42,0.92)), url('/galeria-rancho/rancho_141.jpg')",
+      }}
     >
       {!isProduction && (
         <div className="w-full bg-amber-400 text-slate-950 border-b-2 border-amber-600 px-3 py-1.5 text-center text-xs font-black tracking-wide shadow">
